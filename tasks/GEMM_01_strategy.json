@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "task": "GEMM_01",
+  "planner": "P2",
+  "parent": "start",
+  "status": "propose",
+  "algorithm": "direct_gemm",
+  "layout": "row_major",
+  "changes": ["按 N 维分块，在块内使用 i-k-j 顺序连续访问 B 和 C"],
+  "parameter_grid": {"CF_BLOCK_N": [32, 64, 128]},
+  "expected_impact": "改善 B/C 连续访问；各 workload 的收益交由实测判断",
+  "risks": ["块过小可能重复读取 A；尾块必须正确处理"],
+  "validation": "四个固定形状、每形状五组正确性输入，统一单线程原生计时并确认提升"
+}

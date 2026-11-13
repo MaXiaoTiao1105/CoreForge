@@ -1,0 +1,2 @@
+# Additional dependency for strategy-card validation; NumPy/PyTorch use the target environment.
+pydantic>=2,<3

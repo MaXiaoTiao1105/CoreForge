@@ -192,3 +192,85 @@ PyTorch 使用当前安装包的 C++ ATen `at::mm_out`，继续由其派发 CPU 
   四形状的初始化、两次提升确认、较慢探索版本，以及编译/数值/计时退出/超时保护均通过。
 - 旧协议、资源、画像、源码及状态上下文不匹配的记录均拒绝更新；前序失败后的形状明确为 `not_evaluated`。
 - `run_08` 是修正包内链接依赖搜索路径前的驱动构建失败记录，不含有效性能成绩；已保留且未覆盖。
+
+## 八、策略卡驱动 GEMM 参数扫描
+
+`bench/sweep.py` 接收手写 JSON 策略卡和一个 C 模板，按小网格联合扫描，再将各 workload
+扫描最快的有效配置交给已有接纳逻辑，重新与旧最优比较并确认提升。
+扫描成绩不直接覆盖最优；有效但较慢的配置可成为探索版本，接纳复测失败则保留原版本。
+本入口要求先用 `run_gemm.py` / `accept.py` 初始化四个 workload；一次扫描不是一个接纳操作，
+也不维护搜索轮数，可能为不同形状的获选配置执行多次内部接纳，最后一次保存权威状态。
+
+### 输入与范围
+
+- 依赖：在目标已有 NumPy/PyTorch 环境安装 `python3 -m pip install -r requirements.txt`，
+  新增依赖仅为 Pydantic 2；无网络时可在联网机器下载匹配目标 Python/ARM 的 wheel 后离线安装。
+- 策略示例：[GEMM_01_strategy.json](../tasks/GEMM_01_strategy.json)，模板：
+  [gemm_blocked.c](../candidates/gemm_blocked.c)，实现沿用现有 `gemm_f32` C ABI。
+- 共同字段：`schema_version=1`、`task=GEMM_01`、`planner=P1/P2/P3`、
+  `parent=start/best/exploration`、`status=propose/decline`；父版本选择器在持锁读取状态时
+  解析成四个 workload 各自的源码 SHA-256，并检查源码快照。
+- 提案字段：`algorithm`、`layout`、`changes`、`parameter_grid`、`expected_impact`、`risks`、
+  `validation`；多项改动另需 `coupling_reason`；退卡只提供 `reason`，不执行编译和测量。
+- Pydantic 拒绝额外字段、空白文本和非法参数；本步网格只支持模板中使用的 `CF_` 前缀大写宏、
+  正整数（最大 2147483647）、不重复的非空值列表，最多 8 个参数、16 个组合；空网格只评测模板一次。
+  模型不能通过策略卡修改编译选项、线程、任务或容差。
+- 本步固定单线程、四个既有形状，不接入模型、C++ 模板、路线计数、强制换路或 8 轮编排。
+  算法/布局为提案的描述，本步不据此判定路线变化。
+
+先按第六节初始化同一画像、CPU 集和当前原生计时协议的接纳目录，然后执行（运行目录必须未存在）：
+
+```bash
+python3 bench/sweep.py --strategy tasks/GEMM_01_strategy.json \
+  --template candidates/gemm_blocked.c \
+  --state-dir runs/armv8_sve_codex/GEMM_01/admission_01 \
+  --hw-profile profiles/armv8_sve_codex/hw_profile.json --cores 0 \
+  --run-dir runs/armv8_sve_codex/GEMM_01/run_12
+```
+
+### 评测、接纳与产物
+
+每个配置都调用现有统一 Harness，沿用五组固定正确性输入、独立计时输入、九组与 PyTorch
+交替的原生计时；不同配置顺序执行，不并发争抢 CPU。
+单个配置或形状编译/正确性/计时失败会记录原因，继续其余形状和配置。
+按形状选择候选耗时中位数最小的有效配置，持平时保留先扫描配置；不汇总形状耗时选公共最优。
+获选配置仍经过 `accept.py` 的两次同条件提升确认，不因扫描时较快就宣称提升。
+没有有效配置的形状保持三类版本，全部失败或退卡不写接纳状态。
+退卡/全部失败是已记录的正常结果，退出码 0；非法输入、环境/状态不匹配、运行目录已存在、
+驱动构建或文件操作故障退出码 1，未完成运行不生成正常结束的 summary。
+
+扫描目录保存 `strategy.json`、`candidates/template.c`、`results.jsonl` 和 `report.md`：
+JSONL 包括策略/模板哈希、真实父版本、画像快照、运行条件、分支/提交、实现文件哈希、
+各配置参数、实际编译源码哈希、完整评测结果、扫描选择和接纳结论。
+每个配置的实际源码是“按名称排序的 `#define 宏 值` 行 + 模板”，在临时目录生成，
+不复制保存所有参数源码；只有被选中交给接纳的配置在接纳目录保留不可变源码快照。
+接纳事件的 `input_run` 也记录策略、参数、父版本和扫描目录，便于从版本追溯提案。
+扫描持有接纳目录的同一写锁，防止评测期间其他进程更新父版本或最优；权威状态仍是
+接纳目录的 `state.json`，报告或扫描 summary 写入失败时不能据此假定状态未更新。
+
+自动回归与真实 ARM 验收：
+
+```bash
+python3 -m unittest discover -s tests -v
+python3 tests/verify_sweep.py \
+  --run-dir runs/armv8_sve_codex/GEMM_01/run_11 --cores 0
+```
+
+确定性测试覆盖联合网格、边界校验、组合卡理由、失败后继续扫描、不同形状分别择优、
+无效测量排除、持平、全部失败、接纳时变慢/复测未确认/计时失败，以及父版本记录。
+真实验收另覆盖三配置四形状扫描、混合编译/数值故障、全部失败、退卡、非法参数、
+已有输出目录保护、父源码篡改和临时产物清理。
+
+本步验收（2026-11-14，`armv8_sve_codex`）：
+
+- 43 项自动测试通过，包含原有画像、统一 Harness、原生驱动和接纳回归；目标 Python 3.9.9，
+  本次安装验证的 Pydantic 版本为 2.13.5。
+- 真实验收位于 `runs/armv8_sve_codex/GEMM_01/run_11/`；`normal/report.md` 为三配置扫描报告，
+  `admission/report.md` 为版本状态报告，`commands.log` 记录执行结果。
+- 正常样例扫描 `CF_BLOCK_N=32/64/128`，四形状均通过五组正确性与九组原生计时，
+  本次均选中 128，并在两次新比较确认后替换原起点最优；不保证其他运行选择相同参数。
+- `mixed/` 验证编译失败、数值失败之后仍完成后续配置与全部形状；有效配置在接纳时出现
+  变慢或复测未确认，均保持原最优；`all_failed/` 与 `declined/` 不修改权威状态。
+- 零参数、非法宏、过大网格、已有输出目录和父源码篡改均按预期拒绝；临时驱动/共享库清理通过。
+  不同形状选择不同参数、单个形状全部失败、测量失败及持平等边界由确定性测试覆盖。
+- 本步验证策略卡到扫描和接纳的执行链路，不代表已接入模型或完成 8 轮搜索。

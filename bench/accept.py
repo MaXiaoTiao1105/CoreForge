@@ -258,6 +258,33 @@ def state_lock(directory):
             fcntl.flock(stream, fcntl.LOCK_UN)
 
 
+def prepare_environment(profile_path, cores):
+    """Shared ARM/profile/resource checks for admission and strategy scans."""
+    import torch
+    if sys.platform != "linux" or os.uname().machine not in ("aarch64", "arm64"):
+        raise AdmissionError("formal admission must run on the configured ARM server")
+    task_path = harness.ROOT / "tasks/GEMM_01.py"
+    task = harness.load_task(task_path)
+    profile = harness.load_profile(profile_path.resolve())
+    if not profile.get("profile_id") or profile.get("target") != "armv8_sve_codex":
+        raise AdmissionError("a measured armv8_sve_codex hardware profile is required")
+    snapshot = dict(profile["profile"])
+    profile_id = snapshot.pop("profile_id", None)
+    actual_id = hashlib.sha256(json.dumps(snapshot, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    if actual_id != profile_id or snapshot.get("hostname") != os.uname().nodename:
+        raise AdmissionError("profile snapshot hash or target host differs")
+    allowed = set(profile["profile"]["cpu"]["available_cpus"])
+    if not harness.parse_cores(cores).issubset(allowed):
+        raise AdmissionError("CPU resources exceed the hardware profile")
+    compiler, flags = harness.compiler_for(profile)
+    torch.set_num_threads(1)
+    harness.apply_affinity(cores)
+    if set(os.sched_getaffinity(0)) != harness.parse_cores(cores):
+        raise AdmissionError("actual CPU affinity differs from requested resources")
+    current = harness.evaluation_context(task_path, profile, cores, compiler, flags, torch)
+    return task, profile, compiler, flags, torch, current
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--results", type=Path, required=True)
@@ -267,28 +294,7 @@ def main(argv=None):
     parser.add_argument("--timeout", type=float, default=harness.DEFAULT_TIMEOUT)
     args = parser.parse_args(argv)
     try:
-        import torch
-        if sys.platform != "linux" or os.uname().machine not in ("aarch64", "arm64"):
-            raise AdmissionError("formal admission must run on the configured ARM server")
-        task_path = harness.ROOT / "tasks/GEMM_01.py"
-        task = harness.load_task(task_path)
-        profile = harness.load_profile(args.hw_profile.resolve())
-        if not profile.get("profile_id") or profile.get("target") != "armv8_sve_codex":
-            raise AdmissionError("a measured armv8_sve_codex hardware profile is required")
-        snapshot = dict(profile["profile"])
-        profile_id = snapshot.pop("profile_id", None)
-        actual_id = hashlib.sha256(json.dumps(snapshot, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-        if actual_id != profile_id or snapshot.get("hostname") != os.uname().nodename:
-            raise AdmissionError("profile snapshot hash or target host differs")
-        allowed = set(profile["profile"]["cpu"]["available_cpus"])
-        if not harness.parse_cores(args.cores).issubset(allowed):
-            raise AdmissionError("CPU resources exceed the hardware profile")
-        compiler, flags = harness.compiler_for(profile)
-        torch.set_num_threads(1)
-        harness.apply_affinity(args.cores)
-        if set(os.sched_getaffinity(0)) != harness.parse_cores(args.cores):
-            raise AdmissionError("actual CPU affinity differs from requested resources")
-        current = harness.evaluation_context(task_path, profile, args.cores, compiler, flags, torch)
+        task, profile, compiler, flags, torch, current = prepare_environment(args.hw_profile, args.cores)
         run, rows, source = load_results(args.results.resolve(), task, current)
         directory = args.state_dir.resolve()
         directory.mkdir(parents=True, exist_ok=True)
