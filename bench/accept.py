@@ -37,6 +37,8 @@ def valid_result(row, variant, index, flags):
     timing = row.get("timing", {})
     if not isinstance(timing, dict):
         return False
+    if timing.get("protocol") != harness.TIMING_PROTOCOL:
+        return False
     expected_seeds = {"correctness": [harness.BASE_SEED + index * 100 + g * 7
                                      for g in range(harness.N_CORRECT)],
                       "timing": harness.TIMING_SEED}
@@ -52,6 +54,12 @@ def valid_result(row, variant, index, flags):
         if not number(value) or value < 0:
             return False
     for name in ("candidate", "pytorch"):
+        runtimes = timing.get(name + "_runtime", [])
+        if (not isinstance(runtimes, list) or len(runtimes) != harness.N_SAMPLES
+                or not all(isinstance(r, dict) and r.get("threads") == 1 and
+                           r.get("interop_threads") == 1 and r.get("openblas_threads") in (None, 1)
+                           for r in runtimes)):
+            return False
         samples = timing.get(name + "_ns", [])
         iters = timing.get(name + "_iters", [])
         if (not isinstance(samples, list) or not isinstance(iters, list)
@@ -84,7 +92,7 @@ def load_results(path, task, current_context):
             or not run.get("cores")
             or sorted(harness.parse_cores(run["cores"])) != current_context["cpus"]):
         raise AdmissionError("task, tolerance, profile, target, or CPU resources differ")
-    if run.get("evaluation_context") not in (None, current_context):
+    if run.get("evaluation_context") != current_context:
         raise AdmissionError("evaluation context differs; rerun with the current harness")
     source = run.get("source", {})
     if not isinstance(source, dict) or not isinstance(source.get("path"), str):
@@ -107,12 +115,14 @@ def load_results(path, task, current_context):
     return run, variants, source_path
 
 
-def measure(task, variant, index, source, profile, compiler, flags, cores, timeout, torch):
+def measure(task, variant, index, source, profile, compiler, flags, cores, timeout, torch,
+            native_binary=None):
     with tempfile.TemporaryDirectory(prefix="coreforge-accept-") as directory:
         try:
             return harness.evaluate_variant(task, variant, index, work_dir=Path(directory),
                                             candidate=source, compiler=compiler, flags=flags,
-                                            cores=cores, timeout=timeout, torch=torch)
+                                            cores=cores, timeout=timeout, torch=torch,
+                                            native_binary=native_binary)
         except harness.StageError as exc:
             return {"label": variant["label"], "failure": {
                 "stage": exc.stage, "reason": exc.reason}}
@@ -158,7 +168,10 @@ def admit(state, run, rows, source, directory, task, evaluate):
         outcome = {"previous_exploration": previous["exploration"] if previous else None,
                    "previous_best": previous["best"] if previous else None,
                    "imported_result": row, "comparisons": []}
-        if not valid(row):
+        if row and row.get("status") == "not_evaluated":
+            outcome.update(status="not_evaluated", failure={"stage": "not_evaluated",
+                           "reason": row.get("reason", "no evaluation result")})
+        elif not valid(row):
             outcome.update(status="invalid_candidate", failure=(row or {}).get("failure")
                            or run.get("failure") or {"stage": "record", "reason": "missing or incomplete result"})
         elif initializing:
@@ -210,6 +223,8 @@ def save(directory, state):
              f"容差：{state['history'][0]['input_run'].get('tolerance', 'unknown')}",
              f"评测代码：{state['history'][-1]['evaluator']['git_branch']} / "
              f"{state['history'][-1]['evaluator']['git_commit']}", "",
+             f"计时协议：{state['context'].get('timing_protocol', 'unknown')}；基线入口 at::mm_out，候选入口 gemm_f32。",
+             "双方在原生循环计时、预分配输出；包含内部 packing，排除 Python、文件读写与进程启动。", "",
              "| workload | start | exploration | best source | PyTorch ms | best ms | speedup |",
              "|---|---|---|---|---:|---:|---:|"]
     for label, row in state["workloads"].items():
@@ -226,7 +241,7 @@ def save(directory, state):
                         for r in (pair["candidate"], pair["best"]) if r.get("failure")]
             reason = outcome.get("failure") or (failures[0] if failures else None)
             lines.append(f"- {event['sequence']} / {label}：{outcome['status']}" +
-                         (f"；{reason['stage']}：{reason['reason']}" if reason else ""))
+                         (f"；{reason['stage']}：{reason['reason'].splitlines()[0][:300]}" if reason else ""))
     atomic_write(directory / "report.md", "\n".join(lines) + "\n")
 
 
@@ -277,7 +292,7 @@ def main(argv=None):
         run, rows, source = load_results(args.results.resolve(), task, current)
         directory = args.state_dir.resolve()
         directory.mkdir(parents=True, exist_ok=True)
-        with state_lock(directory):
+        with state_lock(directory), tempfile.TemporaryDirectory(prefix="coreforge-driver-") as driver_tmp:
             state_path = directory / "state.json"
             state = json.loads(state_path.read_text()) if state_path.exists() else {
                 "schema_version": 1, "context": current, "hardware_profile": profile["profile"], "workloads": {},
@@ -287,7 +302,8 @@ def main(argv=None):
             def evaluate(cid, variant, index):
                 path = directory / "candidates" / f"{cid}.c"
                 return measure(task, variant, index, path, profile, compiler, flags,
-                               args.cores, args.timeout, torch)
+                               args.cores, args.timeout, torch,
+                               harness.build_native_driver(Path(driver_tmp), profile, torch))
             updated = admit(state, run, rows, source, directory, task, evaluate)
             save(directory, updated)
             print(json.dumps({k: v["status"] for k, v in updated["history"][-1]["outcomes"].items()}))

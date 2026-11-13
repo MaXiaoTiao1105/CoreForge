@@ -4,7 +4,6 @@ import json
 from pathlib import Path
 import sys
 import tempfile
-from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -13,7 +12,7 @@ sys.path.insert(0, str(ROOT / "bench"))
 import accept
 
 TASK = accept.harness.load_task(ROOT / "tasks/GEMM_01.py")
-FLAGS = [*accept.harness.candidate_bench.FLAGS, "-std=c11"]
+FLAGS = accept.harness.candidate_flags(accept.harness.candidate_bench.FLAGS)
 
 
 def result(variant, index, ns=100):
@@ -21,7 +20,10 @@ def result(variant, index, ns=100):
             "correct": True, "baseline_correct": True, "max_abs_err": 0.0,
             "baseline_max_abs_err": 0.0, "compile": {"ok": True, "flags": FLAGS},
             "seeds": {"correctness": [1000 + index * 100 + g * 7 for g in range(5)], "timing": 42},
-            "timing": {"candidate_ns": [ns] * 9, "candidate_iters": [1] * 9,
+            "timing": {"protocol": accept.harness.TIMING_PROTOCOL,
+                       "candidate_runtime": [{"threads": 1, "interop_threads": 1, "openblas_threads": 1}]*9,
+                       "pytorch_runtime": [{"threads": 1, "interop_threads": 1, "openblas_threads": 1}]*9,
+                       "candidate_ns": [ns] * 9, "candidate_iters": [1] * 9,
                        "candidate_median_ns": ns, "pytorch_ns": [200] * 9,
                        "pytorch_iters": [1] * 9, "pytorch_median_ns": 200,
                        "order": ["candidate_then_pytorch" if n % 2 == 0 else
@@ -50,9 +52,9 @@ class AdmissionTests(unittest.TestCase):
                             self.source, self.directory, TASK, evaluate)
 
     def test_context_metadata_preserves_runner_missing_profile_behavior(self):
+        import torch
         context = accept.harness.evaluation_context(
-            ROOT / "tasks/GEMM_01.py", {"profile_id": None}, "0", "gcc", FLAGS[:-1],
-            SimpleNamespace(__version__="test"))
+            ROOT / "tasks/GEMM_01.py", {"profile_id": None}, "0", "gcc", accept.harness.candidate_bench.FLAGS, torch)
         self.assertIsNone(context["profile_id"])
         self.assertIsNone(context["target"])
 
@@ -154,10 +156,19 @@ class AdmissionTests(unittest.TestCase):
             row = result(v, 0, value)
             self.assertFalse(accept.valid_result(row, v, 0, FLAGS))
         for key, value in (("candidate_ns", [1]), ("candidate_median_ns", 50),
-                           ("pytorch_ns", []), ("candidate_ns", None), ("order", []), ("candidate_iters", [0]*9)):
+                           ("pytorch_ns", []), ("candidate_ns", None), ("order", []), ("candidate_iters", [0]*9),
+                           ("protocol", "python_legacy"), ("pytorch_runtime", []),
+                           ("candidate_runtime", [{"threads": 2, "interop_threads": 1, "openblas_threads": 1}]*9)):
             row = result(v, 0)
             row["timing"][key] = value
             self.assertFalse(accept.valid_result(row, v, 0, FLAGS))
+
+    def test_unmeasured_workload_keeps_versions_and_has_explicit_status(self):
+        rows = {v["label"]: {"status": "not_evaluated", "reason": "prior failure"} for v in TASK.VARIANTS}
+        state = self.transition(lambda *args: self.fail("unmeasured workload was executed"), rows)
+        self.assertEqual(state["workloads"], self.state["workloads"])
+        self.assertTrue(all(o["status"] == "not_evaluated"
+                            for o in state["history"][-1]["outcomes"].values()))
 
     def test_corrupt_best_source_is_rejected(self):
         saved = self.directory / self.state["versions"][self.start_id]["source"]
@@ -196,14 +207,15 @@ class AdmissionTests(unittest.TestCase):
         run = {"record_type": "run", "task": "GEMM_01", "candidate": "start",
                "tolerance": TASK.TOLERANCE, "threads": 1, "cores": "0",
                "target": self.context["target"], "profile_id": "test",
+               "evaluation_context": self.context,
                "source": {"path": "start.c", "sha256": accept.digest(self.source)}}
         row = {"record_type": "variant", "run": "GEMM_01", "candidate": "start", **self.rows[TASK.VARIANTS[0]["label"]]}
         def write(r, extra=()):
             path.write_text("\n".join(json.dumps(x) for x in (r, row, *extra)))
         write(run)
-        accept.load_results(path, TASK, self.context)  # legacy records can be revalidated
+        accept.load_results(path, TASK, self.context)  # current context matches
         for field, value in (("profile_id", "other"), ("threads", 2), ("cores", "1"),
-                             ("tolerance", {}), ("evaluation_context", {})):
+                             ("tolerance", {}), ("evaluation_context", {}), ("evaluation_context", None)):
             bad = {**run, field: value}
             write(bad)
             with self.assertRaises(accept.AdmissionError):

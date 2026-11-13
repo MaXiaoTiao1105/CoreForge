@@ -13,8 +13,8 @@
 | 多模型接入 | LiteLLM | 实际需要多个 provider 时接入 |
 | 可观测性 | Langfuse | 后续需要调用追踪时接入；首版直接记录 token，不提前部署服务 |
 | 任务格式 | 借鉴 KernelBench 的任务语义和输入生成约定 | 与当前 C/C++ ABI 做明确衔接；不借其计时实现，不一次转换 250 题 |
-| 参考实现与 Python 侧计时 | PyTorch CPU、torch.utils.benchmark | 具体桥接方式在最小评测步骤确定，必须满足 03 的计时公平性 |
-| C/C++ 候选计时 | 编译运行的 driver 或与 PyTorch 一致的调用桥接 | 现有 C driver 已通过 ARM GEMM 样例；后续计时整合仍须遵守 03，不把 Python 调用开销只算到一方 |
+| 正确性参考与性能基线 | Python PyTorch CPU 生成参考；原生 ATen `mm_out` 计时 | 使用同一已安装 PyTorch，保留其 CPU 算子派发；Python 不进入性能计时 |
+| GEMM 原生计时 | 同一 C++ 驱动分别调用 ATen 与 C 候选共享库 | 双方用相同原生计时循环、预分配输出，内部 packing/转换计入；不另安装计算库 |
 | 正确性比较 | NumPy/PyTorch 与任务容差 | 检查形状、非有限值和误差，复用现有数值工具 |
 | 参数扫描 | 小网格先用标准库展开，复杂搜索再用 Optuna | 不为少量组合提前引入搜索服务 |
 | 循环骨架 | tree-sitter 的 C/C++ grammar | 模型上下文需要时接入，不造通用解析器 |
@@ -27,7 +27,7 @@
 | 文件 | 职责 |
 |---|---|
 | scripts/hw_probe.py | 采集 Linux ARM 画像并验证 C/C++、NEON/SVE 与 OpenMP；生成角色硬件切片，已在 ARM 验收 |
-| bench/bench.py | 已有原型；逐步实现 C/C++ 编译、正确性和匹配 PyTorch 的计时 |
+| bench/run_gemm.py + gemm_driver.cpp | 正式 GEMM 统一评测、原生计时、后端/线程证据与报告；bench.py 保留旧原型工具和固定基础参数 |
 | taskgen.py | 三类算子的任务/workload 与可复现输入生成 |
 | sweep.py | 展开参数网格并调用评测 |
 | bench/accept.py | 已实现 GEMM_01 起点/历史最优/探索版本与提升确认；连续无提升计数待实现 |

@@ -99,14 +99,14 @@ runs/<target>/GEMM_01/run_01/
 较慢、持平或第二次未确认的有效候选可成为探索版本；任一侧在任一比较中失败则保留原探索与最优。
 重复提交与最优相同的源码不会因计时噪声提升自己。每次调用是一次接纳操作，不是搜索轮数。
 
-目标服务器上执行（`run_08` 为示例，使用尚不存在的运行目录）：
+目标服务器上执行（`run_11` 为示例，使用尚不存在的运行目录）：
 
 ```bash
 python3 bench/run_gemm.py --candidate candidates/gemm_naive.c \
   --hw-profile profiles/armv8_sve_codex/hw_profile.json --cores 0 \
-  --run-dir runs/armv8_sve_codex/GEMM_01/run_08
+  --run-dir runs/armv8_sve_codex/GEMM_01/run_11
 python3 bench/accept.py \
-  --results runs/armv8_sve_codex/GEMM_01/run_08/results.jsonl \
+  --results runs/armv8_sve_codex/GEMM_01/run_11/results.jsonl \
   --state-dir runs/armv8_sve_codex/GEMM_01/admission_01 \
   --hw-profile profiles/armv8_sve_codex/hw_profile.json --cores 0
 ```
@@ -114,8 +114,9 @@ python3 bench/accept.py \
 后续候选先用 `run_gemm.py` 保存到新的 run 目录，再传入同一个 `--state-dir`。
 接纳状态属于固定目标画像、workload/容差、CPU 集、线程、工具链、PyTorch 版本及评测代码；
 条件变化须重新评测并建立新的状态目录。画像快照校验哈希和目标主机，候选源码校验哈希。
-旧版未携带完整 `evaluation_context` 的结果，在已记录的画像、资源、任务和完整性检查通过后，
-仍须使用当前 Harness 重新评测；不直接继承旧成绩。新版不匹配的完整上下文会被拒绝。
+当前原生计时要求完整且匹配的 `evaluation_context`，并校验每组样本的实际线程及原生协议标识。
+旧 Python 协议的结果和状态保留作历史记录，不能混入原生协议；需从旧记录保存的源码重新运行
+`run_gemm.py`，再建立新的接纳状态目录。旧成绩不作为新协议下的历史最优。
 
 状态目录保存：
 
@@ -149,3 +150,45 @@ python3 tests/verify_acceptance.py \
 - 原 schema v1 的 `run_03/results.jsonl` 经当前 Harness 重新评测后成功初始化四形状，
   状态与报告保存在 `run_07/legacy_import/`。
 - 这些测试验证接纳和状态规则，不将测试用快速源码认定为已完成算子优化或完整搜索闭环。
+
+## 七、GEMM 原生计时协议
+
+`native_mm_out_v1` 由 `bench/gemm_driver.cpp` 执行，Python 只生成数据、启动进程、检查结果和记账。
+PyTorch 使用当前安装包的 C++ ATen `at::mm_out`，继续由其派发 CPU 算子；C 候选通过固定
+`gemm_f32` ABI 加载。两个入口使用同一可执行文件及同一模板计时循环，进程间依次交替运行，
+每方均先校准迭代数、完整预热两轮，再采集一个约 50ms 的样本，共九组取中位数。
+双方各自自适应迭代数，目标时长相同，不要求快慢不同的实现运行相同次数。
+
+| 范围 | 双方统一约定 |
+|---|---|
+| 计入 | 原生算子调用；候选内部和 ATen 内部实际执行的 packing、布局转换及工作空间处理 |
+| 排除 | Python、进程启动、动态库加载、文件读写、输入准备、Tensor 包装、输出分配和 InferenceMode 设置 |
+| 输出 | 连续 FP32、预分配、形状一致；每组正确性及每个计时样本结束后核对输出 |
+| 线程 | 原生 ATen intra-op/interop 均设为 1，OMP/MKL/OpenBLAS 环境变量均固定为 1；继承统一 CPU 亲和性 |
+| 运行证据 | 每个样本记录实际 ATen 线程数及可查询的 OpenBLAS 线程数；接口不可用记为未知，不假装已验证 |
+| 超时 | 候选编译与每次执行受 `--timeout` 限制；公共 C++ 驱动的临时构建单独限时 120 秒 |
+
+报告中的时间是原生算子接口耗时，包含 ATen 自身派发开销，不宣称是去掉派发后的纯微内核耗时。
+`results.jsonl` 保存 PyTorch 版本/构建、`libtorch_cpu.so` 链接的计算库、C++ ABI、工具链与参数、
+驱动哈希、协议和原始样本；链接到 OpenBLAS/oneDNN 等是构建证据，不等于追踪了具体微内核。
+
+候选沿用画像约束下的基础优化参数，额外固定 `-std=c11 -fPIC -shared` 生成临时共享库；
+公共驱动使用 `-O3 -std=c++17`、安装包的 C++ ABI、头文件和库路径，复用包内依赖，不另装 BLAS。
+驱动每次运行/接纳操作只构建一次并在各 workload/复测间复用；退出后清理驱动、库、数据及临时目录。
+`bench/torch_baseline.py` 现在转发至统一入口，使用相同参数，旧 `--out` 改为 `--run-dir`，不再保留第二套 Python 计时。
+
+`run_gemm.py` 在首个 workload 失败后停止，其余 workload 显式记录 `not_evaluated`；
+接纳报告将这些行标记为 `not_evaluated` 并保留原状态，不会复制前一个形状的错误冒充已测结果。
+完整错误留在 JSONL，Markdown 仅展示简短摘要。
+
+本步验收（2026-11-14，`armv8_sve_codex`）：
+
+- 35 项自动测试通过，包含原有硬件画像/接纳回归，以及真实编译和执行 C++ 驱动的数值、线程、计时与故障检查。
+- 小矩阵与尾部形状的两个原生入口均与 Python PyTorch 参考一致；测试候选中的已知 1ms 工作包含在原生计时中。
+- 四个固定 workload 的单候选重测保存在 `runs/armv8_sve_codex/GEMM_01/run_09/report.md`；
+  每方每形状九组计时样本均通过输出检查，实际 ATen intra-op/interop 和 OpenBLAS 线程数均为 1，
+  即使启动 Python 时设置 OMP/OpenBLAS 为 4，原生运行仍保持单线程。
+- 完整接纳验收保存在 `run_10/admission/report.md`，命令摘要为 `run_10/commands.log`；
+  四形状的初始化、两次提升确认、较慢探索版本，以及编译/数值/计时退出/超时保护均通过。
+- 旧协议、资源、画像、源码及状态上下文不匹配的记录均拒绝更新；前序失败后的形状明确为 `not_evaluated`。
+- `run_08` 是修正包内链接依赖搜索路径前的驱动构建失败记录，不含有效性能成绩；已保留且未覆盖。

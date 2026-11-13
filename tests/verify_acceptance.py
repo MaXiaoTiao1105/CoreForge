@@ -48,12 +48,27 @@ def main():
         run = directory / name
         command("bench/run_gemm.py", [*common, "--candidate", str(source), "--run-dir", str(run)], expected)
         return run / "results.jsonl"
+    def check_native_results(run):
+        rows = [json.loads(line) for line in (run / "results.jsonl").read_text().splitlines()]
+        assert rows[0]["baseline_backend"]["entry"] == "at::mm_out"
+        assert rows[0]["timing_protocol"] == "native_mm_out_v1"
+        assert len(rows) == 5
+        for row in rows[1:]:
+            timing = row["timing"]
+            assert timing["protocol"] == "native_mm_out_v1"
+            assert len(timing["order"]) == 9
+            for side in ("candidate", "pytorch"):
+                assert len(timing[side + "_ns"]) == 9
+                assert all(r["threads"] == 1 and r["interop_threads"] == 1 and
+                           r["openblas_threads"] in (None, 1)
+                           for r in timing[side + "_runtime"])
     def admit(results):
         command("bench/accept.py", [*common, "--results", str(results), "--state-dir", str(state_dir)])
         return json.loads((state_dir / "state.json").read_text())
     naive = ROOT / "candidates/gemm_naive.c"
     state = admit(evaluate("start", naive))
     print("PASS initialized four workloads", flush=True)
+    check_native_results(directory / "start")
     start = {k: v["best"] for k, v in state["workloads"].items()}
     fast = fixtures / "fast.c"
     fast.write_text(FAST)
@@ -62,6 +77,7 @@ def main():
     assert all(o["status"] == "confirmed_improvement" and len(o["comparisons"]) == 2
                for o in state["history"][-1]["outcomes"].values())
     print("PASS improvement confirmed twice for all four workloads", flush=True)
+    check_native_results(directory / "faster")
     best = {k: v["best"] for k, v in state["workloads"].items()}
     slow = fixtures / "slow.c"
     slow.write_text('#include <time.h>\n' + naive.read_text().replace(
@@ -70,6 +86,7 @@ def main():
     assert all(v["best"] == best[k] and v["exploration"] != v["best"]
                for k, v in state["workloads"].items())
     print("PASS slower candidate retained only as exploration", flush=True)
+    check_native_results(directory / "slower")
     before = state["workloads"]
     failures = {
         "compile_failure": "invalid C source",
@@ -84,13 +101,26 @@ def main():
         run = directory / name
         extra = ["--timeout", "0.5"] if name == "timeout_failure" else []
         command("bench/run_gemm.py", [*common, "--candidate", str(source), "--run-dir", str(run), *extra], 1)
+        failed_rows = [json.loads(line) for line in (run / "results.jsonl").read_text().splitlines()]
+        expected_stage = {"compile_failure": "compile", "correctness_failure": "correctness",
+                          "timing_failure": "candidate_timing", "timeout_failure": "correctness"}[name]
+        assert failed_rows[0]["failure"]["stage"] == expected_stage
+        assert len(failed_rows) == 5
+        assert all(row["status"] == "not_evaluated" and "failure" not in row for row in failed_rows[2:])
         state = admit(run / "results.jsonl")
+        assert all(o["status"] == "not_evaluated" for label, o in
+                   state["history"][-1]["outcomes"].items() if label != "square_256")
         assert state["workloads"] == before, name
         print(f"PASS {name}: versions preserved", flush=True)
     command("bench/accept.py", [*common, "--results", str(directory / "faster/results.jsonl"),
                                 "--state-dir", str(state_dir), "--cores", "1"], 1)
     assert json.loads((state_dir / "state.json").read_text())["workloads"] == before
     original_state = (state_dir / "state.json").read_bytes()
+    legacy = directory / "start/legacy_results.jsonl"
+    legacy_rows = [json.loads(line) for line in (directory / "start/results.jsonl").read_text().splitlines()]
+    legacy_rows[0]["evaluation_context"]["timing_protocol"] = "python_legacy"
+    legacy.write_text("\n".join(json.dumps(row) for row in legacy_rows) + "\n")
+    command("bench/accept.py", [*common, "--results", str(legacy), "--state-dir", str(state_dir)], 1)
     bad_profile = directory / "changed_profile.json"
     profile = json.loads(Path(args.hw_profile).read_text())
     profile["hostname"] = "different-host"

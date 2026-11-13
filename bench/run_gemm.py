@@ -12,6 +12,7 @@ import argparse
 import hashlib
 import importlib.util
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -33,6 +34,10 @@ N_SAMPLES = 9
 BASE_SEED = 1000
 TIMING_SEED = 42
 DEFAULT_TIMEOUT = 30.0
+TIMING_PROTOCOL = "native_mm_out_v1"
+NATIVE_DRIVER = Path(__file__).with_name("gemm_driver.cpp")
+THREAD_ENV = {"OMP_NUM_THREADS": "1", "MKL_NUM_THREADS": "1",
+              "OPENBLAS_NUM_THREADS": "1", "OMP_DYNAMIC": "FALSE"}
 
 
 class StageError(RuntimeError):
@@ -86,17 +91,70 @@ def git_value(*args: str) -> str | None:
         return None
 
 
+def candidate_flags(flags: list[str]) -> list[str]:
+    return [*flags, "-std=c11", "-fPIC", "-shared"]
+
+
+def native_build_config(profile: dict, torch) -> dict:
+    root = Path(torch.__file__).resolve().parent
+    compiler = profile.get("profile", {}).get("toolchain", {}).get("c++", {}).get("path")
+    compiler = compiler or shutil.which("g++")
+    if not compiler or not (root / "include/ATen/ATen.h").exists():
+        raise StageError("driver_compile", "g++ and the installed PyTorch C++ headers are required")
+    return {"compiler": compiler, "torch_root": str(root),
+            "flags": ["-O3", "-std=c++17",
+                      f"-D_GLIBCXX_USE_CXX11_ABI={int(torch._C._GLIBCXX_USE_CXX11_ABI)}",
+                      f"-DCOREFORGE_TARGET_SEC={candidate_bench.MEASURE_TARGET_SEC}"],
+            "libraries": ["torch_cpu", "c10", "dl"],
+            "library_dirs": [str(root / "lib"), str(root.parent / "torch.libs")]}
+
+
 def evaluation_context(task_path, profile, cores, compiler, flags, torch):
     return {
         "task_sha256": hashlib.sha256(Path(task_path).read_bytes()).hexdigest(),
         "profile_id": profile.get("profile_id"),
         "target": profile.get("target"), "threads": 1,
         "cpus": sorted(parse_cores(cores)),
-        "compiler": compiler, "flags": [*flags, "-std=c11"],
+        "compiler": compiler, "flags": candidate_flags(flags),
         "torch_version": str(torch.__version__),
+        "torch_build": torch.__config__.show(),
+        "native_build": native_build_config(profile, torch),
+        "timing_protocol": TIMING_PROTOCOL, "thread_env": THREAD_ENV,
         "protocol_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
-        "driver_sha256": hashlib.sha256(Path(__file__).with_name("bench.py").read_bytes()).hexdigest(),
+        "driver_sha256": hashlib.sha256(NATIVE_DRIVER.read_bytes()).hexdigest(),
     }
+
+
+def backend_info(torch) -> dict:
+    library = Path(torch.__file__).resolve().parent / "lib/libtorch_cpu.so"
+    result = run_process(["ldd", str(library)], timeout=DEFAULT_TIMEOUT, stage="setup")
+    if result.returncode:
+        raise StageError("setup", "cannot inspect the installed libtorch_cpu dependencies")
+    linked = [re.sub(r"\s+\(0x[0-9a-fA-F]+\)", "", line.strip())
+              for line in result.stdout.splitlines()
+              if any(name in line.lower() for name in ("blas", "mkl", "dnnl", "gomp", "armpl"))]
+    return {"entry": "at::mm_out", "torch_version": str(torch.__version__),
+            "linked_libraries": linked, "build": torch.__config__.show(),
+            "kernel_dispatch": "PyTorch selects its CPU kernel; linked libraries do not prove a specific microkernel"}
+
+
+def build_native_driver(directory: Path, profile: dict, torch) -> Path:
+    """Compile once per run/admission call in a caller-owned temporary directory."""
+    binary = directory / "gemm_driver"
+    if binary.exists():
+        return binary
+    config = native_build_config(profile, torch)
+    root = Path(config["torch_root"])
+    command = [config["compiler"], *config["flags"], "-I", str(root / "include"),
+               str(NATIVE_DRIVER), "-L", str(root / "lib"),
+               *[f"-Wl,-rpath,{path}" for path in config["library_dirs"]],
+               *[f"-Wl,-rpath-link,{path}" for path in config["library_dirs"]],
+               *["-l" + name for name in config["libraries"]],
+               "-o", str(binary)]
+    built = run_process(command, timeout=120.0, stage="driver_compile")
+    if built.returncode:
+        raise StageError("driver_compile", (built.stderr or built.stdout or "driver build failed")[-2000:])
+    return binary
 
 
 def source_record(candidate: Path, run_dir: Path) -> dict[str, Any]:
@@ -150,10 +208,38 @@ def compiler_for(profile: dict[str, Any]) -> tuple[str, list[str]]:
     return compiler, flags
 
 
-def command_with_cores(binary: Path, mode: str, input_dir: Path,
-                       output_dir: Path, cores: str | None) -> list[str]:
-    command = [str(binary), mode, str(input_dir), str(output_dir)]
-    return (["taskset", "-c", cores, *command] if cores else command)
+def native_command(binary: Path, side: str, mode: str, input_dir: Path,
+                   output_dir: Path, variant: dict, library: Path,
+                   cores: str | None) -> list[str]:
+    command = [str(binary), side, mode, str(input_dir), str(output_dir),
+               *[str(variant[k]) for k in ("M", "N", "K")], str(library)]
+    return ["taskset", "-c", cores, *command] if cores else command
+
+
+def native_run(binary: Path, side: str, mode: str, input_dir: Path, output_dir: Path,
+               variant: dict, library: Path, cores: str | None,
+               timeout: float, stage: str) -> str:
+    output = output_dir / "C.bin"
+    output.unlink(missing_ok=True)
+    result = run_process(native_command(binary, side, mode, input_dir, output_dir,
+                                        variant, library, cores),
+                         timeout=timeout, env=THREAD_ENV, stage=stage)
+    if result.returncode:
+        raise StageError(stage, (result.stderr or result.stdout or
+                                 f"{side} exited {result.returncode}")[-2000:])
+    parse_runtime(result.stdout, stage=stage)
+    return result.stdout
+
+
+def parse_runtime(stdout: str, *, stage: str) -> dict[str, int | None]:
+    match = re.search(r"NATIVE_RUNTIME threads=(\d+) interop_threads=(\d+) openblas_threads=(-?\d+)", stdout)
+    if not match:
+        raise StageError(stage, "native driver did not emit runtime thread counts")
+    intra, inter, blas = map(int, match.groups())
+    if intra != 1 or inter != 1 or blas not in (-1, 1):
+        raise StageError(stage, "native runtime thread counts do not match single-thread configuration")
+    return {"threads": intra, "interop_threads": inter,
+            "openblas_threads": None if blas == -1 else blas}
 
 
 def parse_cores(value: str) -> set[int]:
@@ -181,11 +267,14 @@ def apply_affinity(cores: str | None):
         raise StageError("setup", f"cannot set CPU affinity to {cores}: {exc}") from exc
 
 
-def parse_sample(stdout: str) -> tuple[float, int]:
-    match = re.search(r"BENCH_SAMPLE ns_per_iter=([0-9.]+) iters=(\d+)", stdout)
+def parse_sample(stdout: str, *, stage: str = "candidate_timing") -> tuple[float, int]:
+    match = re.search(r"BENCH_SAMPLE ns_per_iter=([0-9.eE+-]+) iters=(\d+)", stdout)
     if not match:
-        raise StageError("candidate_timing", "candidate did not emit BENCH_SAMPLE")
-    return float(match.group(1)), int(match.group(2))
+        raise StageError(stage, "native driver did not emit BENCH_SAMPLE")
+    ns, iters = float(match.group(1)), int(match.group(2))
+    if not math.isfinite(ns) or ns <= 0 or iters <= 0:
+        raise StageError(stage, "invalid native timing sample")
+    return ns, iters
 
 
 def read_output(path: Path, expected_size: int) -> np.ndarray:
@@ -214,104 +303,52 @@ def check_outputs(task, output_dir: Path, refs: dict[str, np.ndarray], out_specs
     return max_error
 
 
-def baseline_sample(torch, timing_inputs: dict[str, np.ndarray], variant: dict[str, Any]):
-    import time
-    a = torch.from_numpy(np.ascontiguousarray(timing_inputs["A"]))
-    b = torch.from_numpy(np.ascontiguousarray(timing_inputs["B"]))
-    out = torch.empty((int(variant["M"]), int(variant["N"])), dtype=torch.float32)
-
-    def once():
-        with torch.inference_mode():
-            torch.mm(a, b, out=out)
-
-    once()
-    t0 = time.perf_counter()
-    once()
-    single = time.perf_counter() - t0
-    iters = max(1, min(1_000_000, int(candidate_bench.MEASURE_TARGET_SEC /
-                                       max(single, 1e-12)) + 1))
-    for _ in range(2):
-        for _ in range(iters):
-            once()
-    t0 = time.perf_counter()
-    for _ in range(iters):
-        once()
-    ns = (time.perf_counter() - t0) * 1e9 / iters
-    return float(ns), iters, out.detach().cpu().numpy().ravel().copy()
-
-
 def evaluate_variant(task, variant, index, *, work_dir: Path, candidate: Path,
                      compiler: str, flags: list[str], cores: str | None,
-                     timeout: float, torch) -> dict[str, Any]:
+                     timeout: float, torch, native_binary: Path | None = None) -> dict[str, Any]:
     label = variant.get("label", f"v{index}")
     record: dict[str, Any] = {
-        "label": label,
-        "shape": {k: variant[k] for k in ("M", "N", "K")},
+        "label": label, "shape": {k: variant[k] for k in ("M", "N", "K")},
         "seeds": {"correctness": [BASE_SEED + index * 100 + group * 7
-                                    for group in range(N_CORRECT)],
-                  "timing": TIMING_SEED},
-        "correct": False,
-        "baseline_correct": False,
-        "timing": {"candidate_ns": [], "pytorch_ns": [], "order": []},
+                                    for group in range(N_CORRECT)], "timing": TIMING_SEED},
+        "correct": False, "baseline_correct": False,
+        "timing": {"protocol": TIMING_PROTOCOL, "candidate_ns": [], "pytorch_ns": [],
+                   "order": [], "candidate_runtime": [], "pytorch_runtime": []},
     }
-    in_specs, out_specs, groups, timing_dir, timing_ref, timing_inputs = prepare_variant(
-        task, variant, work_dir, index)
-    driver_path = work_dir / f"driver_{label}.c"
-    driver_path.write_text(candidate_bench.build_driver(task, variant, in_specs, out_specs))
-    binary = work_dir / f"kernel_{label}"
-    built = run_process([compiler, *flags, "-std=c11", str(candidate), str(driver_path),
-                         "-o", str(binary), "-lm"], timeout=timeout, stage="compile")
-    if built.returncode != 0:
+    _, out_specs, groups, timing_dir, timing_ref, _ = prepare_variant(task, variant, work_dir, index)
+    library = work_dir / f"kernel_{label}.so"
+    fixed_flags = candidate_flags(flags)
+    built = run_process([compiler, *fixed_flags, str(candidate), "-o", str(library), "-lm"],
+                        timeout=timeout, stage="compile")
+    if built.returncode:
         raise StageError("compile", (built.stderr or built.stdout or "compiler failed")[-2000:])
-    record["compile"] = {"ok": True, "flags": [*flags, "-std=c11"]}
-
-    max_error = 0.0
+    record["compile"] = {"ok": True, "flags": fixed_flags}
+    binary = native_binary or build_native_driver(work_dir, {}, torch)
+    errors = {"candidate": 0.0, "pytorch": 0.0}
     for group_dir, reference in groups:
-        result = run_process(command_with_cores(binary, "correct", group_dir, group_dir, cores),
-                             timeout=timeout, env={"OMP_NUM_THREADS": "1"}, stage="correctness")
-        if result.returncode != 0:
-            raise StageError("correctness", (result.stderr or result.stdout or
-                                               f"candidate exited {result.returncode}")[-2000:])
-        max_error = max(max_error, check_outputs(task, group_dir, reference, out_specs,
-                                                  stage="correctness"))
-    record.update({"correct": True, "max_abs_err": max_error})
-
-    with torch.inference_mode():
-        a = torch.from_numpy(np.ascontiguousarray(timing_inputs["A"]))
-        b = torch.from_numpy(np.ascontiguousarray(timing_inputs["B"]))
-        baseline_out = torch.mm(a, b).cpu().numpy().ravel()
-    reference_out = np.asarray(timing_ref["C"], dtype=np.float32).ravel()
-    if not np.isfinite(baseline_out).all() or not candidate_bench.compare(
-            baseline_out, reference_out, task.TOLERANCE):
-        raise StageError("baseline_correctness", "PyTorch output disagrees with task reference")
-    record.update({"baseline_correct": True, "baseline_max_abs_err": 0.0})
-
+        for side, stage in (("candidate", "correctness"), ("pytorch", "baseline_correctness")):
+            native_run(binary, side, "correct", group_dir, group_dir, variant,
+                       library, cores, timeout, stage)
+            errors[side] = max(errors[side], check_outputs(task, group_dir, reference,
+                                                         out_specs, stage=stage))
+    record.update(correct=True, baseline_correct=True, max_abs_err=errors["candidate"],
+                  baseline_max_abs_err=errors["pytorch"])
     for sample in range(N_SAMPLES):
-        order = "candidate_then_pytorch" if sample % 2 == 0 else "pytorch_then_candidate"
-        if sample % 2 == 1:
-            pytorch_ns, pytorch_iters, _ = baseline_sample(torch, timing_inputs, variant)
-            record["timing"]["pytorch_ns"].append(pytorch_ns)
-            record["timing"].setdefault("pytorch_iters", []).append(pytorch_iters)
-        result = run_process(command_with_cores(binary, "sample", timing_dir, timing_dir, cores),
-                             timeout=timeout, env={"OMP_NUM_THREADS": "1"}, stage="candidate_timing")
-        if result.returncode != 0:
-            raise StageError("candidate_timing", (result.stderr or result.stdout or
-                                                    f"candidate exited {result.returncode}")[-2000:])
-        ns, candidate_iters = parse_sample(result.stdout)
-        check_outputs(task, timing_dir, timing_ref, out_specs, stage="candidate_timing")
-        record["timing"]["candidate_ns"].append(ns)
-        record["timing"].setdefault("candidate_iters", []).append(candidate_iters)
-        if sample % 2 == 0:
-            pytorch_ns, pytorch_iters, _ = baseline_sample(torch, timing_inputs, variant)
-            record["timing"]["pytorch_ns"].append(pytorch_ns)
-            record["timing"].setdefault("pytorch_iters", []).append(pytorch_iters)
-        record["timing"]["order"].append(order)
-
+        order = ("candidate", "pytorch") if sample % 2 == 0 else ("pytorch", "candidate")
+        for side in order:
+            stage = "candidate_timing" if side == "candidate" else "baseline_timing"
+            stdout = native_run(binary, side, "sample", timing_dir, timing_dir,
+                                variant, library, cores, timeout, stage)
+            ns, iters = parse_sample(stdout, stage=stage)
+            check_outputs(task, timing_dir, timing_ref, out_specs, stage=stage)
+            record["timing"][side + "_ns"].append(ns)
+            record["timing"].setdefault(side + "_iters", []).append(iters)
+            record["timing"][side + "_runtime"].append(parse_runtime(stdout, stage=stage))
+        record["timing"]["order"].append("_then_".join(order))
     candidate_median = statistics.median(record["timing"]["candidate_ns"])
     pytorch_median = statistics.median(record["timing"]["pytorch_ns"])
     record["timing"].update({
-        "candidate_median_ns": candidate_median,
-        "pytorch_median_ns": pytorch_median,
+        "candidate_median_ns": candidate_median, "pytorch_median_ns": pytorch_median,
         "speedup": pytorch_median / candidate_median,
         "candidate_gflops": task.FLOPS(variant) / candidate_median,
         "pytorch_gflops": task.FLOPS(variant) / pytorch_median,
@@ -337,11 +374,20 @@ def write_report(path: Path, run: dict[str, Any], variants: list[dict[str, Any]]
                    f"{candidate_ns / 1e6:.4f} | {timing.get('speedup', 0):.3f}x | "
                    f"{'pass' if item.get('correct') and item.get('baseline_correct') else 'fail'} |")
         else:
-            row = f"| {item['label']} | n/a | n/a | n/a | fail |"
+            status = "未评测（前序失败后停止）" if item.get("status") == "not_evaluated" else "fail"
+            row = f"| {item['label']} | n/a | n/a | n/a | {status} |"
         lines.append(row)
     lines += ["", f"结果：{'pass' if run['all_ok'] else 'fail'}"]
+    lines += ["", f"计时协议：{run.get('timing_protocol', 'not_started')}；同一 C++ 驱动，CLOCK_MONOTONIC，50ms 自适应样本，2 轮预热，9 组交替取中位数。",
+              "基线入口：at::mm_out；候选入口：gemm_f32；双方预分配输出。",
+              "计入算子调用、内部 packing/布局转换及工作空间；排除 Python、进程启动、数据读写、Tensor 包装、输出分配及 InferenceMode 设置。",
+              "加速比 = PyTorch / candidate；大于 1 才表示超过 PyTorch。"]
+    backend = run.get("baseline_backend", {})
+    lines += [f"PyTorch：{backend.get('torch_version', 'unknown')}；链接后端：" +
+              "; ".join(backend.get("linked_libraries", [])),
+              "链接库是构建证据，不代表已追踪到具体微内核。"]
     if failure:
-        lines += [f"失败阶段：{failure['stage']}", f"失败原因：{failure['reason']}"]
+        lines += [f"失败阶段：{failure['stage']}", f"失败原因：{failure['reason'].splitlines()[0][:300]}"]
     path.write_text("\n".join(lines) + "\n")
 
 
@@ -364,7 +410,7 @@ def main(argv: list[str] | None = None) -> int:
     run_dir.mkdir(parents=True)
     source = source_record(candidate, run_dir)
     profile = load_profile(Path(args.hw_profile).resolve())
-    run = {"schema_version": 2, "record_type": "run", "task": task_path.stem,
+    run = {"schema_version": 3, "record_type": "run", "task": task_path.stem,
            "candidate": candidate.stem, "source": source,
            "profile_id": profile.get("profile_id"), "profile_path": profile["path"],
            "target": profile.get("target") or "unknown", "profile_status": profile["status"],
@@ -382,18 +428,22 @@ def main(argv: list[str] | None = None) -> int:
         except ImportError as exc:
             raise StageError("baseline_correctness", "PyTorch is required for the formal baseline") from exc
         torch.set_num_threads(1)
+        run["baseline_backend"] = backend_info(torch)
+        run["timing_protocol"] = TIMING_PROTOCOL
         apply_affinity(args.cores)
         if args.cores:
             run["evaluation_context"] = evaluation_context(
                 task_path, profile, args.cores, compiler, flags, torch)
         with tempfile.TemporaryDirectory(prefix="coreforge-gemm-", dir=run_dir) as temp:
             work_dir = Path(temp)
+            native_binary = build_native_driver(work_dir, profile, torch)
             for index, variant in enumerate(task.VARIANTS):
                 try:
                     variants.append(evaluate_variant(task, variant, index, work_dir=work_dir,
                                                     candidate=candidate, compiler=compiler,
                                                     flags=flags, cores=args.cores,
-                                                    timeout=args.timeout, torch=torch))
+                                                    timeout=args.timeout, torch=torch,
+                                                    native_binary=native_binary))
                 except StageError as exc:
                     variants.append({"label": variant.get("label", f"v{index}"),
                                      "shape": {k: variant[k] for k in ("M", "N", "K")},
@@ -401,6 +451,10 @@ def main(argv: list[str] | None = None) -> int:
                                      "failure": {"stage": exc.stage, "reason": exc.reason},
                                      "timing": {"candidate_ns": [], "pytorch_ns": [], "order": []}})
                     failure = {"stage": exc.stage, "reason": exc.reason}
+                    for skipped in task.VARIANTS[index + 1:]:
+                        variants.append({"label": skipped["label"],
+                                         "shape": {k: skipped[k] for k in ("M", "N", "K")},
+                                         "status": "not_evaluated", "reason": "stopped after previous workload failed"})
                     break
         run["all_ok"] = len(variants) == len(task.VARIANTS) and all(
             item.get("correct") and item.get("baseline_correct") and
