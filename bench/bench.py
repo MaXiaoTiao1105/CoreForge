@@ -37,9 +37,11 @@ import subprocess
 
 import numpy as np
 
-FLAGS = ["-O3", "-march=native", "-fopenmp"]
-N_CORRECT_MAIN = 5       # 主 variant 正确性随机组数
-N_CORRECT_OTHER = 2      # 其余 variant 抽查组数
+# 首个 GEMM 起点不依赖 OpenMP；需要 OpenMP 的候选由后续编译配置显式接入。
+# 这样在 macOS 自带 clang（通常没有 libomp）上仍可做接口烟测，ARM 目标
+# 上的正式编译选项仍由目标画像与后续候选需求决定。
+FLAGS = ["-O3", "-march=native", "-D_POSIX_C_SOURCE=200809L"]
+N_CORRECT_VARIANT = 5    # 每个 variant 的固定正确性随机组数
 N_TIMING_REPS = 9        # 计时重复次数（取中位数）
 MEASURE_TARGET_SEC = 0.05
 BASE_SEED = 1000
@@ -112,7 +114,11 @@ def load_task(path):
 
 
 def run_cmd(cmd, env=None):
-    return subprocess.run(cmd, shell=True, capture_output=True, text=True, env=env)
+    merged_env = os.environ.copy()
+    if env:
+        merged_env.update(env)
+    return subprocess.run(cmd, shell=True, capture_output=True, text=True,
+                          env=merged_env)
 
 
 def build_driver(task, variant, in_specs, out_specs):
@@ -150,13 +156,15 @@ def main():
     ap.add_argument("--race-threads", type=int, default=None,
                     help="启用竞态检测，T 为候选最大线程数")
     ap.add_argument("--out", default=None, help="结果 JSON 输出路径")
+    ap.add_argument("--work-dir", default=None,
+                    help="中间文件目录；默认 runs/<task>/<candidate>")
     args = ap.parse_args()
 
     task = load_task(args.task)
     cand_path = os.path.abspath(args.candidate)
     cand_name = os.path.splitext(os.path.basename(cand_path))[0]
     task_id = os.path.splitext(os.path.basename(args.task))[0]
-    work = os.path.join("runs", task_id, cand_name)
+    work = args.work_dir or os.path.join("runs", task_id, cand_name)
     os.makedirs(work, exist_ok=True)
 
     hw = {}
@@ -174,7 +182,7 @@ def main():
     for vi, variant in enumerate(variants):
         label = variant.get("label", f"v{vi}")
         vres = {"label": label, "correct": False}
-        n_groups = N_CORRECT_MAIN if vi == 0 else N_CORRECT_OTHER
+        n_groups = N_CORRECT_VARIANT
         vdir = os.path.join(work, f"variant_{label}")
         os.makedirs(vdir, exist_ok=True)
 
