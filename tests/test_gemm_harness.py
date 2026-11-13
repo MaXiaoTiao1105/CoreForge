@@ -23,8 +23,8 @@ class GemmHarnessTests(unittest.TestCase):
     def test_timeout_is_recorded_as_timeout_stage(self):
         with self.assertRaises(harness.StageError) as caught:
             harness.run_process([sys.executable, "-c", "import time; time.sleep(1)"],
-                                timeout=0.01)
-        self.assertEqual(caught.exception.stage, "timeout")
+                                timeout=0.01, stage="candidate_timing")
+        self.assertEqual(caught.exception.stage, "candidate_timing")
 
     def test_wrong_output_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:

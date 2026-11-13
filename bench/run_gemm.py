@@ -51,7 +51,8 @@ def load_task(path: Path):
     return module
 
 
-def run_process(argv: list[str], *, timeout: float, env: dict[str, str] | None = None):
+def run_process(argv: list[str], *, timeout: float, env: dict[str, str] | None = None,
+                stage: str = "runtime"):
     merged = os.environ.copy()
     merged["LC_ALL"] = "C"
     if env:
@@ -60,9 +61,9 @@ def run_process(argv: list[str], *, timeout: float, env: dict[str, str] | None =
         return subprocess.run(argv, capture_output=True, text=True,
                               timeout=timeout, env=merged)
     except subprocess.TimeoutExpired as exc:
-        raise StageError("timeout", f"command timed out after {timeout:g}s: {argv[0]}") from exc
+        raise StageError(stage, f"command timed out after {timeout:g}s: {argv[0]}") from exc
     except OSError as exc:
-        raise StageError("runtime", str(exc)) from exc
+        raise StageError(stage, str(exc)) from exc
 
 
 def load_profile(path: Path) -> dict[str, Any]:
@@ -246,7 +247,7 @@ def evaluate_variant(task, variant, index, *, work_dir: Path, candidate: Path,
     driver_path.write_text(candidate_bench.build_driver(task, variant, in_specs, out_specs))
     binary = work_dir / f"kernel_{label}"
     built = run_process([compiler, *flags, "-std=c11", str(candidate), str(driver_path),
-                         "-o", str(binary), "-lm"], timeout=timeout)
+                         "-o", str(binary), "-lm"], timeout=timeout, stage="compile")
     if built.returncode != 0:
         raise StageError("compile", (built.stderr or built.stdout or "compiler failed")[-2000:])
     record["compile"] = {"ok": True, "flags": [*flags, "-std=c11"]}
@@ -254,7 +255,7 @@ def evaluate_variant(task, variant, index, *, work_dir: Path, candidate: Path,
     max_error = 0.0
     for group_dir, reference in groups:
         result = run_process(command_with_cores(binary, "correct", group_dir, group_dir, cores),
-                             timeout=timeout, env={"OMP_NUM_THREADS": "1"})
+                             timeout=timeout, env={"OMP_NUM_THREADS": "1"}, stage="correctness")
         if result.returncode != 0:
             raise StageError("correctness", (result.stderr or result.stdout or
                                                f"candidate exited {result.returncode}")[-2000:])
@@ -279,7 +280,7 @@ def evaluate_variant(task, variant, index, *, work_dir: Path, candidate: Path,
             record["timing"]["pytorch_ns"].append(pytorch_ns)
             record["timing"].setdefault("pytorch_iters", []).append(pytorch_iters)
         result = run_process(command_with_cores(binary, "sample", timing_dir, timing_dir, cores),
-                             timeout=timeout, env={"OMP_NUM_THREADS": "1"})
+                             timeout=timeout, env={"OMP_NUM_THREADS": "1"}, stage="candidate_timing")
         if result.returncode != 0:
             raise StageError("candidate_timing", (result.stderr or result.stdout or
                                                     f"candidate exited {result.returncode}")[-2000:])
