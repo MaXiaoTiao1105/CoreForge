@@ -4,6 +4,9 @@
 以 PyTorch 底层 CPU 实现为参考，报告正确性、耗时和加速比。架构 = 确定性 Harness（纯代码）+ Supervisor（诊断路由）
 + 4 个 Planner（分职责出策略卡）+ Coder（实现）。
 
+代码托管到私有仓库 [MaXiaoTiao1105/CoreForge](https://github.com/MaXiaoTiao1105/CoreForge)，
+本项目的 `origin` 指向该仓库，可使用 HTTPS 或同仓库的 SSH 地址认证。检查通过后推送当前功能分支的完整代码与历史，项目最终完成前不合并 main。
+
 ## 整体流程（当前确认的设计，待逐步实现）
 
 Mac 负责开发和文档维护；实际编译、样例测试及性能运行全部在远程
@@ -18,7 +21,7 @@ flowchart TD
 
     subgraph ARM["远程 ARM 服务器：实际编译、测试与运行"]
         PROBE["在目标服务器采集硬件与 C/C++ 工具链画像<br/>识别 NEON/SVE 等能力；未知项明确标注"]
-        PROBE --> PROJECT["Harness 每次按角色组装精简上下文<br/>相关硬件切片、任务字段与压缩历史，不累积完整对话"]
+        PROBE --> PROJECT["Harness：只加载当前角色自己的 Prompt<br/>按角色提供硬件、任务与压缩历史，不广播六份 Prompt"]
         PROJECT --> TASK["任务：如 GEMM_01；输入：算子类型、workload、允许误差<br/>运行配置：种子、线程数、8 轮预算"]
         TASK --> INIT["建立 PyTorch CPU 参考与基线<br/>验证并测量可重新出发的正确起点版本"]
         INIT --> STATE["初始化：起点版本、历史最优、当前探索版本"]
@@ -57,6 +60,8 @@ flowchart TD
   跨平台重新采集、编译与评测，结果关联画像标识，不沿用其他平台的二进制或成绩。
 - **控制 prompt 膨胀**：每次按角色重新组装上下文，只有 Coder 获取出发版本全文；
   最近相关卡有界保留，旧卡压缩、同类聚合，发送前检查 token。具体预算与压缩规则统一见 02。
+- **角色 Prompt 独立**：Supervisor、P1–P4、Coder 各用自己的模板；每轮只加载一个 Planner。
+  决策和策略用 JSON 交接，不转发其他角色指令；各角色必要输入清单见 02，模板来源见 01。
 - **算法路线开放**：Attention 可选择标准实现或 FlashAttention 思路；Conv2D 可探索
   直接卷积、im2col、Winograd、FFT 及内部布局转换。任务语义、数值容差与评测条件保持固定。
 - **选路与回退从首版保留**：存在合理替代路线时，在预算内保留比较机会；
@@ -87,7 +92,8 @@ flowchart LR
     TEST --> PASS{"通过？"}
     PASS -->|否| EDIT
     PASS -->|是| COMMIT["提交当前功能分支，记录验证结果"]
-    COMMIT --> VERIFY["两端同步完整代码、分支和提交，核对一致"]
+    COMMIT --> PUSH["推送当前功能分支到私有 GitHub 仓库"]
+    PUSH --> VERIFY["两端同步完整代码、分支和提交，核对一致"]
     VERIFY --> NEXT["保留开发分支，下一功能另开分支"]
 ```
 
@@ -134,6 +140,7 @@ flowchart LR
 - [x] `bench.py` 初版代码（原记录曾实测跑通；当前缺少可复现样例，待修订验收）
 - [x] 本 README 中的整体流程与小步开发流程图
 - [x] 补齐 prompt 预算/历史压缩规则、稳定任务命名及独立开发分支规范（文档约定）
+- [x] 明确私有代码仓库及六个角色各自的 Prompt/必要输入边界（文档约定）
 
 已保存修改前的初始 Git 快照；后续工作改为每个小功能在独立开发分支推进，暂不合并 main。
 尚未建立两端代码同步；两个脚本的历史实测记录不等于目标服务器验收通过。
