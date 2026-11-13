@@ -14,41 +14,50 @@ Mac 负责开发和文档维护；实际编译、样例测试及性能运行全�
 ```mermaid
 flowchart TD
     MAC["Mac：开发与维护代码、文档"] --> SYNC["同步代码到 armv8_sve_codex"]
-    SYNC --> TASK
+    SYNC --> PROBE
 
     subgraph ARM["远程 ARM 服务器：实际编译、测试与运行"]
-        TASK["选择任务：Attention / Conv2D / GEMM<br/>固定语义、workload、数据种子、容差和线程配置"]
+        PROBE["在目标服务器采集硬件与 C/C++ 工具链画像<br/>识别 NEON/SVE 等能力；未知项明确标注"]
+        PROBE --> PROJECT["Harness 按角色注入硬件切片<br/>Supervisor：平台摘要；Planner：相关能力；Coder：ISA 与编译约束"]
+        PROJECT --> TASK["任务输入：算子类型、workload、允许误差<br/>运行配置：种子、线程数、8 轮预算"]
         TASK --> INIT["建立 PyTorch CPU 参考与基线<br/>验证并测量可重新出发的正确起点版本"]
         INIT --> STATE["初始化：起点版本、历史最优、当前探索版本"]
         STATE --> BUDGET{"已完成 8 轮？"}
         BUDGET -->|是| REPORT["交付历史最优版本<br/>汇总正确性、耗时、加速比及路线记录"]
         BUDGET -->|否| SUP["Supervisor：根据实测结果诊断<br/>选择本轮 Planner 与探索方向"]
         SUP --> ROUTE{"继续当前路线<br/>还是回退换路？"}
-        ROUTE -->|继续| CURRENT["从当前有效探索版本出发"]
-        ROUTE -->|回退换路| RESET["恢复起点、历史最优或已有正确版本<br/>重新选择算法或布局路线"]
+        ROUTE -->|未满两轮无提升，可继续| CURRENT["从当前有效探索版本出发"]
+        ROUTE -->|连续两轮无确认提升必须换路，也可提前换路| RESET["恢复起点、历史最优或已有正确版本<br/>重新选择算法或布局路线"]
         CURRENT --> PLAN
         RESET --> PLAN
         PLAN["本轮只调用一个 Planner<br/>一张策略卡，可包含多个耦合改动"]
         PLAN --> CARD{"提出有效策略？"}
         CARD -->|退卡| LOG
-        CARD -->|是| CODER["Coder：自由选择算法实现<br/>生成一个候选版本与可扫描参数"]
+        CARD -->|是| CODER["Coder：生成一个 C/C++ 候选模板<br/>算法开放，可用目标支持的 NEON/SVE 等指令"]
         CODER --> SWEEP["Harness：展开参数网格<br/>编译并检查各配置的正确性"]
         SWEEP --> VALID{"有正确的候选配置？"}
         VALID -->|否| FAIL["记录失败，保留历史最优<br/>无效候选不作为后续出发版本"]
         VALID -->|是| BENCH["Harness：与 PyTorch 匹配线程配置计时<br/>单线程对单线程，N 线程对 N 线程<br/>计入候选所需的布局转换与 packing 成本"]
         BENCH --> MEASURED{"评测成功？"}
         MEASURED -->|否| FAIL
-        MEASURED -->|是| KEEP["保存当前有效探索版本及实测结果<br/>改善时更新历史最优；较慢分支仍可继续探索"]
+        MEASURED -->|是| CONFIRM["若看起来更快，再做一次同条件对比确认<br/>未确认提升则不覆盖历史最优"]
+        CONFIRM --> KEEP["保存当前有效探索版本及实测结果<br/>确认提升才更新最优；更新路线连续无提升计数"]
         KEEP --> LOG["Ledger：记录出发版本、策略、算法、布局与结果<br/>输出易读摘要，本轮计入预算"]
         FAIL --> LOG
         LOG --> BUDGET
     end
 ```
 
+- **任务输入明确**：算子类型、完整 workload（shape/dtype/布局及算子参数）、允许误差 rtol/atol；
+  种子、线程和轮数是运行配置，测试数据由程序生成。
+- **硬件信息交给模型**：每个目标独立采集画像，Harness 按角色注入；Supervisor 获得平台摘要，
+  Planner 获得相关优化能力，Coder 获得目标 ISA 和 C/C++ 工具链约束。
+  跨平台重新采集、编译与评测，结果关联画像标识，不沿用其他平台的二进制或成绩。
 - **算法路线开放**：Attention 可选择标准实现或 FlashAttention 思路；Conv2D 可探索
   直接卷积、im2col、Winograd、FFT 及内部布局转换。任务语义、数值容差与评测条件保持固定。
 - **选路与回退从首版保留**：存在合理替代路线时，在预算内保留比较机会；
-  不把全部轮次默认投入第一条路线。具体继续还是换路由 Supervisor 根据证据决定。
+  不把全部轮次默认投入第一条路线。无效候选不接纳；同一路线连续两轮无确认提升时，下一轮必须回退换路，
+  Supervisor 可凭证据提前换路。参数微调或更名不算新路线；第 8 轮后直接收工，不增加第 9 轮。
 - **组合优化从首版允许**：例如布局转换与分块可放进一张卡，说明耦合原因后整体实现、整体评测。
   多样性候选池及组合收益统计后续逐步增加。
 - **停止条件只有迭代预算**：每题 8 轮；退卡、编译失败、正确性或计时失败也计入轮次。
@@ -58,6 +67,10 @@ flowchart TD
   roofline 目标、roofline 多线程门槛及 2σ 接受规则暂不启用。
 - **状态分开保留**：当前探索版本允许暂时较慢，但不能覆盖历史最优。
   起点或候选无有效测量时，先补齐评测，不把它当作已验证的性能最优。
+
+默认产物为易读的 `report.md`、机器记录 `results.jsonl` 和按轮次保存的候选 C/C++ 源码。
+报告只展示任务、目标平台与画像、容差、线程配置、正确性/误差、双方耗时/加速比、每轮简述和最终源码链接。
+测试数据、driver 和二进制使用临时目录，完整调试日志按需保留。具体规范见 03。
 
 开发也按小步闭环推进；上图是目标流程，不代表当前已经实现：
 
@@ -77,15 +90,14 @@ flowchart LR
 
 | 文件 | 内容 | 什么时候看 |
 |---|---|---|
-| **01_architecture_and_prompts.md** | 总架构、分工、6 份 system prompt（Coder/Supervisor/P1-P4）、上下文预算、Ledger 设计、落地路线 | 动手前通读；prompt 按当前确认的规则修订后使用 |
-| **02_info_layers_and_tools.md** | 静态/任务/动态三层信息模型、硬件画像切片分发表、8 个工具的 I/O 契约、六条铁规矩 | 写 harness 脚本前 |
-| **03_search_and_test_rules.md** | 全局搜索五机制（组合卡/联合扫参/候选池/卡壳重启/协同记账）、正确性协议、反作弊、计时规矩 | 实现评测与搜索逻辑前 |
-| **04_dev_stack.md** | 开发栈选型（LangGraph/Pydantic/Langfuse/KernelBench 格式）、必须自研的 7 个脚本清单、代码规矩 | **最先看**，决定怎么写 |
-| **hw_probe.py** | 硬件画像+性能标定初版（原记录曾实测跑通） | 目标 ARM 环境待复现；峰值标定本阶段不作为必需项 |
-| **example_hw_profile.json**（待补） | README 原记载的硬件画像样例，当前仓库未包含 | 后续按目标 ARM 服务器环境补齐 |
+| [01_architecture_and_prompts.md](doc/01_architecture_and_prompts.md) | 架构、输入、角色 Prompt、8 轮闭环和版本状态 | 动手前通读 |
+| [02_info_layers_and_tools.md](doc/02_info_layers_and_tools.md) | 目标画像、角色信息分发、跨平台边界及工具职责 | 实现硬件采集和模型输入前 |
+| [03_search_and_test_rules.md](doc/03_search_and_test_rules.md) | 算法探索、回退标准、测试计时和简洁产物 | 实现评测与搜索前 |
+| [04_dev_stack.md](doc/04_dev_stack.md) | 工具选型、按需引入顺序和代码组织 | **最先看**，决定怎么写 |
+| [hw_probe.py](scripts/hw_probe.py) | 硬件画像初版，当前 ISA 识别主要围绕 x86 | 待修订 ARM 检测；峰值标定暂非必需 |
+| [AGENTS.md](AGENTS.md) | 项目协作、测试、版本管理和简洁输出规则 | 每次任务遵循 |
 
-架构以 `01_architecture_and_prompts.md` 为基础；本 README 的流程包含最新对齐的阶段调整，
-其他设计文档尚待同步修订。
+架构以 01 为准；01–04 已同步本次确认的阶段范围。旧架构文档已删除，其内容可从初始 Git 快照追溯。
 
 ## 已定死的核心决策（不改，除非翻案）
 
@@ -114,12 +126,14 @@ flowchart LR
 - [x] `bench.py` 初版代码（原记录曾实测跑通；当前缺少可复现样例，待修订验收）
 - [x] 本 README 中的整体流程与小步开发流程图
 
-上述设计文档已有初稿，尚需同步本次确认的范围。当前 Git 尚无首次提交，
+已保存修改前的初始 Git 快照，本轮同步设计文档与项目规矩。
 尚未建立两端代码同步；两个脚本的历史实测记录不等于目标服务器验收通过。
+硬件角色投影、ARM 能力检测及回退逻辑均为待实现设计，本次没有修改 Python 脚本。
 
 **待办（按序）**
-- [ ] 项目规矩落盘到 `AGENTS.md`、同步设计文档、删除旧架构文档并建立首次 Git 基线
+- [x] 项目规矩落盘到 `AGENTS.md`、同步设计文档、删除旧架构文档并建立初始 Git 快照
 - [ ] 建立 Mac 与远程 `CoreForge` 代码同步，确认 ARM 编译和运行环境
+- [ ] 修订硬件脚本的 ARM/C/C++ 能力检测并验证角色投影
 - [ ] GEMM 单个 workload 的正确性与 PyTorch 单线程对比，补齐可复现样例
 - [ ] 逐步补充常用 workload、Conv2D 与 Attention，每步样例通过后提交
 - [ ] 按闭环需要逐步实现策略卡、参数扫描、记账及历史最优/探索版本维护
@@ -135,11 +149,11 @@ flowchart LR
    ```
    src/harness/    bench.py perf_parse.py skeleton.py accept.py ledger.py sweep.py taskgen.py
    src/graph/      state.py nodes.py prompts/（按当前约定修订的 6 份 prompt）
-   profiles/       hw_profile.json（每台机器生成一次）
-   tasks/          先保存三个算子的任务与 workload，后续再扩展
-   runs/<task>/round_<k>/   每轮产物（candidate_*.c, result.json）
+   profiles/<target>/hw_profile.json    每个目标独立采集，环境变化后更新
+   tasks/                              任务与 workload，逐步增加
+   runs/<target>/<task>/<run>/          report.md、results.jsonl、candidates/round_01.c 或 .cpp
    ```
 3. **不变量**（任何改动不得违反）：harness 独占评测权；coder 不可触碰
-   wrapper/编译选项/计时协议；静态层只采集一次；评测路径禁 try-except 吞异常。
+   wrapper/编译选项/计时协议；静态画像按目标环境复用，环境变化后更新；评测路径禁 try-except 吞异常。
 4. 每次只完成一个小功能，在 ARM 服务器运行样例及相关回归，通过后提交 Git，
    核对两端代码一致，并更新本文件进度；运行摘要简短易读，临时产物按需保留。
