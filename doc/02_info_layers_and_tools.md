@@ -27,7 +27,7 @@
 - 工具链：C/C++ 编译器、版本、已验证的编译能力、固定编译参数和 OpenMP 可用性。
 - 参考环境：PyTorch 版本、构建/后端信息；线程和亲和性配置随每次运行另记。
 
-现有 `scripts/hw_probe.py` 是待修订原型，ISA 识别主要围绕 x86，不能据此宣称目标 ARM 的 NEON/SVE 已正确采集。
+现有 `scripts/hw_probe.py` 已实现 Linux ARM 采集，并在 `armv8_sve_codex` 验证；系统支持标志与固定编译配置下的编译运行结果分开保存，不能将前者等同于后者。
 带宽和峰值标定可以后续接入，不是首版工作流的前置条件；理论值与实测值必须区分。
 
 ## 三、哪些模型拿到哪些硬件信息
@@ -102,8 +102,8 @@ Harness 从画像生成结构化切片，主动放入每次相关模型调用的
 
 | 工具 | 输入 → 输出 | 当前阶段 |
 |---|---|---|
-| hw_probe.py | 目标环境 → 硬件/工具链画像 | 已有初版，待 ARM 验收与角色投影 |
-| bench.py | C/C++ 候选、任务、画像、运行配置 → 正确性、最大误差、双方耗时、加速比或失败原因 | 已有初版，待修订与可复现样例 |
+| hw_probe.py | 目标环境 → 硬件/工具链画像与角色硬件切片 | ARM 实测通过；模型请求组装待接入 |
+| bench.py / run_gemm.py | 候选与任务 → 正确性、耗时、加速比或失败原因 | GEMM 四形状单线程样例已验收；完整画像关联和搜索记录待接入 |
 | taskgen.py | 三类算子及 workload → 标准任务与输入生成 | 随最小样例逐步实现 |
 | sweep.py | 候选模板与参数网格 → 各配置结果 | 需要扫参时接入 |
 | accept.py | 实测结果、版本状态与路线记录 → 最优更新、连续无提升计数、必须换路标志 | 采用 03 的简易规则 |
@@ -112,3 +112,51 @@ Harness 从画像生成结构化切片，主动放入每次相关模型调用的
 | perf_parse.py | 可用 perf 输出 → 结构化指标 | 后续增强，不阻塞首版 |
 
 跨模型输出采用 JSON，由 Pydantic 校验。字段细节在对应小功能实现前明确，避免将此表误认为已存在完整 schema。
+
+## 六、已实现的 ARM 画像与切片
+
+在目标服务器的项目根目录运行，沿用已有 PyTorch 环境：
+
+```bash
+python3 scripts/hw_probe.py --target armv8_sve_codex \
+  -o profiles/armv8_sve_codex/hw_profile.json \
+  --roles-out profiles/armv8_sve_codex/role_views.json
+python3 -m unittest discover -s tests -v
+```
+
+`--roles-out` 可省略；`--threads` 默认为 1，`--cores` 可传当前 CPU 集（如 `0-3`），
+省略时取采集进程的实际亲和性。旧参数 `--skip-calibration` 保留兼容；本版默认不做带宽或峰值标定。
+采集在临时目录编译运行探测程序，退出时清理；画像与检查用切片保存在目标环境的忽略目录，不提交 Git。
+相同输出路径再次采集会刷新画像，旧结果应保留其原画像快照或另存文件，不能仅引用被覆盖的路径。
+
+画像包括目标身份、UTC 采集时间及 SHA-256 快照标识、系统、CPU 拓扑、进程可用 CPU 集、NUMA、
+一个可用 CPU 的缓存容量/缓存行/共享范围、ARM ISA、工具链、PyTorch 构建信息及未知项原因。
+物理核数和在线逻辑 CPU 数是整机值，实际运行资源以 `available_cpus` 为准。
+缓存来自明确标注的 `cache_cpu`，不把整机缓存汇总当作每核容量。
+
+- `isa.*.os_supported` 来自 `/proc/cpuinfo` 各 CPU 特征的交集；缺失数据为 `null`。
+- NEON/SVE 的 `compile_run` 独立验证现有 Harness 的固定参数下能否编译和运行；SVE2 当前只记录系统支持标志。
+- SVE 长度由子进程的 `PR_SVE_GET_VL` 与 `svcntb` 交叉验证，单位为字节；这是继承采集进程设置后的当前长度，不是硬件最大长度，也不能约束其他线程。
+- C/C++ 分别使用 gcc/g++，标准为 C11/C++17；固定参数与现有 `bench.py` 一致，测试检查二者不漂移。
+  OpenMP 额外使用 `-fopenmp` 编译并实际运行两线程小程序；探测成功不改变 Harness 的编译配置。
+- 编译失败、运行失败和超时均保存阶段及简短原因，缺失编译器为未知，不以缺少报错文本判定成功。
+  未声明额外 ABI 对齐要求时不虚构对齐保证。
+
+`role_view(profile, role, threads=..., available_cpus=...)` 返回独立的硬件 JSON 切片：
+调用者每次显式传入实际线程配置和 CPU 集，函数检查其不超出画像资源范围；资源变化应重新采集。
+各切片携带同一画像标识，保留未知项原因，不携带完整系统命令输出或 PyTorch 构建原文；
+运行 CPU 集用 `cpu_list` 范围字符串与 `cpu_count` 表示，避免数百个 CPU 编号撑大角色输入。
+Supervisor/P4 获取核数、SMT 与 NUMA 等资源信息，P1/P2 获取缓存与 NUMA，P1/P3/Coder 获取工具链，
+Supervisor/P1/P3/Coder 获取 ISA，Coder 另获取对齐约束。
+组合卡可按需补入其他切片的数据；这只是硬件切片，尚未实现角色 Prompt、任务、历史与 token 预算的完整请求组装。
+
+本步验收（2026-11-13）：
+
+- 在 `armv8_sve_codex` 与 lscpu/sysfs/进程亲和性交叉核对，得到 640 个在线逻辑 CPU、320 个物理核、8 个 NUMA 节点。
+- NEON/SVE、gcc/g++ 基础程序与 OpenMP 探测均编译运行通过；当前 SVE 长度为 32 字节；PyTorch 为 `2.8.0+cpu`。
+  lscpu 未提供型号名，因此 `cpu.model` 为未知，保留 CPU implementer/part 等识别字段，不猜测产品名。
+- 6 项自动测试通过，覆盖固定参数一致性、缺失编译器、命令失败/超时、真实 C/C++ 编译与运行失败、
+  不支持/未知 ISA 的处理、角色字段边界与运行资源校验。
+- 单个 CPU 上重跑 GEMM 四形状、每形状五组正确性输入及独立计时，均通过；
+  回归报告保存在目标服务器 `runs/armv8_sve_codex/GEMM_01/run_02/report.md`。
+  这些耗时只作原有评测回归记录，本步不引入加速门槛，也未修改计时协议。

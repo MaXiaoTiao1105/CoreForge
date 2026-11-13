@@ -1,182 +1,304 @@
 #!/usr/bin/env python3
-"""
-hw_probe.py — 硬件画像采集 + 性能标定（每台机器只跑一次，输出 hw_profile.json）
+"""Collect Linux ARM hardware/toolchain facts and project role-specific JSON views.
 
-产出两类信息：
-  1. 静态画像：CPU 拓扑 / 缓存层级 / ISA / NUMA / 编译环境
-  2. 性能标定：实测可达带宽（stream triad）+ 实测峰值 GFLOPS（BLAS matmul）
-     —— 归一化指标的分母必须用这里的实测值，不用理论值
-
-用法: python3 hw_probe.py -o hw_profile.json
+Run on the target: python3 scripts/hw_probe.py --target armv8_sve_codex
+  -o profiles/armv8_sve_codex/hw_profile.json --roles-out /tmp/role_views.json
+No bandwidth/peak calibration is performed. Unknown facts carry explicit reasons.
 """
+from __future__ import annotations
+
 import argparse
+import copy
+from datetime import datetime, timezone
+import hashlib
 import json
-import math
 import os
-import re
+from pathlib import Path
+import platform
+import shutil
 import subprocess
-import time
+import sys
+import tempfile
+
+# Match the existing Harness; OpenMP is probed separately, not silently enabled.
+FIXED_FLAGS = ["-O3", "-march=native", "-D_POSIX_C_SOURCE=200809L"]
+ROLES = ("Supervisor", "P1", "P2", "P3", "P4", "Coder")
 
 
-def run(cmd, timeout=60):
-    r = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=timeout)
-    return r.stdout + r.stderr
-
-
-def parse_lscpu():
-    out = run("lscpu")
-    d = {}
-    def grab(key):
-        m = re.search(rf"^{re.escape(key)}:\s*(.+)$", out, re.M)
-        return m.group(1).strip() if m else None
-    d["model_name"] = grab("Model name")
-    d["architecture"] = grab("Architecture")
-    d["cpu_count_logical"] = grab("CPU(s)")
-    d["sockets"] = grab("Socket(s)")
-    d["cores_per_socket"] = grab("Core(s) per socket")
-    d["threads_per_core"] = grab("Thread(s) per core")
-    d["numa_nodes"] = grab("NUMA node(s)")
-    d["base_mhz"] = grab("CPU MHz")
-    d["max_mhz"] = grab("CPU max MHz")
-    d["numa_cpu_list"] = grab("NUMA node0 CPU(s)")
-    # 缓存：优先 lscpu，失败走 sysfs
-    caches = {}
-    for m in re.finditer(r"L(\d)([di]):\s+(.+?)\s+\(", out):
-        caches[f"L{m.group(1)}{m.group(2)}"] = m.group(3).strip()
-    if not caches:
-        for idx in range(6):
-            base = f"/sys/devices/system/cpu/cpu0/cache/index{idx}"
-            try:
-                with open(f"{base}/type") as f:
-                    t = f.read().strip()          # Data / Instruction / Unified
-                with open(f"{base}/size") as f:
-                    sz = f.read().strip()
-                with open(f"{base}/coherency_line_size") as f:
-                    line = f.read().strip()
-                key = {"Data": "L1d", "Instruction": "L1i", "Unified": f"L{idx}"}
-                level = ""
-                with open(f"{base}/level") as f:
-                    level = f.read().strip()
-                key = f"L{level}" + ("" if t == "Unified" else ("d" if t == "Data" else "i"))
-                caches[key] = f"{sz} (line {line}B)"
-            except OSError:
-                continue
-    d["caches"] = caches
-    if not d.get("max_mhz") or not d.get("base_mhz"):
-        try:
-            with open("/proc/cpuinfo") as f:
-                mhzs = [float(m) for m in re.findall(r"cpu MHz\s*:\s*([\d.]+)", f.read())]
-            if mhzs:
-                d["base_mhz"] = d.get("base_mhz") or f"{min(mhzs):.0f}"
-                d["max_mhz"] = d.get("max_mhz") or f"{max(mhzs):.0f}"
-        except (OSError, ValueError):
-            pass
-    # ISA 关键 flag
-    flags_line = ""
+def command(argv, timeout=30):
     try:
-        with open("/proc/cpuinfo") as f:
-            for line in f:
-                if line.startswith("flags"):
-                    flags_line = line
-                    break
-    except OSError:
-        pass
-    wanted = ["avx2", "avx512f", "avx512_vnni", "fma", "bf16", "amx_bf16",
-              "avx_vnni", "sse4_2", "aes"]
-    flags = {w: (w in flags_line) for w in wanted}
-    d["isa"] = flags
-    d["vec_width_fp32"] = 16 if flags["avx512f"] else (8 if flags["avx2"] else 4)
-    return d
+        result = subprocess.run(argv, capture_output=True, text=True, timeout=timeout,
+                                env={**os.environ, "LC_ALL": "C"})
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return {"ok": False, "reason": str(exc)[:500]}
+    if result.returncode:
+        return {"ok": False, "returncode": result.returncode,
+                "reason": (result.stderr or result.stdout or
+                           f"exit {result.returncode}")[-500:].strip()}
+    return {"ok": True, "stdout": result.stdout.strip()}
 
 
-def theoretical_peak_gflops(probe):
+def read_text(path, unknown):
     try:
-        cores = int(probe.get("cores_per_socket") or 1) * int(probe.get("sockets") or 1)
-        freq_ghz = float((probe.get("max_mhz") or "0").replace(",", "")) / 1000 or \
-                   float((probe.get("base_mhz") or "0").replace(",", "")) / 1000
-    except (ValueError, TypeError):
+        return Path(path).read_text().strip()
+    except OSError as exc:
+        unknown[str(path)] = str(exc)
         return None
-    width = probe.get("vec_width_fp32", 8)
-    # 每核每周期 2 条 FMA 端口（服务器 CPU 典型值），每条 FMA = 2 FLOP
-    return round(cores * freq_ghz * width * 2 * 2, 1)
 
 
-def measure_bandwidth_gbps(n=32 * 1024 * 1024, iters=10, trials=5):
-    """stream triad: c = a + s*b，每次迭代读 2 写 1 个 fp32 数组"""
-    import numpy as np
-    a = np.ones(n, dtype=np.float32)
-    b = np.ones(n, dtype=np.float32)
-    c = np.empty(n, dtype=np.float32)
-    best = 0.0
-    for _ in range(trials):
-        c[:] = 0
-        t0 = time.perf_counter()
-        for _ in range(iters):
-            np.add(a, b, out=c)      # 读 2 写 1
-            c *= 1.0000001           # 防优化
-        dt = time.perf_counter() - t0
-        gbps = 3 * n * 4 * iters / dt / 1e9
-        best = max(best, gbps)
-    return round(best, 1)
+def cpu_list(value):
+    cpus = set()
+    for part in value.split(","):
+        first, sep, last = part.partition("-")
+        cpus.update(range(int(first), int(last) + 1) if sep else [int(first)])
+    return sorted(cpus)
 
 
-def measure_gflops_blas(m=2048, trials=5):
-    """大矩阵乘（BLAS 多线程）作为『可达峰值』参考"""
-    import numpy as np
-    rng = np.random.default_rng(0)
-    a = rng.standard_normal((m, m), dtype=np.float32)
-    b = rng.standard_normal((m, m), dtype=np.float32)
-    best = 0.0
-    for _ in range(trials):
-        t0 = time.perf_counter()
-        for _ in range(3):
-            c = a @ b
-        dt = (time.perf_counter() - t0) / 3
-        gflops = 2 * m * m * m / dt / 1e9
-        best = max(best, gflops)
-    return round(best, 1)
+def format_cpu_list(cpus):
+    """Keep role inputs small on targets with hundreds of logical CPUs."""
+    ranges = []
+    start = end = cpus[0]
+    for cpu in cpus[1:]:
+        if cpu == end + 1:
+            end = cpu
+        else:
+            ranges.append(str(start) if start == end else f"{start}-{end}")
+            start = end = cpu
+    ranges.append(str(start) if start == end else f"{start}-{end}")
+    return ",".join(ranges)
 
 
-def check_toolchain():
-    out = run("gcc --version")
-    gcc_ver = (out.splitlines() or ["unknown"])[0]
-    native_ok = "-march=native" in run(
-        'echo "int main(){return 0;}" | gcc -O2 -march=native -x c - -o /tmp/_t 2>&1'
-    ) is False or "error" not in run(
-        'echo "int main(){return 0;}" | gcc -O2 -march=native -x c - -o /tmp/_t 2>&1'
-    )
-    omp_ok = "error" not in run(
-        'echo "int main(){return 0;}" | gcc -O2 -fopenmp -x c - -o /tmp/_t2 2>&1'
-    )
-    return {"gcc": gcc_ver, "march_native_ok": bool(native_ok), "openmp_ok": omp_ok}
+def linux_cpu(unknown):
+    affinity = sorted(os.sched_getaffinity(0))
+    root = Path("/sys/devices/system/cpu")
+    online_text = read_text(root / "online", unknown)
+    online = cpu_list(online_text) if online_text else None
+    core_ids = set()
+    for cpu in online or []:
+        base = root / f"cpu{cpu}" / "topology"
+        package = read_text(base / "physical_package_id", unknown)
+        core = read_text(base / "core_id", unknown)
+        if package is not None and core is not None:
+            core_ids.add((package, core))
+    caches = []
+    # Describe caches of one usable CPU, not misleading socket-wide sums.
+    representative = affinity[0] if affinity else None
+    for base in sorted((root / f"cpu{representative}" / "cache").glob("index*")):
+        caches.append({key: read_text(base / name, unknown) for key, name in (
+            ("level", "level"), ("type", "type"), ("size", "size"),
+            ("line_bytes", "coherency_line_size"), ("shared_cpu_list", "shared_cpu_list"))})
+    if not caches:
+        unknown["cpu.caches"] = "No readable sysfs caches for a usable CPU"
+    nodes = {}
+    for base in sorted(Path("/sys/devices/system/node").glob("node[0-9]*")):
+        nodes[base.name] = read_text(base / "cpulist", unknown)
+    if not nodes:
+        unknown["cpu.numa"] = "No readable sysfs NUMA nodes"
+    info = read_text("/proc/cpuinfo", unknown)
+    feature_sets = []
+    models = set()
+    for line in (info or "").splitlines():
+        key, sep, value = line.partition(":")
+        if sep and key.strip() in ("Features", "flags"):
+            feature_sets.append(set(value.split()))
+        if sep and key.strip() in ("model name", "CPU part", "CPU implementer", "Hardware"):
+            models.add(f"{key.strip()}: {value.strip()}")
+    features = sorted(set.intersection(*feature_sets)) if feature_sets else None
+    if features is None:
+        unknown["isa.os_features"] = "No Features/flags entries in /proc/cpuinfo"
+    lscpu = command(["lscpu", "--json"])
+    model = None
+    fields = {}
+    if lscpu["ok"]:
+        fields = {item["field"].rstrip(":"): item["data"]
+                  for item in json.loads(lscpu["stdout"])["lscpu"]}
+        model = fields.get("Model name")
+    if not fields.get("Thread(s) per core"):
+        unknown["cpu.threads_per_core"] = "lscpu has no threads-per-core information"
+    if not model:
+        unknown["cpu.model"] = "lscpu has no model name; see identification fields"
+    return {"model": model, "identification": sorted(models),
+            "logical_cpus_online": online, "logical_cpu_count": len(online) if online else None,
+            "threads_per_core": fields.get("Thread(s) per core"),
+            "physical_core_count": len(core_ids) if online and len(core_ids) and
+            all(str(root / f"cpu{c}" / "topology" / f) not in unknown
+                for c in online for f in ("physical_package_id", "core_id")) else None,
+            "available_cpus": affinity, "numa": nodes or None,
+            "cache_cpu": representative, "caches": caches or None}, features
+
+
+def compile_run(compiler, language, source, extra_flags=()):
+    flags = [*FIXED_FLAGS, "-std=c11" if language == "c" else "-std=c++17", *extra_flags]
+    if compiler is None:
+        return {"ok": None, "flags": flags, "reason": "Compiler executable not found"}
+    with tempfile.TemporaryDirectory(prefix="coreforge-probe-") as directory:
+        path = Path(directory) / ("probe.c" if language == "c" else "probe.cpp")
+        binary = Path(directory) / "probe"
+        path.write_text(source)
+        built = command([compiler, *flags, str(path), "-o", str(binary)])
+        if not built["ok"]:
+            return {**built, "flags": flags, "stage": "compile"}
+        ran = command([str(binary)])
+        return {**ran, "flags": flags, "stage": "run"}
+
+
+def toolchain():
+    result = {"fixed_flags": FIXED_FLAGS.copy()}
+    for language, name in (("c", "gcc"), ("c++", "g++")):
+        compiler = shutil.which(name)
+        version = command([compiler, "--version"]) if compiler else {
+            "ok": False, "reason": f"{name} not found"}
+        basic = compile_run(compiler, language, "int main(void) { return 0; }\n")
+        omp = compile_run(compiler, language, '''#include <omp.h>
+int main(void) {
+    int count = 0;
+    omp_set_dynamic(0);
+    omp_set_num_threads(2);
+    #pragma omp parallel reduction(+:count)
+    count += 1;
+    return count == 2 ? 0 : 1;
+}
+''', ["-fopenmp"])
+        result[language] = {"path": compiler, "version": version, "compile_run": basic,
+                            "openmp": omp}
+    # Compatibility with bench.py; false is based on failed compilation/execution.
+    result["march_native_ok"] = result["c"]["compile_run"]["ok"]
+    return result
+
+
+def arm_isa(architecture, features, compiler):
+    arm = architecture in ("aarch64", "arm64")
+    result = {"os_features": features, "feature_scope": "intersection of /proc/cpuinfo entries"}
+    for name, flag in (("neon", "asimd"), ("sve", "sve"), ("sve2", "sve2")):
+        result[name] = {"os_supported": (flag in features) if arm and features is not None else None}
+        if not arm or features is None:
+            result[name]["reason"] = "ARM Linux feature detection unavailable"
+    sources = {
+        "neon": '''#include <arm_neon.h>
+int main(void) { volatile float x = 2; float32x4_t v = vdupq_n_f32(x);
+return vgetq_lane_f32(vaddq_f32(v, v), 0) == 4 ? 0 : 1; }
+''',
+        "sve": '''#include <arm_sve.h>
+#include <sys/prctl.h>
+#include <linux/prctl.h>
+#include <stdio.h>
+int main(void) {
+    int vl = prctl(PR_SVE_GET_VL);
+    if (vl < 0) return 1;
+    unsigned long bytes = svcntb();
+    if (bytes != (unsigned long)(vl & PR_SVE_VL_LEN_MASK)) return 2;
+    printf("%lu", bytes);
+    return 0;
+}
+'''}
+    for name, source in sources.items():
+        if result[name]["os_supported"] is True:
+            result[name]["compile_run"] = compile_run(compiler, "c", source)
+        else:
+            result[name]["compile_run"] = {"ok": None, "reason": "Not probed: OS support unconfirmed"}
+    test = result["sve"]["compile_run"]
+    result["sve"]["vector_length_bytes"] = int(test["stdout"]) if test["ok"] else None
+    result["sve"]["vector_length_context"] = (
+        "PR_SVE_GET_VL and svcntb in child process inheriting collector settings; "
+        "not the hardware maximum or a guarantee for other threads/processes")
+    return result
+
+
+def reference_environment():
+    # Isolate import and backend inspection with a timeout; no benchmark is run.
+    source = '''import json, torch
+print(json.dumps({"version": torch.__version__, "build": torch.__config__.show(),
+                  "mkldnn_available": torch.backends.mkldnn.is_available(),
+                  "mkl_available": torch.backends.mkl.is_available()}))'''
+    result = command([sys.executable, "-c", source], timeout=60)
+    if not result["ok"]:
+        return {"available": None, "reason": result["reason"]}
+    return {"available": True, **json.loads(result["stdout"])}
+
+
+def collect_profile(target):
+    if platform.system() != "Linux":
+        raise RuntimeError("Collect on the Linux target; the Mac cannot represent its hardware")
+    unknown = {}
+    cpu, features = linux_cpu(unknown)
+    if cpu["physical_core_count"] is None:
+        unknown["cpu.physical_core_count"] = "Incomplete sysfs core topology"
+    tools = toolchain()
+    profile = {
+        "schema_version": 1,
+        "target": target, "hostname": platform.node(),
+        "collected_at": datetime.now(timezone.utc).isoformat(),
+        "system": {"os": platform.system(), "release": platform.release(),
+                   "architecture": platform.machine()},
+        "cpu": cpu, "isa": arm_isa(platform.machine(), features, tools["c"]["path"]),
+        "toolchain": tools, "reference": reference_environment(),
+        "alignment": {"required_bytes": None, "reason": "Kernel ABI has no declared extra alignment"},
+        "unknown": unknown,
+    }
+    # Identifier of this exact snapshot (including time); never use as a task name.
+    encoded = json.dumps(profile, sort_keys=True, separators=(",", ":")).encode()
+    profile["profile_id"] = hashlib.sha256(encoded).hexdigest()
+    return profile
+
+
+def role_view(profile, role, *, threads, available_cpus):
+    """Project hardware facts only; prompts/tasks/dynamic history are assembled later.
+
+    Runtime CPUs/threads must be supplied on every call, not taken from old snapshots.
+    For a combination card, the caller may request the other needed role's view too.
+    """
+    if role not in ROLES:
+        raise ValueError(f"Unknown role: {role}")
+    cpus = sorted(set(available_cpus))
+    if (isinstance(threads, bool) or not isinstance(threads, int) or threads < 1
+            or not cpus or threads > len(cpus) or
+            not set(cpus).issubset(profile["cpu"]["available_cpus"])):
+        raise ValueError("Invalid threads/CPU set for the collected target resources")
+    cpu = profile["cpu"]
+    view = {"role": role, "profile_id": profile["profile_id"], "target": profile["target"],
+            "system": profile["system"],
+            "runtime": {"threads": threads, "cpu_list": format_cpu_list(cpus), "cpu_count": len(cpus)}}
+    if role in ("Supervisor", "P1", "P3", "Coder"):
+        view["isa"] = {key: value for key, value in profile["isa"].items()
+                       if key != "os_features"}
+    if role in ("Supervisor", "P4"):
+        view["cpu"] = {key: cpu[key] for key in ("logical_cpu_count", "physical_core_count", "threads_per_core", "numa")}
+    if role in ("P1", "P2"):
+        view["memory"] = {key: cpu[key] for key in ("cache_cpu", "caches", "numa")}
+        view["memory"]["measurements"] = {"value": None, "reason": "Bandwidth/peak calibration deferred"}
+    if role in ("P1", "P3", "Coder"):
+        view["toolchain"] = profile["toolchain"]
+    if role == "Coder":
+        view["alignment"] = profile["alignment"]
+    # Keep reasons next to unknown hardware fields; no raw lscpu/perf dump.
+    view["unknown"] = profile["unknown"]
+    return copy.deepcopy(view)
+
+
+def write_json(path, value):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(value, indent=2, ensure_ascii=False) + "\n")
 
 
 def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("-o", "--out", default="hw_profile.json")
-    ap.add_argument("--skip-calibration", action="store_true",
-                    help="跳过带宽/FLOPS 实测（约需 30-60 秒）")
-    args = ap.parse_args()
-
-    probe = parse_lscpu()
-    probe["toolchain"] = check_toolchain()
-    probe["theoretical_peak_gflops"] = theoretical_peak_gflops(probe)
-
-    if not args.skip_calibration:
-        try:
-            probe["calibration"] = {
-                "measured_bandwidth_GBps": measure_bandwidth_gbps(),
-                "measured_gflops_blas": measure_gflops_blas(),
-                "note": "分母请用实测值；机器负载/频率策略变化后建议重测",
-            }
-        except Exception as e:
-            probe["calibration"] = {"error": str(e)}
-
-    probe["_meta"] = {"timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
-                      "hostname": os.uname().nodename}
-    with open(args.out, "w") as f:
-        json.dump(probe, f, indent=2, ensure_ascii=False)
-    print(json.dumps(probe, indent=2, ensure_ascii=False))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--target", required=True, help="Stable target name, e.g. armv8_sve_codex")
+    parser.add_argument("-o", "--out", required=True)
+    parser.add_argument("--roles-out", help="Optional role hardware views for inspection")
+    parser.add_argument("--threads", type=int, default=1)
+    parser.add_argument("--cores", help="Current runtime CPU set; defaults to collector affinity")
+    parser.add_argument("--skip-calibration", action="store_true", help=argparse.SUPPRESS)
+    args = parser.parse_args()
+    if args.roles_out and Path(args.roles_out).resolve() == Path(args.out).resolve():
+        parser.error("Profile and role views must use different paths")
+    profile = collect_profile(args.target)
+    cpus = cpu_list(args.cores) if args.cores else sorted(os.sched_getaffinity(0))
+    views = {role: role_view(profile, role, threads=args.threads, available_cpus=cpus) for role in ROLES}
+    write_json(args.out, profile)
+    if args.roles_out:
+        write_json(args.roles_out, views)
+    print(f"Profile: {args.out}\nID: {profile['profile_id']}")
 
 
 if __name__ == "__main__":
