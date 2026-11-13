@@ -274,3 +274,28 @@ python3 tests/verify_sweep.py \
 - 零参数、非法宏、过大网格、已有输出目录和父源码篡改均按预期拒绝；临时驱动/共享库清理通过。
   不同形状选择不同参数、单个形状全部失败、测量失败及持平等边界由确定性测试覆盖。
 - 本步验证策略卡到扫描和接纳的执行链路，不代表已接入模型或完成 8 轮搜索。
+
+## 九、路线状态与强制换路（手写决策阶段）
+
+`bench/route_state.py` 从已有 GEMM 接纳目录的 `state.json` 初始化路线状态；每个 workload
+独立保存起点、历史最优和当前探索版本的 SHA-256、当前 `route_id`、父版本、连续无确认提升次数
+及下一轮是否必须换路。接纳仍由 `accept.py` 独占，路线模块不会因为较慢探索或失败结果改写历史最优。
+
+路线身份使用稳定的 `route_id`，显示名称和参数不参与计数。首次无确认提升后仍可继续当前路线；第二次后
+将 `must_switch_route` 置为真，下一次决策必须使用不同路线并从 `start` 或 `best` 重新出发。
+确认提升把该 workload 的连续计数清零；退卡、编译/正确性/计时失败、变慢、持平、复测未确认和未评测
+均计为无确认提升。非法父版本、强制换路时继续使用原路线、从 `exploration` 回退或超过 8 轮都会拒绝，
+且拒绝不改变原状态。
+
+手写序列的输入是按轮组织、按 workload 独立决策的 JSON 数组；每项至少包含 `route_id`、`parent`、
+`outcome`，可附带 `display_name` 和参数。使用真实接纳状态运行固定序列：
+
+```bash
+python3 tests/verify_route_state.py \
+  --admission-state runs/armv8_sve_codex/GEMM_01/run_11/admission/state.json \
+  --output-dir runs/armv8_sve_codex/GEMM_01/run_11/route_state
+```
+
+该命令输出 `state.json`、`results.jsonl` 和 `report.md`；当前固定序列覆盖首次无提升、第二次强制换路、
+确认提升清零、失败/退卡计数、显示名称和参数变化不清零，以及按 workload 保持独立状态。此步仍不调用
+Supervisor、Planner 或 Coder，亦不把路线描述当作性能结论。

@@ -1,0 +1,26 @@
+[
+  {
+    "square_256": {"route_id": "direct_row_major", "display_name": "Direct GEMM", "parent": "best", "outcome": "not_faster"},
+    "decode_1x4096": {"route_id": "direct_row_major", "display_name": "Direct GEMM", "parent": "best", "outcome": "declined"},
+    "tall_1024x256": {"route_id": "direct_row_major", "display_name": "Direct GEMM", "parent": "exploration", "outcome": "measurement_failed"},
+    "tail_257x319x127": {"route_id": "direct_row_major", "display_name": "Direct GEMM", "parent": "best", "outcome": "not_evaluated"}
+  },
+  {
+    "square_256": {"route_id": "direct_row_major", "display_name": "Direct GEMM renamed", "parent": "best", "parameters": {"CF_BLOCK_N": 64}, "outcome": "same_as_best"},
+    "decode_1x4096": {"route_id": "direct_row_major", "display_name": "Direct GEMM renamed", "parent": "best", "parameters": {"CF_BLOCK_N": 64}, "outcome": "not_faster"},
+    "tall_1024x256": {"route_id": "direct_row_major", "display_name": "Direct GEMM renamed", "parent": "exploration", "parameters": {"CF_BLOCK_N": 64}, "outcome": "invalid_candidate"},
+    "tail_257x319x127": {"route_id": "direct_row_major", "display_name": "Direct GEMM renamed", "parent": "best", "parameters": {"CF_BLOCK_N": 64}, "outcome": "improvement_unconfirmed"}
+  },
+  {
+    "square_256": {"route_id": "packed_blocked", "display_name": "Packed blocked", "parent": "best", "outcome": "confirmed_improvement"},
+    "decode_1x4096": {"route_id": "packed_blocked", "display_name": "Packed blocked", "parent": "best", "outcome": "not_faster"},
+    "tall_1024x256": {"route_id": "packed_blocked", "display_name": "Packed blocked", "parent": "best", "outcome": "measurement_failed"},
+    "tail_257x319x127": {"route_id": "packed_blocked", "display_name": "Packed blocked", "parent": "best", "outcome": "declined"}
+  },
+  {
+    "square_256": {"route_id": "packed_blocked", "display_name": "Packed blocked", "parent": "best", "outcome": "confirmed_improvement"},
+    "decode_1x4096": {"route_id": "packed_blocked", "display_name": "Packed blocked", "parent": "best", "outcome": "same_as_best"},
+    "tall_1024x256": {"route_id": "packed_blocked", "display_name": "Packed blocked", "parent": "best", "outcome": "not_evaluated"},
+    "tail_257x319x127": {"route_id": "packed_blocked", "display_name": "Packed blocked", "parent": "best", "outcome": "not_faster"}
+  }
+]

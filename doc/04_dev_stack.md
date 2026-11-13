@@ -30,7 +30,8 @@
 | bench/run_gemm.py + gemm_driver.cpp | 正式 GEMM 统一评测、原生计时、后端/线程证据与报告；bench.py 保留旧原型工具和固定基础参数 |
 | taskgen.py | 三类算子的任务/workload 与可复现输入生成 |
 | bench/sweep.py | Pydantic 校验手写策略卡、展开小网格并调用现有评测/接纳；GEMM 单线程已实现 |
-| bench/accept.py | 已实现 GEMM_01 起点/历史最优/探索版本与提升确认；连续无提升计数待实现 |
+| bench/accept.py | 已实现 GEMM_01 起点/历史最优/探索版本与提升确认；路线状态由 `route_state.py` 独立维护 |
+| bench/route_state.py | 从既有接纳状态初始化按 workload 的路线计数，记录父版本并在两次无确认提升后要求换路；当前由手写决策驱动 |
 | ledger.py | 追加结构化记录并生成简洁报告 |
 | skeleton.py | 提取模型实际需要的源码结构摘要 |
 | perf_parse.py | 后续性能诊断增强 |
