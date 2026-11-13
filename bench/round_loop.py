@@ -1,0 +1,245 @@
+#!/usr/bin/env python3
+"""Execute hand-written GEMM rounds through sweep/admission and route accounting.
+
+A JSON object executes one round; an array executes consecutive rounds until the
+explicit run budget is reached. No model service or supplied performance outcome
+is used. Admission remains the authority for measured versions and improvements.
+"""
+from __future__ import annotations
+
+import argparse
+from copy import deepcopy
+import json
+import math
+from pathlib import Path
+import sys
+from types import SimpleNamespace
+from typing import Literal, Optional
+
+from pydantic import BaseModel, ConfigDict
+
+import route_state
+import sweep
+
+accept = sweep.accept
+
+
+class Supervisor(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    route_id: sweep.Text
+    planner: Literal["P1", "P2", "P3"]
+    parent: Literal["start", "best", "exploration"]
+    action: Literal["continue", "switch"]
+    focus: sweep.Text
+
+
+class RoundInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    supervisor: Supervisor
+    strategy: dict
+    template: Optional[str] = None
+
+
+def load_inputs(path):
+    """Snapshot and validate inputs before any round can affect saved state."""
+    data = json.loads(path.read_text())
+    rows = data if isinstance(data, list) else [data]
+    if not rows:
+        raise ValueError("round input must contain at least one round")
+    prepared = []
+    for row in rows:
+        spec = RoundInput.model_validate(row)
+        card = sweep.CARD.validate_python(spec.strategy)
+        if (spec.supervisor.parent != card.parent or spec.supervisor.planner != card.planner):
+            raise ValueError("Supervisor and strategy must use the same parent and Planner")
+        template = ""
+        if isinstance(card, sweep.Strategy):
+            if not spec.template:
+                raise ValueError("a proposed strategy requires a C candidate template")
+            source = (path.parent / spec.template).resolve()
+            template = source.read_text()
+            sweep.validate_template(card, template, source.suffix)
+        elif spec.template is not None:
+            raise ValueError("a declined strategy must not supply a template")
+        prepared.append((spec.supervisor.model_dump(), card, template))
+    return prepared
+
+
+def validate_decision(state, supervisor):
+    """Check routing before compiling, measuring, or incrementing the budget."""
+    if state["round"] >= state["budget"]:
+        raise ValueError(f"iteration budget exhausted ({state['budget']}); no further round is allowed")
+    decisions = {}
+    for label, row in state["workloads"].items():
+        if supervisor["action"] == "continue" and row["route_id"] not in (None, supervisor["route_id"]):
+            raise ValueError(f"{label}: continue must retain the current route_id")
+        if supervisor["action"] == "switch":
+            if row["route_id"] == supervisor["route_id"]:
+                raise ValueError(f"{label}: switch requires a different route_id")
+            if supervisor["parent"] not in ("start", "best"):
+                raise ValueError("switch must restart from start or best")
+        decisions[label] = {"route_id": supervisor["route_id"], "parent": supervisor["parent"],
+                            "outcome": "not_evaluated"}
+    # Pure transition validates forced switches, parent versions and budget.
+    route_state.apply_round(state, decisions)
+
+
+def finish_round(state, supervisor, execution, admission):
+    """Derive outcomes from real sweep/admission results, never from JSON input."""
+    summary = execution["summary"]
+    decisions = {}
+    for label in state["workloads"]:
+        if summary["status"] == "declined":
+            outcome = "declined"
+        elif label in summary["admission"]:
+            outcome = summary["admission"][label]
+        else:
+            failures = [c["results"][label].get("failure", {}).get("stage")
+                        for c in execution["configurations"]]
+            outcome = ("measurement_failed" if failures and all(
+                stage in ("candidate_timing", "baseline_timing") for stage in failures)
+                       else "invalid_candidate")
+        decisions[label] = {"route_id": supervisor["route_id"], "parent": supervisor["parent"],
+                            "outcome": outcome}
+    updated = route_state.apply_round(state, decisions)
+    for label, row in updated["workloads"].items():
+        row["versions"] = route_state._versions(admission["workloads"][label], label)
+    return updated
+
+
+def read_admission(directory, environment):
+    admission = json.loads((directory / "state.json").read_text())
+    task, _, _, _, _, current = environment
+    if (admission["context"] != current or
+            set(admission["workloads"]) != {v["label"] for v in task.VARIANTS}):
+        raise ValueError("admission context or initialized workloads differ")
+    for label, row in admission["workloads"].items():
+        for cid in route_state._versions(row, label).values():
+            version = admission["versions"][cid]
+            source = (directory / version["source"]).resolve()
+            if (not source.is_relative_to(directory) or version["sha256"] != cid or
+                    accept.digest(source) != cid):
+                raise ValueError("admission source snapshot is corrupt")
+    return admission
+
+
+def check_saved(state, directory, admission, budget):
+    if state["budget"] != budget:
+        raise ValueError("round budget differs from this run; use a new run for another budget")
+    if state.get("admission_directory") != str(directory) or state.get("context") != admission["context"]:
+        raise ValueError("run belongs to another admission directory or evaluation context")
+    if state.get("pending") is not None:
+        raise ValueError("interrupted round is pending; inspect its artifacts before continuing")
+    if state.get("admission_sha256") != accept.digest(directory / "state.json"):
+        raise ValueError("admission changed outside this run; refusing stale route/version state")
+    if set(state["workloads"]) != set(admission["workloads"]):
+        raise ValueError("saved workloads differ")
+    for label, row in state["workloads"].items():
+        if row["versions"] != route_state._versions(admission["workloads"][label], label):
+            raise ValueError("saved version references differ from admission")
+
+
+def save(directory, state):
+    # Commit the full state first. JSONL and Markdown are reproducible views.
+    accept.atomic_write(directory / "state.json", json.dumps(state, ensure_ascii=False,
+                        indent=2, allow_nan=False) + "\n")
+    accept.atomic_write(directory / "results.jsonl", "".join(
+        json.dumps(event, ensure_ascii=False, allow_nan=False) + "\n" for event in state["history"]))
+    lines = ["# GEMM_01 hand-written round loop", "",
+             f"轮次：{state['round']} / {state['budget']}；线程：1", "",
+             f"接纳目录：[{state['admission_directory']}/report.md]({state['admission_directory']}/report.md)",
+             f"未完成轮次：{state.get('pending') or '无'}", "",
+             "| round | workload | route | parent | outcome | streak |",
+             "|---:|---|---|---|---|---:|"]
+    for event in state["history"]:
+        for label, row in event["workloads"].items():
+            lines.append(f"| {event['round']} | {label} | {row['route_id']} | {row['parent']} | "
+                         f"{row['outcome']} | {row['no_improvement_streak']} |")
+    for event in state["history"]:
+        lines += ["", f"第 {event['round']} 轮扫描：[{event['sweep_directory']}/report.md]({event['sweep_directory']}/report.md)", ""]
+    lines += ["", "## 历史最优", ""]
+    for label, row in state["workloads"].items():
+        cid = row["versions"]["best"]
+        lines.append(f"- {label}: [{cid[:12]}]({state['admission_directory']}/candidates/{cid}.c)")
+    accept.atomic_write(directory / "report.md", "\n".join(lines) + "\n")
+
+
+def execute(args):
+    if type(args.round_budget) is not int or args.round_budget <= 0:
+        raise ValueError("round budget must be a positive integer")
+    if not math.isfinite(args.timeout) or args.timeout <= 0:
+        raise ValueError("timeout must be positive and finite")
+    inputs = load_inputs(args.round_input.resolve())
+    environment = accept.prepare_environment(args.hw_profile, args.cores)
+    admission_directory = args.state_dir.resolve()
+    directory = args.run_dir.resolve()
+    if directory == admission_directory:
+        raise ValueError("run directory must differ from admission directory")
+    with accept.state_lock(admission_directory):
+        admission = read_admission(admission_directory, environment)
+        if directory.exists():
+            state = route_state.load(directory / "state.json")
+            check_saved(state, admission_directory, admission, args.round_budget)
+        else:
+            state = route_state.initialize(admission, round_budget=args.round_budget)
+            state.update(admission_directory=str(admission_directory), context=admission["context"],
+                         admission_sha256=accept.digest(admission_directory / "state.json"), pending=None)
+        # Single-step calls after exhaustion are rejected; a sequence stops at budget.
+        validate_decision(state, inputs[0][0])
+        if not directory.exists():
+            directory.mkdir(parents=True, exist_ok=False)
+        with accept.state_lock(directory):
+            for supervisor, card, template in inputs:
+                if state["round"] >= state["budget"]:
+                    break
+                validate_decision(state, supervisor)
+                n = state["round"] + 1
+                round_directory = directory / f"round_{n:02d}"
+                if round_directory.exists():
+                    raise ValueError(f"round output already exists: {round_directory}")
+                pending = deepcopy(state)
+                pending["pending"] = {"round": n, "supervisor": supervisor,
+                                      "strategy": card.model_dump(), "template_sha256": sweep.sha256(template)}
+                save(directory, pending)
+                sweep_args = SimpleNamespace(state_dir=admission_directory, run_dir=round_directory,
+                    hw_profile=args.hw_profile, cores=args.cores, timeout=args.timeout)
+                execution = sweep.execute(sweep_args, environment=environment,
+                                          inputs=(card, template), already_locked=True)
+                admission = read_admission(admission_directory, environment)
+                updated = finish_round(state, supervisor, execution, admission)
+                event = updated["history"][-1]
+                event.update(supervisor=supervisor, strategy=card.model_dump(),
+                             template_sha256=sweep.sha256(template),
+                             parent_versions=execution["run"]["parent_versions"],
+                             versions_after={label: row["versions"] for label, row in updated["workloads"].items()},
+                             sweep_directory=round_directory.name,
+                             git_branch=accept.harness.git_value("branch", "--show-current"),
+                             git_commit=accept.harness.git_value("rev-parse", "HEAD"))
+                updated.update(admission_sha256=accept.digest(admission_directory / "state.json"), pending=None)
+                save(directory, updated)
+                state = updated
+    print(json.dumps({"round": state["round"], "budget": state["budget"],
+                      "budget_exhausted": state["round"] == state["budget"], "run_dir": str(directory)}))
+    return state
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--round-input", type=Path, required=True)
+    parser.add_argument("--round-budget", type=int, required=True)
+    parser.add_argument("--state-dir", type=Path, required=True)
+    parser.add_argument("--run-dir", type=Path, required=True)
+    parser.add_argument("--hw-profile", type=Path, required=True)
+    parser.add_argument("--cores", required=True)
+    parser.add_argument("--timeout", type=float, default=accept.harness.DEFAULT_TIMEOUT)
+    args = parser.parse_args(argv)
+    try:
+        execute(args)
+        return 0
+    except (ValueError, OSError, KeyError, TypeError, accept.harness.StageError) as exc:
+        print(f"round loop failed: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

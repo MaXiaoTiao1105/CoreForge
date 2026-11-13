@@ -16,10 +16,11 @@ def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("--admission-state", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
+    parser.add_argument("--round-budget", type=int, required=True)
     args = parser.parse_args(argv)
     admission = json.loads(args.admission_state.read_text())
     rounds = json.loads((ROOT / "tasks/GEMM_01_route_sequence.json").read_text())
-    state = route_state.initialize(admission)
+    state = route_state.initialize(admission, round_budget=args.round_budget)
     for decisions in rounds:
         state = route_state.apply_round(state, decisions)
     assert state["round"] == 4

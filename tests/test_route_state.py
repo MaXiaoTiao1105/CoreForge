@@ -27,7 +27,7 @@ def decisions(route="direct", outcome="not_faster", parent="best", display="Dire
 
 class RouteStateTests(unittest.TestCase):
     def setUp(self):
-        self.state = route_state.initialize(admission_state())
+        self.state = route_state.initialize(admission_state(), round_budget=8)
 
     def test_workloads_have_independent_route_counters(self):
         one = decisions()
@@ -93,6 +93,18 @@ class RouteStateTests(unittest.TestCase):
         self.assertEqual(state["round"], 8)
         with self.assertRaises(route_state.RouteStateError):
             route_state.apply_round(state, decisions(route="route_9"))
+
+    def test_budget_is_supplied_and_can_exceed_eight(self):
+        for budget in (1, 3, 10):
+            state = route_state.initialize(admission_state(), round_budget=budget)
+            for n in range(budget):
+                state = route_state.apply_round(state, decisions(route=f"route_{n}"))
+            self.assertEqual(state["round"], budget)
+            with self.assertRaises(route_state.RouteStateError):
+                route_state.apply_round(state, decisions(route="extra"))
+        for budget in (0, -1, True, 1.5):
+            with self.assertRaises(route_state.RouteStateError):
+                route_state.initialize(admission_state(), round_budget=budget)
 
     def test_save_writes_state_results_and_report(self):
         state = route_state.apply_round(self.state, decisions())

@@ -8,6 +8,7 @@ workloads, correctness and timing remain owned by the existing harness.
 from __future__ import annotations
 
 import argparse
+from contextlib import nullcontext
 from copy import deepcopy
 import hashlib
 from itertools import product
@@ -156,20 +157,35 @@ def write_report(directory, run, configurations, winners, outcomes):
     accept.atomic_write(directory / "report.md", "\n".join(lines) + "\n")
 
 
-def execute(args):
-    card = CARD.validate_json(args.strategy.read_text())
-    template = args.template.read_text() if isinstance(card, Strategy) else ""
+def validate_template(card, template, suffix):
     if isinstance(card, Strategy):
-        if args.template.suffix != ".c":
+        if suffix != ".c":
             raise ValueError("this sweep accepts C templates only")
         for name in card.parameter_grid:
             if not re.search(r"\b" + re.escape(name) + r"\b", template):
                 raise ValueError(f"template does not reference {name}")
-    task, profile, compiler, flags, torch, current = accept.prepare_environment(args.hw_profile, args.cores)
+
+
+def execute(args, *, environment=None, inputs=None, already_locked=False):
+    """Run standalone, or under the orchestration caller's admission lock.
+
+    inputs is an already validated card/template snapshot, preventing input files
+    changing between round validation and execution. The caller owns that lock
+    when already_locked=True; candidate evaluation and admission are unchanged.
+    """
+    if inputs is None:
+        card = CARD.validate_json(args.strategy.read_text())
+        template = args.template.read_text() if isinstance(card, Strategy) else ""
+        validate_template(card, template, args.template.suffix)
+    else:
+        card, template = inputs
+        validate_template(card, template, ".c")
+    task, profile, compiler, flags, torch, current = (
+        environment if environment is not None else accept.prepare_environment(args.hw_profile, args.cores))
     state_directory = args.state_dir.resolve()
     if not (state_directory / "state.json").is_file():
         raise accept.AdmissionError("initialize all four workloads with accept.py before scanning")
-    with accept.state_lock(state_directory):
+    with (nullcontext() if already_locked else accept.state_lock(state_directory)):
         state = json.loads((state_directory / "state.json").read_text())
         if state["context"] != current or set(state["workloads"]) != {v["label"] for v in task.VARIANTS}:
             raise accept.AdmissionError("state context or initialized workloads differ")
@@ -224,12 +240,14 @@ def execute(args):
             for event in updated["history"][len(state["history"]):]:
                 outcomes.update({label: row["status"] for label, row in event["outcomes"].items()
                                  if row["status"] != "not_evaluated"})
-            record({"record_type": "summary", "status": "declined" if isinstance(card, Decline) else
+            summary = {"record_type": "summary", "status": "declined" if isinstance(card, Decline) else
                     ("evaluated" if winners else "no_valid_configuration"),
                     "selected": {label: {k: v for k, v in item.items() if k != "result"}
-                                 for label, item in winners.items()}, "admission": outcomes})
+                                 for label, item in winners.items()}, "admission": outcomes}
+            record(summary)
         write_report(directory, run, configs, winners, outcomes)
         print(json.dumps({"run_dir": str(directory), "selected": list(winners), "admission": outcomes}))
+        return {"run": run, "configurations": configs, "summary": summary}
 
 
 def main(argv=None):

@@ -15,7 +15,6 @@ from pathlib import Path
 
 
 SCHEMA_VERSION = 1
-ROUND_BUDGET = 8
 NO_IMPROVEMENT_LIMIT = 2
 PARENT_SELECTORS = ("start", "best", "exploration")
 OUTCOMES = frozenset({
@@ -49,12 +48,14 @@ def _versions(row, label):
     return versions
 
 
-def initialize(admission_state):
+def initialize(admission_state, *, round_budget):
     """Create route state from an existing admission state.
 
     The three version selectors are copied per workload. Later route transitions
     never mutate them, so a slow exploration candidate cannot replace the best.
     """
+    if type(round_budget) is not int or round_budget <= 0:
+        raise RouteStateError("round budget must be a positive integer")
     if not isinstance(admission_state, dict) or not isinstance(admission_state.get("workloads"), dict):
         raise RouteStateError("admission state must contain workloads")
     if not admission_state["workloads"]:
@@ -76,7 +77,7 @@ def initialize(admission_state):
         "schema_version": SCHEMA_VERSION,
         "task": admission_state.get("task", "GEMM_01"),
         "round": 0,
-        "budget": ROUND_BUDGET,
+        "budget": round_budget,
         "workloads": workloads,
         "history": [],
     }
@@ -107,10 +108,10 @@ def apply_round(state, decisions):
         raise RouteStateError("unsupported route state")
     current_round = state.get("round")
     budget = state.get("budget")
-    if type(current_round) is not int or type(budget) is not int or current_round < 0 or budget != ROUND_BUDGET:
+    if type(current_round) is not int or type(budget) is not int or current_round < 0 or budget <= 0:
         raise RouteStateError("invalid round state")
     if current_round >= budget:
-        raise RouteStateError("iteration budget exhausted; round 9 is forbidden")
+        raise RouteStateError(f"iteration budget exhausted ({budget}); no further round is allowed")
     if not isinstance(decisions, dict) or set(decisions) != set(state.get("workloads", {})):
         raise RouteStateError("one decision is required for every workload")
 
@@ -218,12 +219,13 @@ def main(argv=None):
     parser.add_argument("--decisions", type=Path, required=True,
                         help="JSON array; each item is a per-round workload decision mapping")
     parser.add_argument("--output-dir", type=Path, required=True)
+    parser.add_argument("--round-budget", type=int, required=True)
     args = parser.parse_args(argv)
     admission = json.loads(args.admission_state.read_text())
     rounds = json.loads(args.decisions.read_text())
     if not isinstance(rounds, list):
         raise RouteStateError("decisions must be a JSON array")
-    state = initialize(admission)
+    state = initialize(admission, round_budget=args.round_budget)
     for decisions in rounds:
         state = apply_round(state, decisions)
     save(args.output_dir, state)
