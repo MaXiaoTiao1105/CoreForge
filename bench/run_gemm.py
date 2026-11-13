@@ -86,6 +86,19 @@ def git_value(*args: str) -> str | None:
         return None
 
 
+def evaluation_context(task_path, profile, cores, compiler, flags, torch):
+    return {
+        "task_sha256": hashlib.sha256(Path(task_path).read_bytes()).hexdigest(),
+        "profile_id": profile.get("profile_id"),
+        "target": profile.get("target"), "threads": 1,
+        "cpus": sorted(parse_cores(cores)),
+        "compiler": compiler, "flags": [*flags, "-std=c11"],
+        "torch_version": str(torch.__version__),
+        "protocol_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+        "driver_sha256": hashlib.sha256(Path(__file__).with_name("bench.py").read_bytes()).hexdigest(),
+    }
+
+
 def source_record(candidate: Path, run_dir: Path) -> dict[str, Any]:
     digest = hashlib.sha256(candidate.read_bytes()).hexdigest()
     saved = run_dir / "candidates" / candidate.name
@@ -351,7 +364,7 @@ def main(argv: list[str] | None = None) -> int:
     run_dir.mkdir(parents=True)
     source = source_record(candidate, run_dir)
     profile = load_profile(Path(args.hw_profile).resolve())
-    run = {"schema_version": 1, "record_type": "run", "task": task_path.stem,
+    run = {"schema_version": 2, "record_type": "run", "task": task_path.stem,
            "candidate": candidate.stem, "source": source,
            "profile_id": profile.get("profile_id"), "profile_path": profile["path"],
            "target": profile.get("target") or "unknown", "profile_status": profile["status"],
@@ -370,6 +383,9 @@ def main(argv: list[str] | None = None) -> int:
             raise StageError("baseline_correctness", "PyTorch is required for the formal baseline") from exc
         torch.set_num_threads(1)
         apply_affinity(args.cores)
+        if args.cores:
+            run["evaluation_context"] = evaluation_context(
+                task_path, profile, args.cores, compiler, flags, torch)
         with tempfile.TemporaryDirectory(prefix="coreforge-gemm-", dir=run_dir) as temp:
             work_dir = Path(temp)
             for index, variant in enumerate(task.VARIANTS):

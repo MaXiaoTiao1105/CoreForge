@@ -30,7 +30,7 @@
 | bench/bench.py | 已有原型；逐步实现 C/C++ 编译、正确性和匹配 PyTorch 的计时 |
 | taskgen.py | 三类算子的任务/workload 与可复现输入生成 |
 | sweep.py | 展开参数网格并调用评测 |
-| accept.py | 维护历史最优、探索版本、提升确认及连续无提升计数 |
+| bench/accept.py | 已实现 GEMM_01 起点/历史最优/探索版本与提升确认；连续无提升计数待实现 |
 | ledger.py | 追加结构化记录并生成简洁报告 |
 | skeleton.py | 提取模型实际需要的源码结构摘要 |
 | perf_parse.py | 后续性能诊断增强 |

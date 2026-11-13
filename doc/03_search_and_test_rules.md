@@ -85,3 +85,67 @@ runs/<target>/GEMM_01/run_01/
 
 多样性候选池、组合收益统计、perf/roofline 诊断及批量任务后续单独对齐实现。
 首版的算法选择、回退重来与组合卡不因这些增强暂缓而删除。
+
+## 六、已实现：GEMM_01 候选接纳与历史最优
+
+`bench/accept.py` 读取统一 Harness 的 `results.jsonl`，四个 workload 分别维护起点、
+当前探索版本和历史最优，不对不同形状的耗时求和后选一个公共最优。
+首个输入必须四形状均有完整有效结果，并在当前环境全部重新评测通过后初始化三类版本；
+初始化不宣称发生了性能提升。后续按形状接纳，缺失、失败或不完整的形状保持原状态。
+
+有效候选与旧最优重新执行第一组比较；更快时再做第二组，第二组反转两份源码的执行顺序。
+每份源码继续使用统一 Harness 的五组正确性输入、独立计时输入及九组与 PyTorch 交替测量。
+两组中候选耗时中位数均严格小于旧最优，才替换最优；不拿旧记录的耗时或 PyTorch 加速比作接纳依据。
+较慢、持平或第二次未确认的有效候选可成为探索版本；任一侧在任一比较中失败则保留原探索与最优。
+重复提交与最优相同的源码不会因计时噪声提升自己。每次调用是一次接纳操作，不是搜索轮数。
+
+目标服务器上执行（`run_08` 为示例，使用尚不存在的运行目录）：
+
+```bash
+python3 bench/run_gemm.py --candidate candidates/gemm_naive.c \
+  --hw-profile profiles/armv8_sve_codex/hw_profile.json --cores 0 \
+  --run-dir runs/armv8_sve_codex/GEMM_01/run_08
+python3 bench/accept.py \
+  --results runs/armv8_sve_codex/GEMM_01/run_08/results.jsonl \
+  --state-dir runs/armv8_sve_codex/GEMM_01/admission_01 \
+  --hw-profile profiles/armv8_sve_codex/hw_profile.json --cores 0
+```
+
+后续候选先用 `run_gemm.py` 保存到新的 run 目录，再传入同一个 `--state-dir`。
+接纳状态属于固定目标画像、workload/容差、CPU 集、线程、工具链、PyTorch 版本及评测代码；
+条件变化须重新评测并建立新的状态目录。画像快照校验哈希和目标主机，候选源码校验哈希。
+旧版未携带完整 `evaluation_context` 的结果，在已记录的画像、资源、任务和完整性检查通过后，
+仍须使用当前 Harness 重新评测；不直接继承旧成绩。新版不匹配的完整上下文会被拒绝。
+
+状态目录保存：
+
+- `state.json`：权威状态、画像快照、源码索引及接纳历史，原子替换，并用文件锁禁止并发更新。
+- `results.jsonl`：由权威状态生成的逐次接纳记录，含原始输入和两次比较的测量、失败原因。
+- `report.md`：每个 workload 的三类版本、最优成绩、源码链接及每次接纳结论。
+- `candidates/`：按源码 SHA-256 保存的 C 源码快照，参数不参与本步扫描。
+
+进程在写入派生报告前中断时，以 `state.json` 为准；下一次成功保存会重建派生记录与报告。
+处理并记录无效候选属于正常接纳操作，退出码为 0；输入契约、初始化、环境或状态读写失败退出码为 1。
+当前只接入已有 GEMM C ABI；未接入模型、参数扫描、路线计数、强制回退、8 轮编排或其他算子。
+
+自动检查与真实 ARM 验收：
+
+```bash
+python3 -m unittest discover -s tests -v
+python3 tests/verify_acceptance.py \
+  --run-dir runs/armv8_sve_codex/GEMM_01/run_05 --cores 0
+```
+
+真实验收脚本生成正常和故障注入测试源码，验证初始化、两次变快、变慢、编译错误、数值错误、
+计时退出、超时及运行资源不匹配；测试源码与运行产物留在目标环境的忽略目录。
+复测未确认、两侧测量失败、部分形状各自择优、损坏/缺失记录、源码篡改、状态重读和并发写锁由确定性测试覆盖。
+
+本步验收（2026-11-14，`armv8_sve_codex`）：
+
+- 28 项自动测试通过，包含原硬件画像与单候选 Harness 回归。
+- 最终源码的真实验收保存在 `runs/armv8_sve_codex/GEMM_01/run_07/`；四形状均完成初始化、
+  两次提升确认及较慢候选接纳，四类故障保持原版本，画像/源码/状态上下文不匹配均拒绝更新。
+- 接纳报告为 `run_07/admission/report.md`，完整命令摘要为 `run_07/commands.log`。
+- 原 schema v1 的 `run_03/results.jsonl` 经当前 Harness 重新评测后成功初始化四形状，
+  状态与报告保存在 `run_07/legacy_import/`。
+- 这些测试验证接纳和状态规则，不将测试用快速源码认定为已完成算子优化或完整搜索闭环。
