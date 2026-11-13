@@ -7,7 +7,7 @@
 ## 整体流程（当前确认的设计，待逐步实现）
 
 Mac 负责开发和文档维护；实际编译、样例测试及性能运行全部在远程
-`armv8_sve_codex` 上进行。两端代码以相同 Git 提交且无未提交代码差异为一致标准；
+`armv8_sve_codex` 上进行。两端代码以相同开发分支、Git 提交且无未提交代码差异为一致标准；
 远程目录为 `/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge`。
 运行日志、二进制和临时数据不属于两端代码同步范围。
 
@@ -18,8 +18,8 @@ flowchart TD
 
     subgraph ARM["远程 ARM 服务器：实际编译、测试与运行"]
         PROBE["在目标服务器采集硬件与 C/C++ 工具链画像<br/>识别 NEON/SVE 等能力；未知项明确标注"]
-        PROBE --> PROJECT["Harness 按角色注入硬件切片<br/>Supervisor：平台摘要；Planner：相关能力；Coder：ISA 与编译约束"]
-        PROJECT --> TASK["任务输入：算子类型、workload、允许误差<br/>运行配置：种子、线程数、8 轮预算"]
+        PROBE --> PROJECT["Harness 每次按角色组装精简上下文<br/>相关硬件切片、任务字段与压缩历史，不累积完整对话"]
+        PROJECT --> TASK["任务：如 GEMM_01；输入：算子类型、workload、允许误差<br/>运行配置：种子、线程数、8 轮预算"]
         TASK --> INIT["建立 PyTorch CPU 参考与基线<br/>验证并测量可重新出发的正确起点版本"]
         INIT --> STATE["初始化：起点版本、历史最优、当前探索版本"]
         STATE --> BUDGET{"已完成 8 轮？"}
@@ -50,9 +50,13 @@ flowchart TD
 
 - **任务输入明确**：算子类型、完整 workload（shape/dtype/布局及算子参数）、允许误差 rtol/atol；
   种子、线程和轮数是运行配置，测试数据由程序生成。
+- **任务命名稳定**：使用 `GEMM_01`、`CONV2D_01`、`ATTENTION_01`；跨平台保持同名，
+  重跑使用 `run_01`、`run_02`，不用时间或随机串作任务名或运行目录名。
 - **硬件信息交给模型**：每个目标独立采集画像，Harness 按角色注入；Supervisor 获得平台摘要，
   Planner 获得相关优化能力，Coder 获得目标 ISA 和 C/C++ 工具链约束。
   跨平台重新采集、编译与评测，结果关联画像标识，不沿用其他平台的二进制或成绩。
+- **控制 prompt 膨胀**：每次按角色重新组装上下文，只有 Coder 获取出发版本全文；
+  最近相关卡有界保留，旧卡压缩、同类聚合，发送前检查 token。具体预算与压缩规则统一见 02。
 - **算法路线开放**：Attention 可选择标准实现或 FlashAttention 思路；Conv2D 可探索
   直接卷积、im2col、Winograd、FFT 及内部布局转换。任务语义、数值容差与评测条件保持固定。
 - **选路与回退从首版保留**：存在合理替代路线时，在预算内保留比较机会；
@@ -76,15 +80,19 @@ flowchart TD
 
 ```mermaid
 flowchart LR
-    ALIGN["对齐一个小功能与验收样例"] --> EDIT["Mac 修改代码"]
+    ALIGN["对齐一个小功能与验收样例"] --> BRANCH["从最新已验收开发成果创建独立功能分支"]
+    BRANCH --> EDIT["Mac 修改代码"]
     EDIT --> TRANSFER["同步远程测试版本"]
     TRANSFER --> TEST["ARM 服务器运行样例与相关回归"]
     TEST --> PASS{"通过？"}
     PASS -->|否| EDIT
-    PASS -->|是| COMMIT["提交 Git，记录验证结果"]
-    COMMIT --> VERIFY["两端同步同一提交并核对代码一致"]
-    VERIFY --> NEXT["进入下一个小功能"]
+    PASS -->|是| COMMIT["提交当前功能分支，记录验证结果"]
+    COMMIT --> VERIFY["两端同步完整代码、分支和提交，核对一致"]
+    VERIFY --> NEXT["保留开发分支，下一功能另开分支"]
 ```
+
+每个功能先开 `codex/<功能名>` 分支，包含前序已验收的完整代码；不直接在 main 提交，
+小功能完成也不合并 main。整个项目完成并由用户最终确认后才做最后合并，具体规矩见 AGENTS.md。
 
 ## 文档地图
 
@@ -125,8 +133,9 @@ flowchart LR
 - [x] `hw_probe.py` 初版代码（原记录曾实测跑通；目标 ARM 服务器待复现验收）
 - [x] `bench.py` 初版代码（原记录曾实测跑通；当前缺少可复现样例，待修订验收）
 - [x] 本 README 中的整体流程与小步开发流程图
+- [x] 补齐 prompt 预算/历史压缩规则、稳定任务命名及独立开发分支规范（文档约定）
 
-已保存修改前的初始 Git 快照，本轮同步设计文档与项目规矩。
+已保存修改前的初始 Git 快照；后续工作改为每个小功能在独立开发分支推进，暂不合并 main。
 尚未建立两端代码同步；两个脚本的历史实测记录不等于目标服务器验收通过。
 硬件角色投影、ARM 能力检测及回退逻辑均为待实现设计，本次没有修改 Python 脚本。
 
@@ -150,10 +159,10 @@ flowchart LR
    src/harness/    bench.py perf_parse.py skeleton.py accept.py ledger.py sweep.py taskgen.py
    src/graph/      state.py nodes.py prompts/（按当前约定修订的 6 份 prompt）
    profiles/<target>/hw_profile.json    每个目标独立采集，环境变化后更新
-   tasks/                              任务与 workload，逐步增加
-   runs/<target>/<task>/<run>/          report.md、results.jsonl、candidates/round_01.c 或 .cpp
+   tasks/GEMM_01.json                   稳定任务名，任务文件按实现进度加入
+   runs/<target>/GEMM_01/run_01/         report.md、results.jsonl、candidates/round_01.c 或 .cpp
    ```
 3. **不变量**（任何改动不得违反）：harness 独占评测权；coder 不可触碰
    wrapper/编译选项/计时协议；静态画像按目标环境复用，环境变化后更新；评测路径禁 try-except 吞异常。
-4. 每次只完成一个小功能，在 ARM 服务器运行样例及相关回归，通过后提交 Git，
-   核对两端代码一致，并更新本文件进度；运行摘要简短易读，临时产物按需保留。
+4. 每次只完成一个小功能，先建独立分支，在 ARM 服务器运行样例及相关回归，通过后提交当前分支，
+   核对两端完整代码与分支/提交一致，并更新本文件进度；运行摘要简短易读，临时产物按需保留。

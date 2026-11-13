@@ -49,7 +49,8 @@ Supervisor 可以凭证据提前换路，不能绕过连续两轮规则。
 默认只需看 `report.md`：
 
 ```text
-任务：GEMM
+任务：GEMM_01
+算子：GEMM
 场景：M=…，N=…，K=…，FP32
 环境：armv8_sve_codex，单线程；画像：…；代码提交：…
 容差：rtol=…，atol=…
@@ -63,14 +64,19 @@ PyTorch：… ms；最优实现：… ms；加速比：… 倍
 
 ```text
 profiles/<target>/hw_profile.json
-runs/<target>/<task>/<run>/
+runs/<target>/GEMM_01/run_01/
     report.md
     results.jsonl
     candidates/round_01.c 或 round_01.cpp
 ```
 
+任务采用算子名称加编号：`GEMM_01`、`CONV2D_01`、`ATTENTION_01`，每个编号对应明确 workload 与容差。
+同一任务重复执行使用 `run_01`、`run_02` 递增，避免覆盖既有结果；任务名与运行目录均不使用时间或随机串。
+时间可作为记录内部的追溯字段，不承担任务身份。更换目标平台保持任务名，结果放对应 target 目录。
+
 `report.md` 包含任务、容差、环境、线程数、最终成绩、每轮简述及源码链接。
-`results.jsonl` 记录 workload、种子、画像标识、提交号、父版本/路线、策略、参数、原始计时样本、确认结果、失败原因及 token 消耗，供程序复现和追溯。
+`results.jsonl` 记录任务名、workload、种子、画像标识、分支/提交号、父版本/路线、策略、参数、原始计时样本、确认结果、失败原因及各角色输入/输出 token 与调用耗时，供程序复现和追溯。
+完整记录不直接回填 prompt；角色视图及压缩规则见 02。
 参数候选对应同一轮源码模板，保存参数即可，不复制一堆仅参数不同的代码文件。
 输入数据、driver、二进制放临时目录，运行后清理；完整调试日志仅在需要时保留，并由报告说明位置。
 失败摘要写清阶段、原因和历史最优是否保留；不将大段编译输出或原始硬件探测输出堆入报告。
