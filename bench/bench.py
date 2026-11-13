@@ -100,6 +100,18 @@ int main(int argc,char** argv){
     {{CALL}}  /* 反作弊抽查：计时后仍输出一份真实结果 */
 {{SAVE_OUTS}}
     printf("BENCH_RESULT ns_per_iter=%.1f iters=%d\n", med*1e9, iters);
+  }else if(strcmp(mode,"sample")==0){
+    /* One adaptive sample for the unified runner's alternating measurements. */
+    {{CALL}}
+    double t0=now_sec(); {{CALL}} double single=now_sec()-t0;
+    int iters=(int)(MEASURE_TARGET_SEC/(single > 1e-12 ? single : 1e-12))+1;
+    if(iters<1)iters=1; if(iters>1000000)iters=1000000;
+    for(int w=0;w<2;w++){ for(int i=0;i<iters;i++){ {{CALL}} } }
+    t0=now_sec(); for(int i=0;i<iters;i++){ {{CALL}} }
+    double elapsed=now_sec()-t0;
+    {{CALL}}
+{{SAVE_OUTS}}
+    printf("BENCH_SAMPLE ns_per_iter=%.1f iters=%d\n", elapsed*1e9/iters, iters);
   }else{fprintf(stderr,"bad mode\n");return 2;}
   return 0;
 }
