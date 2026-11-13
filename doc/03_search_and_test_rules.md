@@ -299,3 +299,10 @@ python3 tests/verify_route_state.py \
 该命令输出 `state.json`、`results.jsonl` 和 `report.md`；当前固定序列覆盖首次无提升、第二次强制换路、
 确认提升清零、失败/退卡计数、显示名称和参数变化不清零，以及按 workload 保持独立状态。此步仍不调用
 Supervisor、Planner 或 Coder，亦不把路线描述当作性能结论。
+
+本步 ARM 验收（2026-11-14，`armv8_sve_codex`）：
+
+- 现有接纳、原生驱动、策略扫描和路线状态共 51 项自动测试通过。
+- 固定序列使用真实接纳目录 `runs/armv8_sve_codex/GEMM_01/run_11/admission/state.json`，输出保存在
+  `runs/armv8_sve_codex/GEMM_01/run_14/route_state/`；四个 workload 完成四轮状态转移。
+- `square_256` 在换路后确认提升并清零；其余三个 workload 在第二条路线再次累计两次无确认提升，报告标记下一轮必须换路。
