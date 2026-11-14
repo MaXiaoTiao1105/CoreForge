@@ -104,9 +104,18 @@ def _responses_schema(schema):
             resolved["$defs"] = definitions
         return _provider_schema_nodes(resolved)
     if "anyOf" in schema or "oneOf" in schema:
-        # The service requires a typed root; branch validation remains in Pydantic.
-        schema["type"] = "object"
-        return _provider_schema_nodes(schema)
+        # The service's strict subset does not accept a root union. The first
+        # branch is the normal successful path (Strategy or Code); the local
+        # Pydantic union remains authoritative if the provider emits another
+        # status or malformed fields.
+        definitions = schema.get("$defs", {})
+        branches = schema.get("anyOf", schema.get("oneOf", []))
+        if not branches:
+            raise ProviderCallError("output schema union has no branches")
+        branch = branches[0]
+        if "$ref" in branch:
+            branch = definitions.get(branch["$ref"].rsplit("/", 1)[-1], {})
+        return _provider_schema_nodes(branch)
     raise ProviderCallError("output schema must have a typed object root")
 
 
@@ -188,15 +197,21 @@ class OpenAIResponses:
 
     def __call__(self, request):
         schema = _responses_schema(request["output_schema"])
+        if request["role"] in ("P1", "P2", "P3"):
+            schema["properties"]["parameter_grid"] = {"type": "string"}
         kwargs = {
             "model": self.model,
-            "instructions": request["system"],
+            "instructions": request["system"] + (
+                "\nProvider adapter note: parameter_grid must be a JSON-encoded string "
+                "whose decoded value is an object mapping CF_ macro names to arrays "
+                "of positive integer values; do not include prose or symbolic values."
+                if request["role"] in ("P1", "P2", "P3") else ""),
             "input": dumps(request["input"]),
             "reasoning": {"effort": self.reasoning_effort},
-            "text": {"format": {"type": "json_schema", "name":
-                                  f"{request['role'].lower()}_output",
-                                  "schema": schema, "strict": True}},
         }
+        kwargs["text"] = {"format": {"type": "json_schema", "name":
+                                       f"{request['role'].lower()}_output",
+                                       "schema": schema, "strict": True}}
         try:
             response = self.client.responses.create(**kwargs)
         except Exception as exc:
@@ -213,6 +228,24 @@ class OpenAIResponses:
 
 def dumps(value):
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
+def _drop_null_fields(value):
+    if isinstance(value, dict):
+        return {key: _drop_null_fields(item) for key, item in value.items() if item is not None}
+    if isinstance(value, list):
+        return [_drop_null_fields(item) for item in value]
+    return value
+
+
+def _coerce_provider_output(value):
+    value = _drop_null_fields(value)
+    if isinstance(value, dict) and isinstance(value.get("parameter_grid"), str):
+        try:
+            value["parameter_grid"] = json.loads(value["parameter_grid"])
+        except json.JSONDecodeError:
+            pass
+    return value
 
 
 def prompt(role):
@@ -490,7 +523,15 @@ class RoleRound:
                 "response_id": metadata.get("response_id") if isinstance(metadata, dict) else None,
                 "mode": metadata.get("mode", "local_call") if isinstance(metadata, dict) else "local_call"})
             write_calls()
-            return validator.validate_json(response) if isinstance(response, str) else validator.validate_python(response)
+            validation_value = response
+            if isinstance(response, str):
+                try:
+                    validation_value = _coerce_provider_output(json.loads(response))
+                except json.JSONDecodeError:
+                    return validator.validate_json(response)
+            else:
+                validation_value = _coerce_provider_output(response)
+            return validator.validate_python(validation_value)
         try:
             decision = invoke("Supervisor", TypeAdapter(Decision))
             facts = facts_from(state, admission)
