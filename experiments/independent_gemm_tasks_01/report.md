@@ -20,6 +20,13 @@
 
 ## 真实 API 状态
 
-尚未产生有效真实模型轮次。ARM 直连 endpoint 时网络策略拒绝连接；通过 Mac 验证 endpoint 时，用户提供的当前凭据返回 `INVALID_API_KEY`。`GEMM_02` 的两次尝试均记录为 `provider_failed`，没有生成 `state.json` 或消耗 3 轮预算；其余三题尚未启动真实轮次。
+使用 `gpt-5.6-sol`、推理强度 `high`，API 通过 ARM 的 7897 代理访问；endpoint 需要显式 `CORE_FORGE_OPENAI_VERIFY_SSL=false`，该开关默认关闭，已作为环境配置传入。四题均完成 3/3 轮；Provider、Supervisor、Planner、Coder、单配置预检、Harness 评测和接纳记录均保存在各自 loop 目录。
 
-待凭据和 ARM 出网路径恢复后，按每题 `--round-budget 3` 连续运行三轮，并分别比较每题最优与 PyTorch 单线程基线。
+| task | workload | 轮次结论 | 起点 candidate ms | 最终 best ms | PyTorch ms | 最终 speedup |
+|---|---|---|---:|---:|---:|---:|
+| `GEMM_02` | `square_256` | invalid, not_faster, not_faster | 0.7113 | 0.7025 | 0.7048 | 1.003x |
+| `GEMM_03` | `decode_1x4096` | confirmed, not_faster, confirmed | 7.5914 | 2.4594 | 2.0930 | 0.851x |
+| `GEMM_04` | `tall_1024x256` | invalid, confirmed, not_faster | 2.8092 | 2.5748 | 2.8211 | 1.096x |
+| `GEMM_05` | `tail_257x319x127` | declined, confirmed, confirmed | 0.4315 | 0.3980 | 0.4844 | 1.217x |
+
+相对各自起点，四题 candidate 中位数分别变化约 `+1.2%`、`-67.6%`、`-8.3%` 和 `-7.8%`；`GEMM_03` 虽然大幅快于起点，仍未超过 PyTorch。结论是独立任务运行和独立最优维护已验证，流程可以继续扩展算子，但每个新算子仍需提供代表性 workload、PyTorch 基线和独立验收目录。
