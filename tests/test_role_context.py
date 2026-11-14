@@ -74,6 +74,45 @@ class RoleContextTests(unittest.TestCase):
         state = round_loop.execute(self.args, provider=roles.RoleRound(call))
         return state, call
 
+    def test_coder_gets_one_compile_feedback_repair(self):
+        responses = self.responses()
+        bad = self.blocked + "\n#error intentional preflight failure\n"
+        requests = []
+        def call(request):
+            requests.append(request)
+            if request['role'] == 'Coder':
+                return {'status': 'ok', 'language': 'c',
+                        'source': bad if sum(r['role'] == 'Coder' for r in requests) == 1 else self.blocked,
+                        'changes': ['repair compiler error']}
+            return deepcopy(responses[request['role']])
+        with patch.object(round_loop.sweep, 'preflight_compile', side_effect=[
+                {'status': 'failed', 'stage': 'compile', 'command': ['gcc', 'candidate.c'],
+                 'reason': 'svmla_f32: incompatible types'}, None]):
+            state = round_loop.execute(self.args, provider=roles.RoleRound(call, enable_preflight=True))
+        self.assertEqual(state['round'], 1)
+        self.assertEqual([r['role'] for r in requests], ['Supervisor', 'P2', 'Coder', 'Coder'])
+        repair = requests[-1]['input']['errors']
+        self.assertEqual(repair['stage'], 'compile')
+        self.assertIn('svmla_f32', repair['reason'])
+        self.assertEqual((self.args.run_dir / 'round_01').exists(), True)
+
+    def test_coder_repair_failure_declines_without_third_call(self):
+        responses = self.responses()
+        requests = []
+        def call(request):
+            requests.append(request)
+            if request['role'] == 'Coder':
+                return deepcopy(responses['Coder'])
+            return deepcopy(responses[request['role']])
+        diagnostic = {'status': 'failed', 'stage': 'compile', 'command': ['gcc'],
+                      'reason': 'compiler rejected intrinsic'}
+        with patch.object(round_loop.sweep, 'preflight_compile', side_effect=[diagnostic, diagnostic]):
+            state = round_loop.execute(self.args, provider=roles.RoleRound(call, enable_preflight=True))
+        self.assertEqual(state['round'], 1)
+        self.assertEqual([r['role'] for r in requests], ['Supervisor', 'P2', 'Coder', 'Coder'])
+        self.assertEqual(state['history'][0]['workloads'][TASK.VARIANTS[0]['label']]['outcome'], 'declined')
+        self.assertEqual(self.measurements, [])
+
     def request(self, role, **kwargs):
         decision = self.responses()['Supervisor']
         if role in ('P1', 'P2', 'P3'):
