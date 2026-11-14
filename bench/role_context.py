@@ -98,13 +98,20 @@ class OpenAIResponses:
     """
 
     def __init__(self, *, api_key=None, base_url=None, model=None,
-                 reasoning_effort=None, actor_authorization=None, client=None):
+                 reasoning_effort=None, actor_authorization=None, timeout=None, client=None):
         self.model = model or os.environ.get("CORE_FORGE_OPENAI_MODEL", "gpt5.6-sol")
         self.reasoning_effort = reasoning_effort or os.environ.get(
             "CORE_FORGE_OPENAI_REASONING_EFFORT", "high")
         self.base_url = base_url or os.environ.get("CORE_FORGE_OPENAI_BASE_URL")
         self.actor_authorization = actor_authorization or os.environ.get(
             "CORE_FORGE_OPENAI_ACTOR_AUTHORIZATION")
+        timeout_value = timeout or os.environ.get("CORE_FORGE_OPENAI_TIMEOUT", "600")
+        try:
+            self.timeout = float(timeout_value)
+        except (TypeError, ValueError) as exc:
+            raise ProviderCallError("CORE_FORGE_OPENAI_TIMEOUT must be a positive number") from exc
+        if self.timeout <= 0:
+            raise ProviderCallError("CORE_FORGE_OPENAI_TIMEOUT must be a positive number")
         if client is None:
             try:
                 from openai import OpenAI
@@ -120,6 +127,7 @@ class OpenAIResponses:
             if self.actor_authorization:
                 options["default_headers"] = {
                     "x-openai-actor-authorization": self.actor_authorization}
+            options["timeout"] = self.timeout
             client = OpenAI(**options)
         self.client = client
 

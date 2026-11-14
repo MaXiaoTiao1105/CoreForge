@@ -73,6 +73,7 @@ export CORE_FORGE_OPENAI_API_KEY='从安全凭据注入，不写入仓库'
 export CORE_FORGE_OPENAI_MODEL='gpt5.6-sol'
 export CORE_FORGE_OPENAI_REASONING_EFFORT='high'
 export CORE_FORGE_OPENAI_ACTOR_AUTHORIZATION='local-image-extension'
+export CORE_FORGE_OPENAI_TIMEOUT='600'
 ```
 
 在已初始化的 ARM 接纳目录上运行一轮真实闭环：
