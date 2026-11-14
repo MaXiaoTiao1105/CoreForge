@@ -214,6 +214,15 @@ class OpenAIResponses:
                 options["default_headers"] = {
                     "x-openai-actor-authorization": self.actor_authorization}
             options["timeout"] = self.timeout
+            verify_ssl = os.environ.get("CORE_FORGE_OPENAI_VERIFY_SSL", "true").lower()
+            if verify_ssl in {"0", "false", "no"}:
+                try:
+                    import httpx
+                except ImportError as exc:
+                    raise ProviderCallError(
+                        "CORE_FORGE_OPENAI_VERIFY_SSL=false requires httpx") from exc
+                options["http_client"] = httpx.Client(
+                    verify=False, trust_env=True, timeout=self.timeout)
             client = OpenAI(**options)
         self.client = client
 
