@@ -118,8 +118,11 @@ def _provider_schema_nodes(node):
         unsupported = {"title", "description", "minLength", "maxLength", "pattern",
                        "minItems", "maxItems", "minProperties", "maxProperties",
                        "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum"}
-        return {key: _provider_schema_nodes(value) for key, value in node.items()
-                if key not in unsupported}
+        result = {key: _provider_schema_nodes(value) for key, value in node.items()
+                  if key not in unsupported}
+        if result.get("type") == "object" and isinstance(result.get("properties"), dict):
+            result["required"] = list(result["properties"])
+        return result
     if isinstance(node, list):
         return [_provider_schema_nodes(value) for value in node]
     return node
