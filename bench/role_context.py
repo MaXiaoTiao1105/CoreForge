@@ -115,7 +115,11 @@ def _provider_schema_nodes(node):
     if isinstance(node, dict):
         if not node:
             return {"type": "number"}
-        return {key: _provider_schema_nodes(value) for key, value in node.items()}
+        unsupported = {"title", "description", "minLength", "maxLength", "pattern",
+                       "minItems", "maxItems", "minProperties", "maxProperties",
+                       "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum"}
+        return {key: _provider_schema_nodes(value) for key, value in node.items()
+                if key not in unsupported}
     if isinstance(node, list):
         return [_provider_schema_nodes(value) for value in node]
     return node
