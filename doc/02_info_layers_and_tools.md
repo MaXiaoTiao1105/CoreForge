@@ -111,7 +111,7 @@ Harness 从画像生成结构化切片，主动放入每次相关模型调用的
 | role_context.py | 角色 Prompt/任务/硬件/状态 → 独立请求与输出校验 | 本地 mock 与 OpenAI Responses provider 已实现 |
 | ledger.py | 策略、画像标识、版本关系和结果 → 结构化记录与易读报告 | 随闭环接入 |
 | skeleton.py | C/C++ 源码 → 相关循环结构、stride/读写摘要 | 按模型上下文需要接入 |
-| perf_parse.py | 可用 perf 输出 → 结构化指标 | 后续增强，不阻塞首版 |
+| bench/perf_harness.py | perf stat 输出 → 结构化事件指标 | 可降级诊断，不阻塞正确性与接纳 |
 
 跨模型输出采用 JSON，由 Pydantic 校验。字段细节在对应小功能实现前明确，避免将此表误认为已存在完整 schema。
 

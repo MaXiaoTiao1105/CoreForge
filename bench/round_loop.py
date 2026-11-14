@@ -208,7 +208,11 @@ def execute(args, *, provider=None):
                     supervisor, card, template = prepared
                 else:
                     supervisor, card, template, request_path = provider.prepare(
-                        deepcopy(state), deepcopy(admission), admission_directory, environment, directory)
+                        deepcopy(state), deepcopy(admission), admission_directory, environment, directory,
+                        preflight=((lambda selected_card, selected_template:
+                                   sweep.preflight_compile(selected_card, selected_template, environment,
+                                                           timeout=min(args.timeout, 5.0)))
+                                   if getattr(provider, "enable_preflight", False) else None))
                 validate_decision(state, supervisor)
                 n = state["round"] + 1
                 round_directory = directory / f"round_{n:02d}"
@@ -280,7 +284,7 @@ def main(argv=None):
             provider = role_context.RoleRound(role_context.load_mock(args.mock_responses.resolve()))
         elif args.provider == "openai":
             import role_context
-            provider = role_context.RoleRound(role_context.OpenAIResponses())
+            provider = role_context.RoleRound(role_context.OpenAIResponses(), enable_preflight=True)
         elif args.round_input is None:
             raise ValueError("one of --round-input, --mock-responses or --provider is required")
         execute(args, provider=provider)

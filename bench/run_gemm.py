@@ -27,6 +27,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import perf_harness
 import bench as candidate_bench  # noqa: E402
 
 N_CORRECT = 5
@@ -305,7 +306,8 @@ def check_outputs(task, output_dir: Path, refs: dict[str, np.ndarray], out_specs
 
 def evaluate_variant(task, variant, index, *, work_dir: Path, candidate: Path,
                      compiler: str, flags: list[str], cores: str | None,
-                     timeout: float, torch, native_binary: Path | None = None) -> dict[str, Any]:
+                     timeout: float, torch, native_binary: Path | None = None,
+                     collect_perf: bool = True) -> dict[str, Any]:
     label = variant.get("label", f"v{index}")
     record: dict[str, Any] = {
         "label": label, "shape": {k: variant[k] for k in ("M", "N", "K")},
@@ -353,6 +355,17 @@ def evaluate_variant(task, variant, index, *, work_dir: Path, candidate: Path,
         "candidate_gflops": task.FLOPS(variant) / candidate_median,
         "pytorch_gflops": task.FLOPS(variant) / pytorch_median,
     })
+    if collect_perf:
+        record["perf"] = {
+            "candidate": perf_harness.collect(
+                native_command(native_binary, "candidate", "sample", timing_dir, timing_dir,
+                               variant, library, cores), timeout=timeout, env=THREAD_ENV),
+            "pytorch": perf_harness.collect(
+                native_command(native_binary, "pytorch", "sample", timing_dir, timing_dir,
+                               variant, library, cores), timeout=timeout, env=THREAD_ENV),
+        }
+    else:
+        record["perf"] = {"status": "not_collected", "reason": "scan diagnostics are deferred to admission"}
     return record
 
 

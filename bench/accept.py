@@ -116,13 +116,14 @@ def load_results(path, task, current_context):
 
 
 def measure(task, variant, index, source, profile, compiler, flags, cores, timeout, torch,
-            native_binary=None):
+            native_binary=None, collect_perf=True):
     with tempfile.TemporaryDirectory(prefix="coreforge-accept-") as directory:
         try:
             return harness.evaluate_variant(task, variant, index, work_dir=Path(directory),
                                             candidate=source, compiler=compiler, flags=flags,
                                             cores=cores, timeout=timeout, torch=torch,
-                                            native_binary=native_binary)
+                                            native_binary=native_binary,
+                                            collect_perf=collect_perf)
         except harness.StageError as exc:
             return {"label": variant["label"], "failure": {
                 "stage": exc.stage, "reason": exc.reason}}

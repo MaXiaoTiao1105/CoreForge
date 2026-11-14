@@ -37,7 +37,7 @@
 | ledger.py | 追加结构化记录并生成简洁报告 |
 | bench/role_context.py | 独立角色请求、Tree-sitter 源码摘要、tiktoken 估算、严格输出校验和可替换 provider 调用 |
 | skeleton.py | 当前源码摘要已在 role_context.py 内实现，未另外创建此文件 |
-| perf_parse.py | 后续性能诊断增强 |
+| bench/perf_harness.py | 解析 perf stat 事件并注入角色上下文；不可用时显式 unknown |
 
 文件按需要逐步增加；不为凑目录、脚本数量或预计行数创建空壳。
 现有路径暂保留，迁移到 src/ 等组织方式时另做一个可验证的小步。

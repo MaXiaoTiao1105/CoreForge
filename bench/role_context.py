@@ -23,6 +23,7 @@ from tree_sitter import Language, Parser
 import tree_sitter_c
 
 import round_loop
+import acle_knowledge
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -353,6 +354,8 @@ def facts_from(state, admission):
                            ("speedup", timing["pytorch_median_ns"] / timing["candidate_median_ns"]),
                            ("correct", result["correct"]), ("max_abs_err", result["max_abs_err"])):
             facts[f"{label}.best.{key}"] = value
+        facts[f"{label}.best.perf"] = deepcopy(result.get(
+            "perf", {"status": "unknown", "reason": "perf diagnostics not collected"}))
     return facts
 
 
@@ -369,7 +372,8 @@ def task_view(task):
                       "timing": round_loop.accept.harness.TIMING_SEED}}
 
 
-def build_request(role, state, admission, directory, environment, *, decision=None, card=None, budget=None):
+def build_request(role, state, admission, directory, environment, *, decision=None, card=None,
+                  budget=None, errors=None):
     if role not in BUDGETS:
         raise ValueError("role unavailable in single-thread stage")
     task, profile, _, flags, _, context = environment
@@ -384,6 +388,9 @@ def build_request(role, state, admission, directory, environment, *, decision=No
                "round": state["round"] + 1, "round_budget": state["budget"],
                "facts": facts_from(state, admission), "workloads": {},
                "history": history_view(state, role, decision)}
+    knowledge = acle_knowledge.role_view(role)
+    if knowledge:
+        payload["acle_intrinsics"] = knowledge
     if role == "Supervisor":
         payload["evidence_contract"] = {
             "fact": "copy one exact key from input.facts; do not rename or paraphrase it",
@@ -415,7 +422,8 @@ def build_request(role, state, admission, directory, environment, *, decision=No
             payload["sources"] = sources
             payload["interface"] = {"prototype": task.PROTOTYPE, "language": "c11",
                 "timing": "native shared driver; internal packing/conversion included; no harness changes"}
-            payload["errors"] = {"status": "unknown", "reason": "No compiler/perf diagnostics collected for this parent"}
+            payload["errors"] = errors or {
+                "status": "unknown", "reason": "No compiler/perf diagnostics collected for this parent"}
             contract = CODER.json_schema()
         else:
             payload["code"] = {cid: code_view(text, role) for cid, text in sources.items()}
@@ -475,10 +483,11 @@ def load_mock(path):
 
 class RoleRound:
     """One callable boundary; transcripts are artifacts, never execution authority."""
-    def __init__(self, call):
+    def __init__(self, call, *, enable_preflight=False):
         self.call = call
+        self.enable_preflight = enable_preflight
 
-    def prepare(self, state, admission, directory, environment, output):
+    def prepare(self, state, admission, directory, environment, output, *, preflight=None):
         # Stable attempt numbers allow inspecting/retrying rejected model responses.
         base = output / f"requests_round_{state['round'] + 1:02d}"
         base.mkdir(exist_ok=True)
@@ -493,9 +502,11 @@ class RoleRound:
         def write_calls():
             (target / "calls.jsonl").write_text("".join(dumps(r) + "\n" for r in records))
 
-        def invoke(role, validator, **kwargs):
+        def invoke(role, validator, *, artifact_role=None, **kwargs):
             request = build_request(role, state, admission, directory, environment, **kwargs)
-            (target / f"{role}.request.json").write_text(json.dumps(request, ensure_ascii=False, indent=2) + "\n")
+            artifact_role = artifact_role or role
+            (target / f"{artifact_role}.request.json").write_text(
+                json.dumps(request, ensure_ascii=False, indent=2) + "\n")
             start = time.monotonic()
             elapsed = time.monotonic() - start
             try:
@@ -516,10 +527,11 @@ class RoleRound:
             if usage:
                 request["budget"]["provider_input_tokens"] = usage.get("input_tokens")
                 provider_usage[role] = usage
-            (target / f"{role}.request.json").write_text(
+            (target / f"{artifact_role}.request.json").write_text(
                 json.dumps(request, ensure_ascii=False, indent=2) + "\n")
-            (target / f"{role}.response.json").write_text(dumps(response) + "\n")
-            records.append({"role": role, "status": "ok", "elapsed_seconds": elapsed,
+            (target / f"{artifact_role}.response.json").write_text(dumps(response) + "\n")
+            records.append({"role": role, "artifact_role": artifact_role,
+                "status": "ok", "elapsed_seconds": elapsed,
                 "input": request["budget"],
                 "output_tokens_estimate": len(tiktoken.get_encoding("cl100k_base").encode(
                     response if isinstance(response, str) else dumps(response), disallowed_special=())),
@@ -559,6 +571,29 @@ class RoleRound:
                 else:
                     template = code.source
                     sweep.validate_template(card, template, ".c")
+                    if preflight is not None:
+                        diagnostic = preflight(card, template)
+                        if diagnostic is not None:
+                            diagnostic = {**diagnostic,
+                                          "source_sha256": sweep.sha256(template),
+                                          "repair_attempt": 1}
+                            repaired = invoke("Coder", CODER, artifact_role="Coder.repair_01",
+                                              decision=routing, card=card, errors=diagnostic)
+                            if isinstance(repaired, Blocked):
+                                card = sweep.Decline(schema_version=1, task="GEMM_01",
+                                    planner=card.planner, parent=card.parent, status="decline",
+                                    reason="Coder repair blocked: " + repaired.reason)
+                                template = ""
+                            else:
+                                template = repaired.source
+                                sweep.validate_template(card, template, ".c")
+                                final_diagnostic = preflight(card, template)
+                                if final_diagnostic is not None:
+                                    card = sweep.Decline(schema_version=1, task="GEMM_01",
+                                        planner=card.planner, parent=card.parent, status="decline",
+                                        reason="Coder repair compile failed: " +
+                                        final_diagnostic.get("reason", "unknown compiler error"))
+                                    template = ""
             total = sum(r["input"]["input_tokens_estimate"] + r["output_tokens_estimate"] for r in records)
             (target / "status.json").write_text(dumps({"status": "prepared", "total_tokens_estimate": total,
                 "over_round_reference": total > 10000,

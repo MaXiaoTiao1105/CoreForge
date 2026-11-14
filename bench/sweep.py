@@ -30,6 +30,27 @@ Parameter = Annotated[int, Field(strict=True, gt=0, le=2147483647)]
 MAX_CONFIGURATIONS = 16
 
 
+def preflight_compile(card, template, environment, timeout=5.0):
+    """Compile one materialized configuration before spending the sweep budget."""
+    task, profile, compiler, flags, _, _ = environment
+    parameters = expand_grid(card)[0] if isinstance(card, Strategy) else {}
+    source_text = materialize(template, parameters)
+    with tempfile.TemporaryDirectory(prefix="coreforge-preflight-") as directory:
+        source = Path(directory) / "candidate.c"
+        output = Path(directory) / "candidate.so"
+        source.write_text(source_text)
+        command = [compiler, *harness.candidate_flags(flags), str(source), "-o", str(output), "-lm"]
+        try:
+            result = harness.run_process(command, timeout=timeout, stage="compile")
+        except harness.StageError as exc:
+            return {"status": "failed", "stage": exc.stage, "command": command,
+                    "reason": exc.reason[-2000:]}
+        if result.returncode:
+            return {"status": "failed", "stage": "compile", "command": command,
+                    "reason": (result.stderr or result.stdout or "compiler failed")[-2000:]}
+    return None
+
+
 class CardBase(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     schema_version: Literal[1]
@@ -227,12 +248,14 @@ def execute(args, *, environment=None, inputs=None, already_locked=False):
                     def measure(source, variant, index):
                         candidate.write_text(source)
                         return accept.measure(task, variant, index, candidate, profile, compiler, flags,
-                                              args.cores, args.timeout, torch, binary)
+                                              args.cores, args.timeout, torch, binary,
+                                              collect_perf=False)
                     configs, winners = scan(card, template, task, current["flags"], measure, record)
                     def evaluate(cid, variant, index):
                         return accept.measure(task, variant, index,
                                               state_directory / "candidates" / f"{cid}.c",
-                                              profile, compiler, flags, args.cores, args.timeout, torch, binary)
+                                              profile, compiler, flags, args.cores, args.timeout, torch, binary,
+                                              collect_perf=True)
                     updated = admit_winners(state, winners, template, run, state_directory, task, evaluate, temporary)
                 if winners:
                     accept.save(state_directory, updated)
