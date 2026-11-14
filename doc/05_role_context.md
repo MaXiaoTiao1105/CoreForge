@@ -1,0 +1,118 @@
+# 角色上下文组装与本地 mock 调用边界
+
+## 范围与验收样例审核
+
+目标：Supervisor → 本轮一个 P1/P2/P3 → Coder 的独立请求，经输出校验接入已有单轮执行。
+使用本地固定响应，不接真实模型服务；P4 留待多线程阶段。
+
+编写实现前按 01–04 与现有执行接口审核以下样例。审核通过表示样例的输入、预期和责任边界明确，
+不代表测试已经运行通过；执行结果在本文件末尾另记。本步审核由当前开发代理完成。
+
+| 编号 | 样例 | 审核后的预期 |
+|---|---|---|
+| R1 | 相同状态分别请求 Supervisor、P1/P2/P3、Coder | 只有本角色 Prompt/输出 schema；单轮只调用选中 Planner；只有 Coder 收到父版本全文 |
+| R2 | 四形状拥有不同 best/exploration 源码，下一轮重新组装 | 按 workload 传递真实版本 SHA；Coder 相同源码去重、不同源码完整保留；源码被篡改则拒绝 |
+| R3 | 输入 10 轮含退卡/失败的历史与很长报错 | 最多 3 张相关完整卡；旧卡压缩聚合；失败方向与原因可追溯；不传原始计时数组/长日志；原记录不变 |
+| R4 | 低参考预算、超长必要父源码 | 先压缩可选历史；语义、容差、关键状态与全文不截断；超预算标记原因，计数注明估算 |
+| R5 | Supervisor 输出不存在的证据、P4、额外字段或非法换路；卡的父版本不匹配 | 在执行扫描前拒绝，接纳和轮次状态不变；保留请求/响应诊断 |
+| R6 | Planner 退卡或 Coder 受阻 | 不调用后续角色/不编译，按一轮无提升记账，历史最优不变 |
+| R7 | 合法 mock 输出 blocked GEMM 和参数网格 | 在 ARM 使用真实扫描/接纳；正确性与复测由原 Harness 裁决，只计一轮 |
+| R8 | mock 输出编译错误或数值错误候选 | 记录真实失败，消耗一轮，保护最优；两轮无提升后第三轮必须换路 |
+| R9 | 预算用尽、外部状态改变或 pending 中断 | 调用 mock 之前拒绝；沿用已有锁、状态核对与中断保护 |
+
+测试复用标准库 unittest/mock 和现有确定性测量夹具。真实验收使用独立目录，
+不覆盖之前的接纳、画像和运行产物；测量顺序执行，不并发占用计时 CPU。
+
+## 复用来源
+
+- Pydantic：沿用已有 Supervisor/策略卡字段及严格校验，schema 直接由模型定义生成。
+- Tree-sitter Python bindings + C grammar：从已验证父源码提取循环头、数组访问和局部片段，
+  不自制 C 解析器。[官方用法](https://github.com/tree-sitter/py-tree-sitter/tree/v0.23.2)。
+- tiktoken：使用公开编码 `cl100k_base` 统计序列化请求，标为离线估算，
+  不冒充服务端账单 token。[官方用法](https://github.com/openai/tiktoken/tree/0.9.0)。
+- Prompt 直接读取 01 对应小节；硬件投影调用 `hw_probe.role_view`；执行复用 `round_loop/sweep/accept`。
+
+## 调用契约与状态边界
+
+`RoleRound(call)` 接受任意 `call(request) -> JSON对象或JSON字符串`，本地样例使用
+`LocalMock`。每次重新组装请求，响应必须经 Pydantic 校验；不把其他角色 Prompt、
+测试 fixture、整份文档或源码路径当作模型输入。固定 Prompt 直接来自 01，无第二套拷贝。
+
+- Supervisor 沿用原决策字段，增加 `diagnosis` 与 `evidence=[{fact,value}]`；证据必须精确匹配
+  请求的 `input.facts`。这是可校验的引用，不对自然语言诊断作事实保证。
+- Planner 复用现有策略/退卡契约，并核对选中的 Planner 和父版本。
+- Coder 返回 `{status:"ok",language:"c",source,changes}` 或 `{status:"blocked",reason}`；
+  当前编译入口只支持 C，语言边界在 schema 中明确。网格仍归 Planner，Coder 不能覆盖编译参数或评测配置。
+  fixture 中的 `source_file` 是本地载入便利字段，调用前转为源码；模型输出契约不接受此字段。
+- 各形状父版本可能不同：`parent_versions` 按 workload 保存 SHA，`sources` 按 SHA 去重保留全文。
+  Planner 使用同一映射，但只获得 Tree-sitter 循环头；P2/P3 另得数组访问表达式与内层局部片段。
+  语法摘要不冒充别名证明或编译器分析；缺失的诊断、内部布局/算法和硬件能力明确记未知。
+- 历史按 Planner/当前路线筛选，最近最多三张相关卡；旧记录按方向/结果/失败原因聚合。
+  超过参考预算时压缩最近卡的可选字段，保留改动、退卡原因、结果及关键状态；必要内容仍超预算则标记。
+  预算计数包含本角色 Prompt、schema 和结构化输入，不含记录预算本身的元数据。
+- 请求附实测最优的正确性、误差、候选/PyTorch 中位数、加速比；最近轮次另带各配置有效测量摘要和
+  最多 500 字符的去重失败原因。原始计时数组及长日志保留在原扫描记录，不进入请求。
+- mock 不返回实际 provider token。记录 `cl100k_base` 输入/输出估算、本地调用耗时、单轮估算总量及
+  是否超过 10k 参考值；参考预算是软限额，不截断必要源码，也不改变本次显式轮数预算。
+
+整段请求生成到执行均位于原接纳/运行写锁内。非法输出、证据不匹配、非法换路在扫描前拒绝，
+不消耗轮数；Planner 退卡、Coder 受阻与真实候选失败各消耗一轮。前两者不编译，后者仍由 Harness
+记录真实失败；最优只由原接纳模块更新。服务重试和真实模型故障策略不在本步范围内。
+达到预算、外部修改接纳状态或有 pending 中断时，在调用 mock 之前拒绝。
+
+## 运行与产物
+
+先按 03 第六节建立相同画像/CPU 的四形状接纳起点，再运行一次 mock：
+
+```bash
+# 离线 ARM 环境需预置 tiktoken 官方编码缓存，并设置其目录。
+export TIKTOKEN_CACHE_DIR=/tmp/coreforge-role-wheels/token-cache
+python3 bench/round_loop.py --mock-responses tasks/GEMM_01_mock.json --round-budget 1 \
+  --state-dir runs/armv8_sve_codex/GEMM_01/admission_01 \
+  --run-dir runs/armv8_sve_codex/GEMM_01/loop_mock_01 \
+  --hw-profile profiles/armv8_sve_codex/hw_profile.json --cores 0
+```
+
+样例证据固定 `remaining_rounds=1`，对应上述预算；其他预算/续跑需要提供匹配当前事实的 fixture。
+每次 mock 命令只执行一轮，预算大于一时可继续调用同一运行目录；不会自动重复同一固定响应直到预算耗尽。
+
+运行目录增加 `requests_round_01/attempt_01/`，包含调用到的角色的 `*.request.json`、
+`*.response.json`、`calls.jsonl` 和 `status.json`。拒绝后再次调用递增 attempt，保留原诊断；
+`state.json` 仍是轮次权威记录，成功轮次通过 `role_requests` 指向请求目录，报告也提供链接。
+仅有拒绝请求、尚无 state.json 的目录可重新尝试；不得把拒绝请求当作已执行轮次。
+
+```bash
+python3 -m pip install -r requirements.txt
+python3 -m unittest discover -s tests -v
+python3 tests/verify_role_context.py \
+  --run-dir runs/armv8_sve_codex/GEMM_01/run_17 --cores 0
+```
+
+离线时可在 Mac 下载 Python 3.9/aarch64 官方 wheel 到临时目录，传至 ARM 后使用
+`pip install --user --no-index --find-links=... -r requirements.txt`；编码资源也仅缓存于目标环境。
+Tree-sitter 0.23.2 与 C grammar 0.23.4 已明确配对；grammar 0.23.6 使用 ABI 15，不适配此 binding。
+
+## 本步验证记录
+
+样例审核结论：R1–R9 通过，已明确区分固定模型响应、可控计时与真实 ARM 测量。
+`tests/test_role_context.py` 的 12 项测试覆盖角色隔离、P1/P2/P3 选择、不同父源码与续跑刷新、
+历史裁剪、预算超额保护、证据/契约校验、退卡/受阻、候选失败与强制换路，以及调用前状态保护。
+
+2026-11-14，`armv8_sve_codex`：75 项自动测试通过（原有 63 项 + 新增 12 项），
+目标 Python 3.9.9，Tree-sitter 0.23.2、C grammar 0.23.4、tiktoken 0.9.0。
+真实 ARM 样例与调用产物保存在 `runs/armv8_sve_codex/GEMM_01/run_17/`，最终验收结果另记如下。
+
+首轮请求离线输入估算为 Supervisor 2574、P2 3151、Coder 3228 token；前两者超出参考值并有明确标记，
+没有通过截断必要任务、版本、容差或源码强行达标。此记录只验证请求边界与预算可观测性，不代表真实模型调用用量。
+
+真实验收通过：
+
+- 首轮双配置扫描四个 workload，角色调用仅为 Supervisor/P2/Coder；父版本与接纳起点逐形状一致，
+  正确性、原生计时和两次提升确认仍由既有 Harness 执行。
+- 下一轮退卡只调用 Supervisor/P2，父版本/最优引用已刷新；随后真实编译失败和数值失败均只计一轮，
+  保护此前最优并触发两轮无提升后的强制换路。
+- 非法继续旧路线和虚构证据均在扫描前拒绝，接纳/轮次状态不变；合法换路与 Coder 受阻完成记账。
+- 固定序列共完成六轮（预算为 8，未宣称预算耗尽）；独立预算 1 样例按时停止，再次调用在角色请求前拒绝。
+  未留下候选共享库或驱动二进制。报告位于 `run_17/loop/report.md`，命令与输出位于 `run_17/commands.log`。
+
+本步完成本地 mock 的接口与执行验收；真实模型服务、provider 实际 token/延迟、模型优化质量仍待下一步验证。

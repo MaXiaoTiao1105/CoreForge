@@ -1,0 +1,46 @@
+{
+  "Supervisor": {
+    "route_id": "blocked_ikj",
+    "planner": "P2",
+    "parent": "start",
+    "action": "continue",
+    "focus": "验证 N 维分块与 i-k-j 访存路线，性能由 Harness 实测",
+    "diagnosis": "固定 mock 验证角色交接，优化效果由 Harness 实测",
+    "evidence": [
+      {
+        "fact": "remaining_rounds",
+        "value": 1
+      }
+    ]
+  },
+  "P2": {
+    "schema_version": 1,
+    "task": "GEMM_01",
+    "planner": "P2",
+    "parent": "start",
+    "status": "propose",
+    "algorithm": "direct_gemm",
+    "layout": "row_major",
+    "changes": [
+      "按 N 维分块，块内以 i-k-j 顺序访问 B 和 C"
+    ],
+    "parameter_grid": {
+      "CF_BLOCK_N": [
+        128
+      ]
+    },
+    "expected_impact": "比较分块与起点的实测结果",
+    "risks": [
+      "尾块处理与重复读取可能影响性能"
+    ],
+    "validation": "四形状正确性、单线程原生计时及两次提升确认"
+  },
+  "Coder": {
+    "status": "ok",
+    "language": "c",
+    "source_file": "../candidates/gemm_blocked.c",
+    "changes": [
+      "实现策略卡的 N 维分块"
+    ]
+  }
+}

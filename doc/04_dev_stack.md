@@ -9,6 +9,7 @@
 | 层 | 选择 | 引入时机与边界 |
 |---|---|---|
 | 模型编排 | LangGraph | 最小评测可用后接入；Harness 是普通图节点，不由模型自由调用和裁决 |
+| 输入 token 估算 | tiktoken | 本地 mock 记录 cl100k_base 离线估算，真实用量待 provider 返回 |
 | 结构化输出 | Pydantic | 任务、策略、路由和评测结果需要校验时接入，避免重复手写校验 |
 | 多模型接入 | LiteLLM | 实际需要多个 provider 时接入 |
 | 可观测性 | Langfuse | 后续需要调用追踪时接入；首版直接记录 token，不提前部署服务 |
@@ -17,7 +18,7 @@
 | GEMM 原生计时 | 同一 C++ 驱动分别调用 ATen 与 C 候选共享库 | 双方用相同原生计时循环、预分配输出，内部 packing/转换计入；不另安装计算库 |
 | 正确性比较 | NumPy/PyTorch 与任务容差 | 检查形状、非有限值和误差，复用现有数值工具 |
 | 参数扫描 | 小网格先用标准库展开，复杂搜索再用 Optuna | 不为少量组合提前引入搜索服务 |
-| 循环骨架 | tree-sitter 的 C/C++ grammar | 模型上下文需要时接入，不造通用解析器 |
+| 循环骨架 | Tree-sitter C grammar | 本地角色请求已接入 C；C++ 随评测接口后续增加 |
 | 子进程 | subprocess、超时和资源约束 | 候选编译与运行在 ARM 目标上执行 |
 | 记录 | JSONL、Markdown | 默认一份机器记录与一份易读报告，不提前引入数据库 |
 | 任务级并行 | 暂缓 | 先完成单题闭环；性能测量避免多个任务争抢同一 CPU 资源 |
@@ -31,10 +32,11 @@
 | taskgen.py | 三类算子的任务/workload 与可复现输入生成 |
 | bench/sweep.py | Pydantic 校验手写策略卡、展开小网格并调用现有评测/接纳；GEMM 单线程已实现 |
 | bench/accept.py | 已实现 GEMM_01 起点/历史最优/探索版本与提升确认；路线状态由 `route_state.py` 独立维护 |
-| bench/round_loop.py | 手写 Supervisor/策略卡/候选模板驱动单轮或序列执行，调用现有扫描/接纳并刷新路线版本与预算；不调用模型 |
+| bench/round_loop.py | 手写输入或本地 mock 驱动单轮，手写支持序列；复用扫描/接纳与版本预算，不接真实服务 |
 | bench/route_state.py | 从既有接纳状态初始化按 workload 的路线计数，记录父版本并在两次无确认提升后要求换路；当前由手写决策驱动 |
 | ledger.py | 追加结构化记录并生成简洁报告 |
-| skeleton.py | 提取模型实际需要的源码结构摘要 |
+| bench/role_context.py | 独立角色请求、Tree-sitter 源码摘要、tiktoken 估算、严格输出校验和可替换本地调用 |
+| skeleton.py | 当前源码摘要已在 role_context.py 内实现，未另外创建此文件 |
 | perf_parse.py | 后续性能诊断增强 |
 
 文件按需要逐步增加；不为凑目录、脚本数量或预计行数创建空壳。

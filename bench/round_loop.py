@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Execute hand-written GEMM rounds through sweep/admission and route accounting.
+"""Execute GEMM rounds from hand-written JSON or isolated local role mocks.
 
 A JSON object executes one round; an array executes consecutive rounds until the
 explicit run budget is reached. No model service or supplied performance outcome
-is used. Admission remains the authority for measured versions and improvements.
+is used. The local mock entry executes one round through the same execution path.
+Admission remains the authority for measured versions and improvements.
 """
 from __future__ import annotations
 
@@ -145,7 +146,7 @@ def save(directory, state):
                         indent=2, allow_nan=False) + "\n")
     accept.atomic_write(directory / "results.jsonl", "".join(
         json.dumps(event, ensure_ascii=False, allow_nan=False) + "\n" for event in state["history"]))
-    lines = ["# GEMM_01 hand-written round loop", "",
+    lines = ["# GEMM_01 round loop", "",
              f"轮次：{state['round']} / {state['budget']}；线程：1", "",
              f"接纳目录：[{state['admission_directory']}/report.md]({state['admission_directory']}/report.md)",
              f"未完成轮次：{state.get('pending') or '无'}", "",
@@ -157,6 +158,9 @@ def save(directory, state):
                          f"{row['outcome']} | {row['no_improvement_streak']} |")
     for event in state["history"]:
         lines += ["", f"第 {event['round']} 轮扫描：[{event['sweep_directory']}/report.md]({event['sweep_directory']}/report.md)", ""]
+        if event.get("role_requests"):
+            path = event["role_requests"]
+            lines += [f"角色请求与响应：[{path}]({path}/status.json)；调用记录：[{path}/calls.jsonl]({path}/calls.jsonl)", ""]
     lines += ["", "## 历史最优", ""]
     for label, row in state["workloads"].items():
         cid = row["versions"]["best"]
@@ -164,12 +168,12 @@ def save(directory, state):
     accept.atomic_write(directory / "report.md", "\n".join(lines) + "\n")
 
 
-def execute(args):
+def execute(args, *, provider=None):
     if type(args.round_budget) is not int or args.round_budget <= 0:
         raise ValueError("round budget must be a positive integer")
     if not math.isfinite(args.timeout) or args.timeout <= 0:
         raise ValueError("timeout must be positive and finite")
-    inputs = load_inputs(args.round_input.resolve())
+    inputs = load_inputs(args.round_input.resolve()) if provider is None else [None]
     environment = accept.prepare_environment(args.hw_profile, args.cores)
     admission_directory = args.state_dir.resolve()
     directory = args.run_dir.resolve()
@@ -177,21 +181,34 @@ def execute(args):
         raise ValueError("run directory must differ from admission directory")
     with accept.state_lock(admission_directory):
         admission = read_admission(admission_directory, environment)
-        if directory.exists():
+        if (directory / "state.json").exists():
             state = route_state.load(directory / "state.json")
             check_saved(state, admission_directory, admission, args.round_budget)
         else:
+            if directory.exists() and (provider is None or any(
+                    p.name != ".lock" and not p.name.startswith("requests_round_")
+                    for p in directory.iterdir())):
+                raise ValueError("existing run directory has no authoritative state")
             state = route_state.initialize(admission, round_budget=args.round_budget)
             state.update(admission_directory=str(admission_directory), context=admission["context"],
                          admission_sha256=accept.digest(admission_directory / "state.json"), pending=None)
         # Single-step calls after exhaustion are rejected; a sequence stops at budget.
-        validate_decision(state, inputs[0][0])
+        if state["round"] >= state["budget"]:
+            raise ValueError(f"iteration budget exhausted ({state['budget']}); no further round is allowed")
+        if provider is None:
+            validate_decision(state, inputs[0][0])
         if not directory.exists():
             directory.mkdir(parents=True, exist_ok=False)
         with accept.state_lock(directory):
-            for supervisor, card, template in inputs:
+            for prepared in inputs:
                 if state["round"] >= state["budget"]:
                     break
+                request_path = None
+                if provider is None:
+                    supervisor, card, template = prepared
+                else:
+                    supervisor, card, template, request_path = provider.prepare(
+                        deepcopy(state), deepcopy(admission), admission_directory, environment, directory)
                 validate_decision(state, supervisor)
                 n = state["round"] + 1
                 round_directory = directory / f"round_{n:02d}"
@@ -215,6 +232,24 @@ def execute(args):
                              sweep_directory=round_directory.name,
                              git_branch=accept.harness.git_value("branch", "--show-current"),
                              git_commit=accept.harness.git_value("rev-parse", "HEAD"))
+                if request_path is not None:
+                    event["role_requests"] = request_path
+                event["failure_summaries"] = {
+                    label: sorted({(row.get("failure", {}).get("stage", "unknown"),
+                                  row.get("failure", {}).get("reason", "")[:500])
+                                 for config in execution["configurations"]
+                                 for row in [config["results"][label]] if row.get("failure")})
+                    for label in state["workloads"]}
+                event["measurements"] = {
+                    label: [{"configuration": config["id"],
+                             "correct": row["correct"], "max_abs_err": row["max_abs_err"],
+                             "candidate_ns": row["timing"]["candidate_median_ns"],
+                             "pytorch_ns": row["timing"]["pytorch_median_ns"]}
+                            for config in execution["configurations"]
+                            for row in [config["results"][label]]
+                            if accept.valid_result(row, variant, index, admission["context"]["flags"])]
+                    for index, variant in enumerate(environment[0].VARIANTS)
+                    for label in [variant["label"]]}
                 updated.update(admission_sha256=accept.digest(admission_directory / "state.json"), pending=None)
                 save(directory, updated)
                 state = updated
@@ -225,7 +260,10 @@ def execute(args):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--round-input", type=Path, required=True)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--round-input", type=Path)
+    source.add_argument("--mock-responses", type=Path,
+                        help="local role output fixture; execute one model-boundary round")
     parser.add_argument("--round-budget", type=int, required=True)
     parser.add_argument("--state-dir", type=Path, required=True)
     parser.add_argument("--run-dir", type=Path, required=True)
@@ -234,7 +272,11 @@ def main(argv=None):
     parser.add_argument("--timeout", type=float, default=accept.harness.DEFAULT_TIMEOUT)
     args = parser.parse_args(argv)
     try:
-        execute(args)
+        provider = None
+        if args.mock_responses is not None:
+            import role_context
+            provider = role_context.RoleRound(role_context.load_mock(args.mock_responses.resolve()))
+        execute(args, provider=provider)
         return 0
     except (ValueError, OSError, KeyError, TypeError, accept.harness.StageError) as exc:
         print(f"round loop failed: {exc}", file=sys.stderr)

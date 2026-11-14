@@ -1,2 +1,7 @@
 # Additional dependency for strategy-card validation; NumPy/PyTorch use the target environment.
 pydantic>=2,<3
+# Role context: mature C syntax extraction and explicit offline token estimates (Python 3.9).
+tree-sitter==0.23.2
+# 0.23.6 C grammar uses ABI 15, incompatible with this Python 3.9 runtime binding.
+tree-sitter-c==0.23.4
+tiktoken>=0.7,<0.10
