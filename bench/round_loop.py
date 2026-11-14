@@ -248,7 +248,9 @@ def execute(args, *, provider=None):
                     label: [{"configuration": config["id"],
                              "correct": row["correct"], "max_abs_err": row["max_abs_err"],
                              "candidate_ns": row["timing"]["candidate_median_ns"],
-                             "pytorch_ns": row["timing"]["pytorch_median_ns"]}
+                             "pytorch_ns": row["timing"]["pytorch_median_ns"],
+                             "source_sha256": config["source_sha256"],
+                             "perf": row.get("perf", {"status": "unknown"})}
                             for config in execution["configurations"]
                             for row in [config["results"][label]]
                             if accept.valid_result(row, variant, index, admission["context"]["flags"])]
@@ -281,7 +283,7 @@ def main(argv=None):
         provider = None
         if args.mock_responses is not None:
             import role_context
-            provider = role_context.RoleRound(role_context.load_mock(args.mock_responses.resolve()))
+            provider = role_context.RoleRound(role_context.load_mock(args.mock_responses.resolve()), single_candidate=False)
         elif args.provider == "openai":
             import role_context
             provider = role_context.RoleRound(role_context.OpenAIResponses(), enable_preflight=True)

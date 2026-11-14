@@ -39,7 +39,7 @@ class RoleContextTests(unittest.TestCase):
             {}, {v['label']: result(v, i) for i, v in enumerate(TASK.VARIANTS)}, start,
             self.admission_dir, TASK, lambda cid, v, i: result(v, i))
         round_loop.accept.save(self.admission_dir, admission)
-        def measure(task, variant, index, source, *args):
+        def measure(task, variant, index, source, *args, **kwargs):
             text = source.read_text()
             self.measurements.append(text)
             if '#error' in text:
@@ -71,7 +71,7 @@ class RoleContextTests(unittest.TestCase):
 
     def run_roles(self, responses):
         call = roles.LocalMock(responses)
-        state = round_loop.execute(self.args, provider=roles.RoleRound(call))
+        state = round_loop.execute(self.args, provider=roles.RoleRound(call, single_candidate=False))
         return state, call
 
     def test_coder_gets_one_compile_feedback_repair(self):
@@ -88,11 +88,13 @@ class RoleContextTests(unittest.TestCase):
         with patch.object(round_loop.sweep, 'preflight_compile', side_effect=[
                 {'status': 'failed', 'stage': 'compile', 'command': ['gcc', 'candidate.c'],
                  'reason': 'svmla_f32: incompatible types'}, None]):
-            state = round_loop.execute(self.args, provider=roles.RoleRound(call, enable_preflight=True))
+            state = round_loop.execute(self.args, provider=roles.RoleRound(call, enable_preflight=True, single_candidate=False))
         self.assertEqual(state['round'], 1)
         self.assertEqual([r['role'] for r in requests], ['Supervisor', 'P2', 'Coder', 'Coder'])
         repair = requests[-1]['input']['errors']
         self.assertEqual(repair['stage'], 'compile')
+        self.assertEqual(repair['failed_source'], bad)
+        self.assertEqual(repair['source_sha256'], round_loop.sweep.sha256(bad))
         self.assertIn('svmla_f32', repair['reason'])
         self.assertEqual((self.args.run_dir / 'round_01').exists(), True)
 
@@ -107,7 +109,7 @@ class RoleContextTests(unittest.TestCase):
         diagnostic = {'status': 'failed', 'stage': 'compile', 'command': ['gcc'],
                       'reason': 'compiler rejected intrinsic'}
         with patch.object(round_loop.sweep, 'preflight_compile', side_effect=[diagnostic, diagnostic]):
-            state = round_loop.execute(self.args, provider=roles.RoleRound(call, enable_preflight=True))
+            state = round_loop.execute(self.args, provider=roles.RoleRound(call, enable_preflight=True, single_candidate=False))
         self.assertEqual(state['round'], 1)
         self.assertEqual([r['role'] for r in requests], ['Supervisor', 'P2', 'Coder', 'Coder'])
         self.assertEqual(state['history'][0]['workloads'][TASK.VARIANTS[0]['label']]['outcome'], 'declined')
@@ -119,7 +121,7 @@ class RoleContextTests(unittest.TestCase):
             decision['planner'] = role
         return roles.build_request(role, kwargs.pop('state', self.state()), self.admission(),
             self.admission_dir, self.environment, decision=decision,
-            card=round_loop.sweep.CARD.validate_python(self.responses()['P2']), **kwargs)
+            card=round_loop.sweep.CARD.validate_python(self.responses()['P2']), single_candidate=False, **kwargs)
 
     def test_r1_role_prompts_schemas_and_code_isolation(self):
         for role in roles.BUDGETS:
@@ -301,7 +303,7 @@ class RoleContextTests(unittest.TestCase):
         response['Supervisor']['evidence'][0]['value'] = 6
         call = roles.LocalMock(response)
         with self.assertRaises(ValueError):
-            round_loop.execute(self.args, provider=roles.RoleRound(call))
+            round_loop.execute(self.args, provider=roles.RoleRound(call, single_candidate=False))
         self.assertEqual(call.calls, ['Supervisor'])
         self.assertEqual(self.saved(), before)
         response['Supervisor'].update(route_id='direct', action='switch', parent='start')
@@ -317,7 +319,7 @@ class RoleContextTests(unittest.TestCase):
         self.run_roles(response)
         call = roles.LocalMock(response)
         with self.assertRaisesRegex(ValueError, 'budget exhausted'):
-            round_loop.execute(self.args, provider=roles.RoleRound(call))
+            round_loop.execute(self.args, provider=roles.RoleRound(call, single_candidate=False))
         self.assertEqual(call.calls, [])
         # Same protections must run before a provider sees stale state.
         for field, value, message in [('pending', {'round': 2}, 'pending'),
@@ -327,7 +329,7 @@ class RoleContextTests(unittest.TestCase):
             saved[field] = value
             round_loop.save(self.args.run_dir, saved)
             with self.assertRaisesRegex(ValueError, message):
-                round_loop.execute(self.args, provider=roles.RoleRound(call))
+                round_loop.execute(self.args, provider=roles.RoleRound(call, single_candidate=False))
             self.assertEqual(call.calls, [])
             saved[field] = None if field == 'pending' else round_loop.accept.digest(self.admission_dir / 'state.json')
             round_loop.save(self.args.run_dir, saved)
@@ -335,7 +337,7 @@ class RoleContextTests(unittest.TestCase):
     def test_json_text_boundary_and_missing_mock_response(self):
         responses = self.responses(decline=True)
         call = roles.LocalMock({k: roles.dumps(v) for k, v in responses.items()})
-        state = round_loop.execute(self.args, provider=roles.RoleRound(call))
+        state = round_loop.execute(self.args, provider=roles.RoleRound(call, single_candidate=False))
         self.assertEqual(state['round'], 1)
         with self.assertRaisesRegex(ValueError, 'missing'):
             roles.LocalMock({})(self.request('Supervisor'))

@@ -65,7 +65,7 @@ class Strategy(CardBase):
     layout: Text
     changes: Annotated[list[Text], Field(min_length=1)]
     coupling_reason: Optional[Text] = None
-    parameter_grid: Annotated[dict[str, list[Parameter]], Field(max_length=8)]
+    parameter_grid: dict[str, list[Parameter]]
     expected_impact: Text
     risks: Annotated[list[Text], Field(min_length=1)]
     validation: Text
@@ -182,6 +182,10 @@ def validate_template(card, template, suffix):
     if isinstance(card, Strategy):
         if suffix != ".c":
             raise ValueError("this sweep accepts C templates only")
+        # Fixed plans may implement constants directly; only a true grid needs
+        # every knob exposed so different configurations can change the source.
+        if len(expand_grid(card)) == 1:
+            return
         for name in card.parameter_grid:
             if not re.search(r"\b" + re.escape(name) + r"\b", template):
                 raise ValueError(f"template does not reference {name}")
@@ -247,17 +251,9 @@ def execute(args, *, environment=None, inputs=None, already_locked=False):
                     candidate = temporary / "candidate.c"
                     def measure(source, variant, index):
                         candidate.write_text(source)
-                        try:
-                            return accept.measure(task, variant, index, candidate, profile, compiler, flags,
-                                                  args.cores, args.timeout, torch, binary,
-                                                  collect_perf=False)
-                        except TypeError as exc:
-                            # Keep old deterministic test doubles source-compatible while the
-                            # production boundary gains the optional diagnostic keyword.
-                            if "collect_perf" not in str(exc):
-                                raise
-                            return accept.measure(task, variant, index, candidate, profile, compiler, flags,
-                                                  args.cores, args.timeout, torch, binary)
+                        return accept.measure(task, variant, index, candidate, profile, compiler, flags,
+                                              args.cores, args.timeout, torch, binary,
+                                              collect_perf=(len(expand_grid(card)) == 1))
                     configs, winners = scan(card, template, task, current["flags"], measure, record)
                     def evaluate(cid, variant, index):
                         return accept.measure(task, variant, index,

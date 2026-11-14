@@ -50,7 +50,7 @@ class RoundLoopTests(unittest.TestCase):
         (self.root / "candidate.c").write_text("new candidate")
         self.environment = (TASK, {"profile": {}}, "gcc", FLAGS, None, self.context)
         self.measurements = []
-        def measure(task, variant, index, source, *args):
+        def measure(task, variant, index, source, *args, **kwargs):
             text = source.read_text()
             self.measurements.append(text)
             if text == "invalid":
@@ -201,7 +201,7 @@ class RoundLoopTests(unittest.TestCase):
         self.assertFalse(self.args.run_dir.exists())
 
     def test_workload_failure_keeps_versions_and_independent_streak(self):
-        def measure(task, variant, index, source, *args):
+        def measure(task, variant, index, source, *args, **kwargs):
             if index == 1:
                 return {"failure": {"stage": "correctness", "reason": "unsupported shape"}}
             return result(variant, index, 100 if source.read_text() == "starting source" else 80)

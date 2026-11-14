@@ -12,13 +12,13 @@ SVE_FP32 = {
         "svcntw() returns the active vector length in 32-bit lanes; do not hard-code a width.",
         "svwhilelt_b32(index, limit) produces a tail predicate for 32-bit lanes.",
         "svld1_f32(pg, ptr) and svst1_f32(pg, ptr, value) require a predicate and pointer.",
-        "svmla_f32(acc, x, y) returns an svfloat32_t; predicated forms use an explicit pg and the _x/_m/_z suffix family.",
+        "svmla_f32_x(svbool_t pg, svfloat32_t acc, svfloat32_t x, svfloat32_t y) returns svfloat32_t. The unsuffixed svmla_f32 is not a valid form on the target GCC.",
         "Keep predicate, vector, and scalar arguments in their declared ACLE types; compile a tiny intrinsic probe before relying on a form.",
     ],
     "examples": [
         "svfloat32_t acc = svdup_f32(0.0f);",
         "svbool_t pg = svwhilelt_b32((uint64_t)j, (uint64_t)end);",
-        "acc = svmla_f32(acc, svdup_f32(a), bv);",
+        "acc = svmla_f32_x(pg, acc, svdup_f32(a), bv);",
     ],
     "source": "GCC/ACLE signature slice; validate against the target compiler and do not infer unsupported forms from names.",
 }

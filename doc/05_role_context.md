@@ -1,4 +1,6 @@
-# 角色上下文组装与本地 mock 调用边界
+# 角色上下文组装与模型调用边界
+
+> 当前真实模型使用文末“单候选模型迭代”契约。前面的 R1–R9、扫参网格及验收记录描述历史 mock 阶段。
 
 ## 范围与验收样例审核
 
@@ -54,7 +56,7 @@
 - 请求附实测最优的正确性、误差、候选/PyTorch 中位数、加速比；最近轮次另带各配置有效测量摘要和
   最多 500 字符的去重失败原因。原始计时数组及长日志保留在原扫描记录，不进入请求。
 - 实测最优若有 perf 诊断，会以 `facts[<workload>.best.perf]` 传递给角色；字段为结构化事件计数，
-  采集失败明确为 `unknown`。扫描阶段不重复采 perf，接纳复测阶段采集候选与 PyTorch 的一次诊断样本，
+  采集失败明确为 `unknown`。单配置首测和接纳复测采集候选与 PyTorch 的诊断样本；历史多配置扫描不逐配置采 perf，
   避免把性能诊断开销乘到整个参数网格。
 - Coder 候选在进入参数扫描前先做一个配置的编译预检。预检失败时最多再调用一次 Coder，反馈包含
   `stage`、完整命令、截断 stderr、`source_sha256`、`repair_attempt`，并附精简的 SVE/ACLE 签名切片；
@@ -72,12 +74,12 @@
 ## 真实 provider 配置与运行
 
 真实调用只从环境变量读取凭据，不把 API key 写入请求、响应、报告或 Git。模型默认为
-`gpt5.6-sol`，推理强度默认为 `high`；本次服务的 endpoint 和 actor header 可这样配置：
+`gpt-5.6-sol`，推理强度默认为 `high`；本次服务的 endpoint 和 actor header 可这样配置：
 
 ```bash
 export CORE_FORGE_OPENAI_BASE_URL='https://43.164.191.81/v1'
 export CORE_FORGE_OPENAI_API_KEY='从安全凭据注入，不写入仓库'
-export CORE_FORGE_OPENAI_MODEL='gpt5.6-sol'
+export CORE_FORGE_OPENAI_MODEL='gpt-5.6-sol'
 export CORE_FORGE_OPENAI_REASONING_EFFORT='high'
 export CORE_FORGE_OPENAI_ACTOR_AUTHORIZATION='local-image-extension'
 export CORE_FORGE_OPENAI_TIMEOUT='600'
@@ -152,3 +154,14 @@ Tree-sitter 0.23.2 与 C grammar 0.23.4 已明确配对；grammar 0.23.6 使用 
   未留下候选共享库或驱动二进制。报告位于 `run_17/loop/report.md`，命令与输出位于 `run_17/commands.log`。
 
 本步完成本地 mock 的接口与执行验收，并接入真实 OpenAI Responses provider；真实服务的实际 token/延迟和模型优化质量必须在目标 ARM 环境的独立运行目录中另行验证。
+
+
+## 单候选模型迭代（当前入口）
+
+真实 provider 的 Planner 使用 `parameters: {CF_NAME: integer}`，每项只有一个值，可为空。
+Coder 接收该固定计划，Harness 复用历史扫描执行器但只物化一个配置；旧 `parameter_grid` 的手写/mock
+样例保留供回归，不是当前真实模型的搜索契约。每轮重新选计划，明确传入 round-budget，多轮构成搜索。
+Planner 仅获得出发源码摘要、带 source_sha256 的对应 perf、任务/容差、相关硬件、Supervisor 重点及简短历史。
+不传 facts、全局版本表、测量耗时、正确性结果、连续失败计数与轮次预算；这些归 Supervisor/Harness。
+父版本可选 best/start/exploration，诊断不能把 best 的 perf 错套到 exploration 上。
+修复请求还必须附首次失败源码；初始 Coder 与修复分别保存 usage，不覆盖累计用量。

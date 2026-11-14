@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Build isolated GEMM role requests; validate a replaceable local call boundary.
 
-No model SDK or measurements live here. Pydantic owns output contracts,
-Tree-sitter extracts C context, and tiktoken reports offline token estimates.
+Pydantic owns output contracts, Tree-sitter extracts C context, and tiktoken
+reports offline token estimates. The official SDK boundary is lazy-loaded;
+all correctness, timing and admission remain owned by the ARM Harness.
 """
 from __future__ import annotations
 
@@ -59,6 +60,41 @@ class Blocked(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     status: Literal["blocked"]
     reason: Text
+
+
+class Plan(sweep.CardBase):
+    status: Literal["propose"]
+    algorithm: Text
+    layout: Text
+    changes: Annotated[list[Text], Field(min_length=1)]
+    coupling_reason: Optional[Text] = None
+    parameters: dict[str, sweep.Parameter]
+    expected_impact: Text
+    risks: Annotated[list[Text], Field(min_length=1)]
+    validation: Text
+
+    def strategy(self):
+        data = self.model_dump(exclude={"parameters"})
+        return sweep.Strategy(**data, parameter_grid={k: [v] for k, v in self.parameters.items()})
+
+
+PLANNER = TypeAdapter(Annotated[Union[Plan, sweep.Decline], Field(discriminator="status")])
+
+
+def parent_perf(admission, cid, label):
+    """Diagnostics must belong to the selected source, including exploration."""
+    row = admission["workloads"][label]
+    if row["best"] == cid:
+        measured = row["best_result"]
+    else:
+        measured = {}
+        for event in reversed(admission["history"]):
+            if event.get("candidate") == cid:
+                measured = event.get("outcomes", {}).get(label, {}).get("imported_result") or {}
+                if measured.get("perf"):
+                    break
+    return {"source_sha256": cid, "diagnostics": deepcopy(measured.get("perf", {
+        "status": "unknown", "reason": "No perf collected for this source/workload"}))}
 
 
 CODER = TypeAdapter(Annotated[Union[Code, Blocked], Field(discriminator="status")])
@@ -149,7 +185,7 @@ class OpenAIResponses:
 
     def __init__(self, *, api_key=None, base_url=None, model=None,
                  reasoning_effort=None, actor_authorization=None, timeout=None, client=None):
-        self.model = model or os.environ.get("CORE_FORGE_OPENAI_MODEL", "gpt5.6-sol")
+        self.model = model or os.environ.get("CORE_FORGE_OPENAI_MODEL", "gpt-5.6-sol")
         self.reasoning_effort = reasoning_effort or os.environ.get(
             "CORE_FORGE_OPENAI_REASONING_EFFORT", "high")
         self.base_url = base_url or os.environ.get("CORE_FORGE_OPENAI_BASE_URL")
@@ -171,7 +207,7 @@ class OpenAIResponses:
             key = api_key or os.environ.get("CORE_FORGE_OPENAI_API_KEY")
             if not key:
                 raise ProviderCallError("CORE_FORGE_OPENAI_API_KEY is required")
-            options = {"api_key": key}
+            options = {"api_key": key, "max_retries": 0}
             if self.base_url:
                 options["base_url"] = self.base_url
             if self.actor_authorization:
@@ -200,13 +236,15 @@ class OpenAIResponses:
     def __call__(self, request):
         schema = _responses_schema(request["output_schema"])
         if request["role"] in ("P1", "P2", "P3"):
-            schema["properties"]["parameter_grid"] = {"type": "string"}
+            parameter_key = "parameters" if "parameters" in schema["properties"] else "parameter_grid"
+            schema["properties"][parameter_key] = {"type": "string"}
         kwargs = {
             "model": self.model,
+            "store": False,
             "instructions": request["system"] + (
-                "\nProvider adapter note: parameter_grid must be a JSON-encoded string "
-                "whose decoded value is an object mapping CF_ macro names to arrays "
-                "of positive integer values; do not include prose or symbolic values."
+                "\nProvider adapter note: parameters (or legacy parameter_grid) must be a JSON-encoded string. "
+                "parameters maps CF_ macro names to ONE positive integer each (or {}); "
+                "legacy parameter_grid maps names to arrays. Do not include symbolic values."
                 if request["role"] in ("P1", "P2", "P3") else ""),
             "input": dumps(request["input"]),
             "reasoning": {"effort": self.reasoning_effort},
@@ -242,6 +280,8 @@ def _drop_null_fields(value):
 
 def _coerce_provider_output(value):
     value = _drop_null_fields(value)
+    if isinstance(value, dict) and isinstance(value.get("parameters"), str):
+        value["parameters"] = json.loads(value["parameters"])
     if isinstance(value, dict) and isinstance(value.get("parameter_grid"), str):
         try:
             value["parameter_grid"] = json.loads(value["parameter_grid"])
@@ -264,6 +304,16 @@ def code_view(source, role):
     data = source.encode()
     tree = Parser(Language(tree_sitter_c.language())).parse(data)
     if tree.root_node.has_error:
+        if "#define" in source and "gemm_f32" in source:
+            # Macro-generated C can be compiler-valid while the unexpanded AST
+            # contains errors. Supply bounded raw excerpts, never inferred facts
+            # or an accidental copy of the complete source.
+            positions = [source.find("for ("), source.find("svmla"), source.rfind("void gemm_f32")]
+            width = min(1400, max(1, len(source) // 5))
+            fragments = list(dict.fromkeys(source[max(0, pos-160):pos+width]
+                                           for pos in positions if pos >= 0))
+            return {"status": "partial", "reason": "Macro source not fully parsed; raw excerpts only, not loop/alias proofs",
+                    "source_fragments": fragments}
         return {"status": "unknown", "reason": "C syntax extraction failed; no inferred loop facts"}
     loops, accesses, inner = [], [], []
     stack = [tree.root_node]
@@ -373,7 +423,7 @@ def task_view(task):
 
 
 def build_request(role, state, admission, directory, environment, *, decision=None, card=None,
-                  budget=None, errors=None):
+                  budget=None, errors=None, single_candidate=True):
     if role not in BUDGETS:
         raise ValueError("role unavailable in single-thread stage")
     task, profile, _, flags, _, context = environment
@@ -403,6 +453,12 @@ def build_request(role, state, admission, directory, environment, *, decision=No
             cid: version_metadata(admission, cid, label) for cid in set(row["versions"].values())}
     if role == "Supervisor":
         contract = Decision.model_json_schema()
+        evidence_schema = contract["$defs"]["Evidence"]["properties"]
+        evidence_schema["fact"] = {"type": "string", "enum": [
+            key for key, value in payload["facts"].items()
+            if type(value) in (int, float, bool)]}
+        evidence_schema["value"] = {"anyOf": [{"type": "number"}, {"type": "boolean"}]}
+        contract["$defs"].pop("JsonValue", None)
     else:
         if decision is None or (role != "Coder" and role != decision["planner"]):
             raise ValueError("only the selected Planner may receive this round")
@@ -419,6 +475,9 @@ def build_request(role, state, admission, directory, environment, *, decision=No
             if card is None:
                 raise ValueError("Coder requires the selected strategy")
             payload["strategy"] = card.model_dump()
+            if single_candidate:
+                payload["strategy"].pop("parameter_grid")
+                payload["strategy"]["parameters"] = {k: v[0] for k, v in card.parameter_grid.items()}
             payload["sources"] = sources
             payload["interface"] = {"prototype": task.PROTOTYPE, "language": "c11",
                 "timing": "native shared driver; internal packing/conversion included; no harness changes"}
@@ -427,7 +486,24 @@ def build_request(role, state, admission, directory, environment, *, decision=No
             contract = CODER.json_schema()
         else:
             payload["code"] = {cid: code_view(text, role) for cid, text in sources.items()}
-            contract = sweep.CARD.json_schema()
+            if single_candidate:
+                payload.pop("facts")
+                payload.pop("workloads")
+                payload.pop("round_budget")
+                payload["parent_metadata"] = {label: version_metadata(admission, cid, label)
+                                              for label, cid in payload["parent_versions"].items()}
+                payload["perf"] = {label: parent_perf(admission, cid, label)
+                                   for label, cid in payload["parent_versions"].items()}
+                relevant = history_view(state, role, decision)
+                payload["history"] = {"older": [
+                    {key: row[key] for key in ("algorithm", "changes", "reason", "outcomes", "failures", "count") if key in row}
+                    for row in relevant["older"]], "recent": [
+                    {"round": row["round"], "tried": row["card"].get("changes", [row["card"].get("reason")]),
+                     "outcomes": row["outcomes"], "failures": row["failures"]}
+                    for row in relevant["recent"]]}
+                contract = PLANNER.json_schema()
+            else:
+                contract = sweep.CARD.json_schema()
     request = {"role": role, "system": prompt(role), "output_schema": contract, "input": payload}
     return fit_budget(request, BUDGETS[role] if budget is None else budget)
 
@@ -483,9 +559,10 @@ def load_mock(path):
 
 class RoleRound:
     """One callable boundary; transcripts are artifacts, never execution authority."""
-    def __init__(self, call, *, enable_preflight=False):
+    def __init__(self, call, *, enable_preflight=False, single_candidate=True):
         self.call = call
         self.enable_preflight = enable_preflight
+        self.single_candidate = single_candidate
 
     def prepare(self, state, admission, directory, environment, output, *, preflight=None):
         # Stable attempt numbers allow inspecting/retrying rejected model responses.
@@ -503,7 +580,7 @@ class RoleRound:
             (target / "calls.jsonl").write_text("".join(dumps(r) + "\n" for r in records))
 
         def invoke(role, validator, *, artifact_role=None, **kwargs):
-            request = build_request(role, state, admission, directory, environment, **kwargs)
+            request = build_request(role, state, admission, directory, environment, single_candidate=self.single_candidate, **kwargs)
             artifact_role = artifact_role or role
             (target / f"{artifact_role}.request.json").write_text(
                 json.dumps(request, ensure_ascii=False, indent=2) + "\n")
@@ -526,12 +603,14 @@ class RoleRound:
             usage = metadata.get("usage") if isinstance(metadata, dict) else None
             if usage:
                 request["budget"]["provider_input_tokens"] = usage.get("input_tokens")
-                provider_usage[role] = usage
+                provider_usage[artifact_role] = usage
             (target / f"{artifact_role}.request.json").write_text(
                 json.dumps(request, ensure_ascii=False, indent=2) + "\n")
             (target / f"{artifact_role}.response.json").write_text(dumps(response) + "\n")
             records.append({"role": role, "artifact_role": artifact_role,
                 "status": "ok", "elapsed_seconds": elapsed,
+                "provider_elapsed_seconds": metadata.get("provider_elapsed_seconds", elapsed),
+                "reused": metadata.get("reused", False),
                 "input": request["budget"],
                 "output_tokens_estimate": len(tiktoken.get_encoding("cl100k_base").encode(
                     response if isinstance(response, str) else dumps(response), disallowed_special=())),
@@ -559,7 +638,9 @@ class RoleRound:
                     raise ValueError("Supervisor evidence must match an input fact")
             routing = decision.model_dump(include=set(round_loop.Supervisor.model_fields))
             round_loop.validate_decision(state, routing)
-            card = invoke(decision.planner, sweep.CARD, decision=routing)
+            card = invoke(decision.planner, PLANNER if self.single_candidate else sweep.CARD, decision=routing)
+            if isinstance(card, Plan):
+                card = card.strategy()
             if card.parent != decision.parent or card.planner != decision.planner:
                 raise ValueError("Supervisor and strategy must use the same parent and Planner")
             template = ""
@@ -576,7 +657,8 @@ class RoleRound:
                         if diagnostic is not None:
                             diagnostic = {**diagnostic,
                                           "source_sha256": sweep.sha256(template),
-                                          "repair_attempt": 1}
+                                          "repair_attempt": 1, "failed_source": template,
+                                          "instruction": "Repair this failed source once; preserve the chosen plan and ABI."}
                             repaired = invoke("Coder", CODER, artifact_role="Coder.repair_01",
                                               decision=routing, card=card, errors=diagnostic)
                             if isinstance(repaired, Blocked):

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 import os
+import re
 import shutil
 import subprocess
 from typing import Any
@@ -63,6 +64,12 @@ def collect(command: list[str], *, timeout: float, env: dict[str, str] | None = 
         return {"status": "unknown", "reason": str(exc)[:500]}
     parsed = parse_stat(completed.stderr)
     parsed["returncode"] = completed.returncode
+    parsed["scope"] = "whole driver process: includes startup, loading, warmup and measured calls; not kernel-only"
+    match = re.search(r"BENCH_SAMPLE ns_per_iter=([0-9.eE+-]+) iters=(\d+)", completed.stdout)
+    if match:
+        parsed["measured_iterations"] = int(match.group(2))
+        parsed["total_kernel_calls"] = 3 * int(match.group(2)) + 3
+    parsed["comparison_rule"] = "Raw totals from adaptive samples cannot be directly compared as per-call work or prove a kernel bottleneck."
     if completed.returncode and parsed.get("status") == "ok":
         parsed["status"] = "unknown"
         parsed["reason"] = (completed.stderr or completed.stdout or

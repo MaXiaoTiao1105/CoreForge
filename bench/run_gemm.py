@@ -358,10 +358,10 @@ def evaluate_variant(task, variant, index, *, work_dir: Path, candidate: Path,
     if collect_perf:
         record["perf"] = {
             "candidate": perf_harness.collect(
-                native_command(native_binary, "candidate", "sample", timing_dir, timing_dir,
+                native_command(binary, "candidate", "sample", timing_dir, timing_dir,
                                variant, library, cores), timeout=timeout, env=THREAD_ENV),
             "pytorch": perf_harness.collect(
-                native_command(native_binary, "pytorch", "sample", timing_dir, timing_dir,
+                native_command(binary, "pytorch", "sample", timing_dir, timing_dir,
                                variant, library, cores), timeout=timeout, env=THREAD_ENV),
         }
     else:
