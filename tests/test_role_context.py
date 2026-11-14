@@ -141,6 +141,22 @@ class RoleContextTests(unittest.TestCase):
         self.assertIn('invalid_candidate', roles.dumps(history))
         self.assertEqual(state, before)
 
+    def test_older_history_groups_have_a_hard_bound(self):
+        state = self.state()
+        base = self.responses()['P2']
+        state['history'] = []
+        for number in range(1, 21):
+            card = deepcopy(base)
+            card['changes'] = [f'unique change {number}']
+            state['history'].append({'round': number, 'supervisor': self.responses()['Supervisor'],
+                'strategy': card,
+                'workloads': {label: {'outcome': 'not_faster'} for label in state['workloads']}})
+        request = self.request('P2', state=state)
+        self.assertEqual(len(request['input']['history']['recent']), 3)
+        self.assertLessEqual(len(request['input']['history']['older']), roles.MAX_OLDER_HISTORY)
+        self.assertEqual(request['input']['history']['older'][0]['summary'],
+                         'older history groups omitted after bounded compression')
+
     def test_r4_budget_keeps_required_source_semantics_and_state(self):
         request = self.request('Coder', budget=1)
         self.assertTrue(request['budget']['over_reference'])

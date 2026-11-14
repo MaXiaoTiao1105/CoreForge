@@ -31,6 +31,7 @@ import hw_probe
 sweep = round_loop.sweep
 Text = sweep.Text
 BUDGETS = {"Supervisor": 1500, "P1": 2000, "P2": 2000, "P3": 2000, "Coder": 6000}
+MAX_OLDER_HISTORY = 8
 PROMPT_SECTIONS = {"Coder": "5.0", "Supervisor": "5.1", "P1": "5.2", "P2": "5.3", "P3": "5.4"}
 
 
@@ -320,6 +321,12 @@ def history_view(state, role, decision=None):
                      "failures": event.get("failure_summaries", {})})
         groups[key].append(event["round"])
     older = [{**json.loads(key), "rounds": numbers, "count": len(numbers)} for key, numbers in groups.items()]
+    if len(older) > MAX_OLDER_HISTORY:
+        omitted = older[:-MAX_OLDER_HISTORY + 1]
+        older = [{"summary": "older history groups omitted after bounded compression",
+                  "count": sum(row["count"] for row in omitted),
+                  "first_round": omitted[0]["rounds"][0],
+                  "last_round": omitted[-1]["rounds"][-1]}] + older[-MAX_OLDER_HISTORY + 1:]
     result = {"older": older, "recent": [{"round": e["round"], "route": e["supervisor"]["route_id"],
             "card": deepcopy(e["strategy"]), "outcomes": {k: v["outcome"] for k, v in e["workloads"].items()}}
             for e in recent]}
