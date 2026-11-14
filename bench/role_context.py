@@ -89,6 +89,38 @@ def _usage_dict(usage):
             if key in ("input_tokens", "output_tokens", "total_tokens")}
 
 
+def _responses_schema(schema):
+    """Adapt Pydantic's root refs/unions to the provider's object-root rule."""
+    schema = deepcopy(schema)
+    if "type" in schema:
+        return _provider_schema_nodes(schema)
+    if "$ref" in schema:
+        definitions = schema.get("$defs", {})
+        name = schema["$ref"].rsplit("/", 1)[-1]
+        if name not in definitions:
+            raise ProviderCallError(f"output schema reference is missing: {name}")
+        resolved = deepcopy(definitions[name])
+        if definitions:
+            resolved["$defs"] = definitions
+        return _provider_schema_nodes(resolved)
+    if "anyOf" in schema or "oneOf" in schema:
+        # The service requires a typed root; branch validation remains in Pydantic.
+        schema["type"] = "object"
+        return _provider_schema_nodes(schema)
+    raise ProviderCallError("output schema must have a typed object root")
+
+
+def _provider_schema_nodes(node):
+    """Give unconstrained Pydantic JsonValue nodes a provider-safe type."""
+    if isinstance(node, dict):
+        if not node:
+            return {"type": "number"}
+        return {key: _provider_schema_nodes(value) for key, value in node.items()}
+    if isinstance(node, list):
+        return [_provider_schema_nodes(value) for value in node]
+    return node
+
+
 class OpenAIResponses:
     """Official OpenAI SDK adapter for the Responses API.
 
@@ -148,7 +180,7 @@ class OpenAIResponses:
         raise ProviderCallError("Responses API returned no output text")
 
     def __call__(self, request):
-        schema = request["output_schema"]
+        schema = _responses_schema(request["output_schema"])
         kwargs = {
             "model": self.model,
             "instructions": request["system"],
@@ -305,6 +337,11 @@ def build_request(role, state, admission, directory, environment, *, decision=No
                "round": state["round"] + 1, "round_budget": state["budget"],
                "facts": facts_from(state, admission), "workloads": {},
                "history": history_view(state, role, decision)}
+    if role == "Supervisor":
+        payload["evidence_contract"] = {
+            "fact": "copy one exact key from input.facts; do not rename or paraphrase it",
+            "value": "copy the corresponding input.facts value exactly",
+        }
     for label, row in state["workloads"].items():
         payload["workloads"][label] = {k: deepcopy(row[k]) for k in
             ("versions", "route_id", "no_improvement_streak", "must_switch_route")}
