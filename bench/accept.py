@@ -86,7 +86,8 @@ def load_results(path, task, current_context):
     if not rows or not all(isinstance(row, dict) for row in rows) or rows[0].get("record_type") != "run":
         raise AdmissionError("results must start with one run record")
     run = rows[0]
-    if (run.get("task") != "GEMM_01" or run.get("tolerance") != task.TOLERANCE
+    task_name = getattr(task, "TASK_NAME", "GEMM_01")
+    if (run.get("task") != task_name or run.get("tolerance") != task.TOLERANCE
             or run.get("threads") != 1 or run.get("target") != current_context["target"]
             or run.get("profile_id") != current_context["profile_id"]
             or not run.get("cores")
@@ -218,7 +219,7 @@ def save(directory, state):
     atomic_write(directory / "state.json", json.dumps(state, ensure_ascii=False, indent=2, allow_nan=False) + "\n")
     atomic_write(directory / "results.jsonl", "".join(
         json.dumps(e, ensure_ascii=False, allow_nan=False) + "\n" for e in state["history"]))
-    lines = ["# GEMM_01 candidate admission", "",
+    lines = [f"# {state.get('task', 'GEMM_01')} candidate admission", "",
              f"环境：{state['context']['target']}；画像：{state['context']['profile_id']}",
              f"线程：1；CPU：{state['context']['cpus']}",
              f"容差：{state['history'][0]['input_run'].get('tolerance', 'unknown')}",
@@ -259,12 +260,12 @@ def state_lock(directory):
             fcntl.flock(stream, fcntl.LOCK_UN)
 
 
-def prepare_environment(profile_path, cores):
+def prepare_environment(profile_path, cores, task_path=None):
     """Shared ARM/profile/resource checks for admission and strategy scans."""
     import torch
     if sys.platform != "linux" or os.uname().machine not in ("aarch64", "arm64"):
         raise AdmissionError("formal admission must run on the configured ARM server")
-    task_path = harness.ROOT / "tasks/GEMM_01.py"
+    task_path = Path(task_path or harness.ROOT / "tasks/GEMM_01.py").resolve()
     task = harness.load_task(task_path)
     profile = harness.load_profile(profile_path.resolve())
     if not profile.get("profile_id") or profile.get("target") != "armv8_sve_codex":
@@ -290,20 +291,26 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--results", type=Path, required=True)
     parser.add_argument("--state-dir", type=Path, required=True)
+    parser.add_argument("--task", type=Path, default=harness.ROOT / "tasks/GEMM_01.py")
     parser.add_argument("--hw-profile", type=Path, required=True)
     parser.add_argument("--cores", required=True)
     parser.add_argument("--timeout", type=float, default=harness.DEFAULT_TIMEOUT)
     args = parser.parse_args(argv)
     try:
-        task, profile, compiler, flags, torch, current = prepare_environment(args.hw_profile, args.cores)
+        task, profile, compiler, flags, torch, current = prepare_environment(
+            args.hw_profile, args.cores, args.task)
         run, rows, source = load_results(args.results.resolve(), task, current)
         directory = args.state_dir.resolve()
         directory.mkdir(parents=True, exist_ok=True)
         with state_lock(directory), tempfile.TemporaryDirectory(prefix="coreforge-driver-") as driver_tmp:
             state_path = directory / "state.json"
             state = json.loads(state_path.read_text()) if state_path.exists() else {
-                "schema_version": 1, "context": current, "hardware_profile": profile["profile"], "workloads": {},
+                "schema_version": 1, "task": getattr(task, "TASK_NAME", args.task.stem),
+                "context": current, "hardware_profile": profile["profile"], "workloads": {},
                 "versions": {}, "history": []}
+            expected_task = getattr(task, "TASK_NAME", args.task.stem)
+            if state.get("task", expected_task) != expected_task:
+                raise AdmissionError("state belongs to another task")
             if state["context"] != current:
                 raise AdmissionError("state belongs to another task, environment, or evaluation protocol")
             def evaluate(cid, variant, index):

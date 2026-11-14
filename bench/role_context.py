@@ -410,7 +410,7 @@ def facts_from(state, admission):
 
 
 def task_view(task):
-    return {"name": "GEMM_01", "semantics": "C[M,N] = A[M,K] @ B[K,N]; no transpose",
+    return {"name": getattr(task, "TASK_NAME", "GEMM_01"), "semantics": "C[M,N] = A[M,K] @ B[K,N]; no transpose",
             "dtype": "float32", "layout": "contiguous row_major", "workloads": task.VARIANTS,
             "buffers": {"A": {"shape": ["M", "K"], "stride": ["K", 1], "access": "read"},
                         "B": {"shape": ["K", "N"], "stride": ["N", 1], "access": "read"},
@@ -641,13 +641,16 @@ class RoleRound:
             card = invoke(decision.planner, PLANNER if self.single_candidate else sweep.CARD, decision=routing)
             if isinstance(card, Plan):
                 card = card.strategy()
+            task_name = getattr(environment[0], "TASK_NAME", "GEMM_01")
+            if card.task != task_name:
+                raise ValueError(f"strategy task {card.task} differs from selected task {task_name}")
             if card.parent != decision.parent or card.planner != decision.planner:
                 raise ValueError("Supervisor and strategy must use the same parent and Planner")
             template = ""
             if isinstance(card, sweep.Strategy):
                 code = invoke("Coder", CODER, decision=routing, card=card)
                 if isinstance(code, Blocked):
-                    card = sweep.Decline(schema_version=1, task="GEMM_01", planner=card.planner,
+                    card = sweep.Decline(schema_version=1, task=getattr(environment[0], "TASK_NAME", "GEMM_01"), planner=card.planner,
                                          parent=card.parent, status="decline", reason="Coder blocked: " + code.reason)
                 else:
                     template = code.source
@@ -662,7 +665,7 @@ class RoleRound:
                             repaired = invoke("Coder", CODER, artifact_role="Coder.repair_01",
                                               decision=routing, card=card, errors=diagnostic)
                             if isinstance(repaired, Blocked):
-                                card = sweep.Decline(schema_version=1, task="GEMM_01",
+                                card = sweep.Decline(schema_version=1, task=getattr(environment[0], "TASK_NAME", "GEMM_01"),
                                     planner=card.planner, parent=card.parent, status="decline",
                                     reason="Coder repair blocked: " + repaired.reason)
                                 template = ""
@@ -671,7 +674,7 @@ class RoleRound:
                                 sweep.validate_template(card, template, ".c")
                                 final_diagnostic = preflight(card, template)
                                 if final_diagnostic is not None:
-                                    card = sweep.Decline(schema_version=1, task="GEMM_01",
+                                    card = sweep.Decline(schema_version=1, task=getattr(environment[0], "TASK_NAME", "GEMM_01"),
                                         planner=card.planner, parent=card.parent, status="decline",
                                         reason="Coder repair compile failed: " +
                                         final_diagnostic.get("reason", "unknown compiler error"))

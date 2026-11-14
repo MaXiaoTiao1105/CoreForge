@@ -94,6 +94,12 @@ python3 bench/round_loop.py --provider openai --round-budget 1 \
   --hw-profile profiles/armv8_sve_codex/hw_profile.json --cores 0
 ```
 
+当前四个代表性 GEMM workload 也提供了独立任务编号：`GEMM_02`（`square_256`）、
+`GEMM_03`（`decode_1x4096`）、`GEMM_04`（`tall_1024x256`）和 `GEMM_05`
+（`tail_257x319x127`）。每个任务文件只有一个 workload；通过 `--task tasks/GEMM_0X.py`
+传入后，接纳目录、路线状态和运行目录只记录该题，`--round-budget 3` 表示该题的三轮预算。
+旧 `GEMM_01` 文件及其四形状验收目录继续按原契约使用。
+
 每个角色目录同时保存实际请求、模型输出和 `calls.jsonl`；真实 usage 写入调用记录和
 `status.json`。provider 在角色输出可校验前失败时，保存 `provider_failed` 诊断并不提交轮次或接纳状态；
 重新运行会创建新的 attempt。退卡或 Coder blocked 仍沿用既有规则，作为已处理轮次记账且不进入扫描。

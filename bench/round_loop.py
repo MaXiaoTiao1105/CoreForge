@@ -111,7 +111,8 @@ def finish_round(state, supervisor, execution, admission):
 def read_admission(directory, environment):
     admission = json.loads((directory / "state.json").read_text())
     task, _, _, _, _, current = environment
-    if (admission["context"] != current or
+    task_name = getattr(task, "TASK_NAME", "GEMM_01")
+    if (admission.get("task", task_name) != task_name or admission["context"] != current or
             set(admission["workloads"]) != {v["label"] for v in task.VARIANTS}):
         raise ValueError("admission context or initialized workloads differ")
     for label, row in admission["workloads"].items():
@@ -146,7 +147,7 @@ def save(directory, state):
                         indent=2, allow_nan=False) + "\n")
     accept.atomic_write(directory / "results.jsonl", "".join(
         json.dumps(event, ensure_ascii=False, allow_nan=False) + "\n" for event in state["history"]))
-    lines = ["# GEMM_01 round loop", "",
+    lines = [f"# {state.get('task', 'GEMM_01')} round loop", "",
              f"轮次：{state['round']} / {state['budget']}；线程：1", "",
              f"接纳目录：[{state['admission_directory']}/report.md]({state['admission_directory']}/report.md)",
              f"未完成轮次：{state.get('pending') or '无'}", "",
@@ -174,7 +175,9 @@ def execute(args, *, provider=None):
     if not math.isfinite(args.timeout) or args.timeout <= 0:
         raise ValueError("timeout must be positive and finite")
     inputs = load_inputs(args.round_input.resolve()) if provider is None else [None]
-    environment = accept.prepare_environment(args.hw_profile, args.cores)
+    environment = accept.prepare_environment(
+        args.hw_profile, args.cores,
+        getattr(args, "task", accept.harness.ROOT / "tasks/GEMM_01.py"))
     admission_directory = args.state_dir.resolve()
     directory = args.run_dir.resolve()
     if directory == admission_directory:
@@ -273,6 +276,7 @@ def main(argv=None):
     source.add_argument("--provider", choices=("openai",),
                         help="use a real provider; credentials and endpoint come from environment")
     parser.add_argument("--round-budget", type=int, required=True)
+    parser.add_argument("--task", type=Path, default=accept.harness.ROOT / "tasks/GEMM_01.py")
     parser.add_argument("--state-dir", type=Path, required=True)
     parser.add_argument("--run-dir", type=Path, required=True)
     parser.add_argument("--hw-profile", type=Path, required=True)

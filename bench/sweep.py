@@ -54,7 +54,7 @@ def preflight_compile(card, template, environment, timeout=5.0):
 class CardBase(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     schema_version: Literal[1]
-    task: Literal["GEMM_01"]
+    task: Annotated[str, Field(pattern=r"GEMM_[0-9]{2}")]
     planner: Literal["P1", "P2", "P3"]
     parent: Literal["start", "best", "exploration"]
 
@@ -151,7 +151,7 @@ def admit_winners(state, winners, template, run, directory, task, evaluate, temp
 
 
 def write_report(directory, run, configurations, winners, outcomes):
-    lines = ["# GEMM_01 strategy sweep", "",
+    lines = [f"# {run['task']} strategy sweep", "",
              f"状态：{run['strategy']['status']}；环境：{run['target']}；画像：{run['profile_id']}",
              f"线程：1；CPU：{run['cores']}；容差：{run['tolerance']}",
              f"分支/提交：{run['git_branch']} / {run['git_commit']}",
@@ -207,6 +207,9 @@ def execute(args, *, environment=None, inputs=None, already_locked=False):
         validate_template(card, template, ".c")
     task, profile, compiler, flags, torch, current = (
         environment if environment is not None else accept.prepare_environment(args.hw_profile, args.cores))
+    task_name = getattr(task, "TASK_NAME", "GEMM_01")
+    if card.task != task_name:
+        raise ValueError(f"strategy task {card.task} differs from selected task {task_name}")
     state_directory = args.state_dir.resolve()
     if not (state_directory / "state.json").is_file():
         raise accept.AdmissionError("initialize all four workloads with accept.py before scanning")
@@ -227,7 +230,8 @@ def execute(args, *, environment=None, inputs=None, already_locked=False):
         (directory / "candidates/template.c").write_text(template)
         strategy = card.model_dump()
         (directory / "strategy.json").write_text(json.dumps(strategy, ensure_ascii=False, indent=2) + "\n")
-        run = {"record_type": "sweep", "schema_version": 1, "task": "GEMM_01",
+        run = {"record_type": "sweep", "schema_version": 1,
+               "task": task_name,
                "strategy": strategy, "strategy_sha256": sha256(json.dumps(strategy, sort_keys=True)),
                "template_sha256": sha256(template), "parent_versions": parents,
                "target": current["target"], "profile_id": current["profile_id"],

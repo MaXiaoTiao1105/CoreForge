@@ -371,7 +371,7 @@ def evaluate_variant(task, variant, index, *, work_dir: Path, candidate: Path,
 
 def write_report(path: Path, run: dict[str, Any], variants: list[dict[str, Any]],
                  failure: dict[str, str] | None):
-    lines = ["# GEMM_01 unified single-candidate run", "",
+    lines = [f"# {run['task']} unified single-candidate run", "",
              f"任务：{run['task']}；算子：FP32 row-major GEMM；线程数：1",
              f"环境：{run.get('target', 'unknown')}；画像：{run['profile_id'] or 'unknown'}",
              f"候选源码：[{run['source']['path']}]({run['source']['path']})",
