@@ -638,6 +638,16 @@ class RoleRound:
                     return validator.validate_json(response)
             else:
                 validation_value = _coerce_provider_output(response)
+            # Some providers append a human-readable workload description to
+            # the stable task id. Preserve the raw response, but normalize only
+            # this unambiguous prefix before strict schema validation.
+            if role in {"P1", "P2", "P3"} and isinstance(validation_value, dict):
+                expected_task = getattr(environment[0], "TASK_NAME", "GEMM_01")
+                raw_task = validation_value.get("task")
+                if (isinstance(raw_task, str) and raw_task != expected_task
+                        and raw_task.startswith(expected_task)):
+                    validation_value = dict(validation_value)
+                    validation_value["task"] = expected_task
             return validator.validate_python(validation_value)
         try:
             decision = invoke("Supervisor", TypeAdapter(Decision))
