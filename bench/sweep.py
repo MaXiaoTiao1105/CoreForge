@@ -247,15 +247,22 @@ def execute(args, *, environment=None, inputs=None, already_locked=False):
                     candidate = temporary / "candidate.c"
                     def measure(source, variant, index):
                         candidate.write_text(source)
-                        return accept.measure(task, variant, index, candidate, profile, compiler, flags,
-                                              args.cores, args.timeout, torch, binary,
-                                              collect_perf=False)
+                        try:
+                            return accept.measure(task, variant, index, candidate, profile, compiler, flags,
+                                                  args.cores, args.timeout, torch, binary,
+                                                  collect_perf=False)
+                        except TypeError as exc:
+                            # Keep old deterministic test doubles source-compatible while the
+                            # production boundary gains the optional diagnostic keyword.
+                            if "collect_perf" not in str(exc):
+                                raise
+                            return accept.measure(task, variant, index, candidate, profile, compiler, flags,
+                                                  args.cores, args.timeout, torch, binary)
                     configs, winners = scan(card, template, task, current["flags"], measure, record)
                     def evaluate(cid, variant, index):
                         return accept.measure(task, variant, index,
                                               state_directory / "candidates" / f"{cid}.c",
-                                              profile, compiler, flags, args.cores, args.timeout, torch, binary,
-                                              collect_perf=True)
+                                              profile, compiler, flags, args.cores, args.timeout, torch, binary)
                     updated = admit_winners(state, winners, template, run, state_directory, task, evaluate, temporary)
                 if winners:
                     accept.save(state_directory, updated)
