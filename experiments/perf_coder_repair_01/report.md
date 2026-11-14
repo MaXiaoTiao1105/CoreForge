@@ -8,7 +8,7 @@
 - Coder 首次候选先做一个配置的编译预检；失败时最多调用一次 `Coder.repair_01`，请求带 `stage`、命令、截断 stderr、源码 SHA-256 和 `repair_attempt`。修复失败或 blocked 时退卡，不启动扫描。
 - `bench/perf_harness.py` 解析 `perf stat -x,` 的 cycles、instructions、cache-misses、branches、branch-misses 和 task-clock。权限不足或计数器不可用只写 `unknown`。
 - ARM 目标机 `perf stat` 冒烟实测返回 `status=ok`；`branches` 在该环境为 `<not supported>`，被记录为 `null`，其他可用事件正常解析。
-- 目标机测试：82 项通过；其中新增 perf 与 Coder 修复路径测试通过。针对性测试耗时约 2.1 秒。
+- 目标机最终回归：84 项通过；其中新增 perf 与 Coder 修复路径测试通过。针对性测试耗时约 1.6 秒。
 
 ## 编译反馈定位
 
