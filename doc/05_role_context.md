@@ -3,7 +3,7 @@
 ## 范围与验收样例审核
 
 目标：Supervisor → 本轮一个 P1/P2/P3 → Coder 的独立请求，经输出校验接入已有单轮执行。
-使用本地固定响应，不接真实模型服务；P4 留待多线程阶段。
+本地固定响应和 OpenAI Responses provider 共用同一请求/输出边界；P4 留待多线程阶段。
 
 编写实现前按 01–04 与现有执行接口审核以下样例。审核通过表示样例的输入、预期和责任边界明确，
 不代表测试已经运行通过；执行结果在本文件末尾另记。本步审核由当前开发代理完成。
@@ -35,7 +35,7 @@
 ## 调用契约与状态边界
 
 `RoleRound(call)` 接受任意 `call(request) -> JSON对象或JSON字符串`，本地样例使用
-`LocalMock`。每次重新组装请求，响应必须经 Pydantic 校验；不把其他角色 Prompt、
+`LocalMock`，真实服务使用 `OpenAIResponses`（官方 OpenAI SDK Responses API）。每次重新组装请求，响应必须经 Pydantic 校验；不把其他角色 Prompt、
 测试 fixture、整份文档或源码路径当作模型输入。固定 Prompt 直接来自 01，无第二套拷贝。
 
 - Supervisor 沿用原决策字段，增加 `diagnosis` 与 `evidence=[{fact,value}]`；证据必须精确匹配
@@ -53,12 +53,40 @@
 - 请求附实测最优的正确性、误差、候选/PyTorch 中位数、加速比；最近轮次另带各配置有效测量摘要和
   最多 500 字符的去重失败原因。原始计时数组及长日志保留在原扫描记录，不进入请求。
 - mock 不返回实际 provider token。记录 `cl100k_base` 输入/输出估算、本地调用耗时、单轮估算总量及
-  是否超过 10k 参考值；参考预算是软限额，不截断必要源码，也不改变本次显式轮数预算。
+  是否超过 10k 参考值；真实 provider 另外记录服务返回的 input/output/total token、模型、响应 ID 和调用耗时。
+  参考预算是软限额，不截断必要源码，也不改变本次显式轮数预算。
 
 整段请求生成到执行均位于原接纳/运行写锁内。非法输出、证据不匹配、非法换路在扫描前拒绝，
 不消耗轮数；Planner 退卡、Coder 受阻与真实候选失败各消耗一轮。前两者不编译，后者仍由 Harness
-记录真实失败；最优只由原接纳模块更新。服务重试和真实模型故障策略不在本步范围内。
+记录真实失败；最优只由原接纳模块更新。provider 调用失败保留 `provider_failed` attempt，
+不提交轮次或接纳状态，重试时创建新的 attempt。
 达到预算、外部修改接纳状态或有 pending 中断时，在调用 mock 之前拒绝。
+
+## 真实 provider 配置与运行
+
+真实调用只从环境变量读取凭据，不把 API key 写入请求、响应、报告或 Git。模型默认为
+`gpt5.6-sol`，推理强度默认为 `high`；本次服务的 endpoint 和 actor header 可这样配置：
+
+```bash
+export CORE_FORGE_OPENAI_BASE_URL='https://43.164.191.81/v1'
+export CORE_FORGE_OPENAI_API_KEY='从安全凭据注入，不写入仓库'
+export CORE_FORGE_OPENAI_MODEL='gpt5.6-sol'
+export CORE_FORGE_OPENAI_REASONING_EFFORT='high'
+export CORE_FORGE_OPENAI_ACTOR_AUTHORIZATION='local-image-extension'
+```
+
+在已初始化的 ARM 接纳目录上运行一轮真实闭环：
+
+```bash
+python3 bench/round_loop.py --provider openai --round-budget 1 \
+  --state-dir runs/armv8_sve_codex/GEMM_01/admission_01 \
+  --run-dir runs/armv8_sve_codex/GEMM_01/loop_openai_01 \
+  --hw-profile profiles/armv8_sve_codex/hw_profile.json --cores 0
+```
+
+每个角色目录同时保存实际请求、模型输出和 `calls.jsonl`；真实 usage 写入调用记录和
+`status.json`。provider 在角色输出可校验前失败时，保存 `provider_failed` 诊断并不提交轮次或接纳状态；
+重新运行会创建新的 attempt。退卡或 Coder blocked 仍沿用既有规则，作为已处理轮次记账且不进入扫描。
 
 ## 运行与产物
 
@@ -115,4 +143,4 @@ Tree-sitter 0.23.2 与 C grammar 0.23.4 已明确配对；grammar 0.23.6 使用 
 - 固定序列共完成六轮（预算为 8，未宣称预算耗尽）；独立预算 1 样例按时停止，再次调用在角色请求前拒绝。
   未留下候选共享库或驱动二进制。报告位于 `run_17/loop/report.md`，命令与输出位于 `run_17/commands.log`。
 
-本步完成本地 mock 的接口与执行验收；真实模型服务、provider 实际 token/延迟、模型优化质量仍待下一步验证。
+本步完成本地 mock 的接口与执行验收，并接入真实 OpenAI Responses provider；真实服务的实际 token/延迟和模型优化质量必须在目标 ARM 环境的独立运行目录中另行验证。

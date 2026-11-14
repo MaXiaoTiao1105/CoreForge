@@ -260,10 +260,12 @@ def execute(args, *, provider=None):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    source = parser.add_mutually_exclusive_group(required=True)
+    source = parser.add_mutually_exclusive_group(required=False)
     source.add_argument("--round-input", type=Path)
     source.add_argument("--mock-responses", type=Path,
                         help="local role output fixture; execute one model-boundary round")
+    source.add_argument("--provider", choices=("openai",),
+                        help="use a real provider; credentials and endpoint come from environment")
     parser.add_argument("--round-budget", type=int, required=True)
     parser.add_argument("--state-dir", type=Path, required=True)
     parser.add_argument("--run-dir", type=Path, required=True)
@@ -276,6 +278,11 @@ def main(argv=None):
         if args.mock_responses is not None:
             import role_context
             provider = role_context.RoleRound(role_context.load_mock(args.mock_responses.resolve()))
+        elif args.provider == "openai":
+            import role_context
+            provider = role_context.RoleRound(role_context.OpenAIResponses())
+        elif args.round_input is None:
+            raise ValueError("one of --round-input, --mock-responses or --provider is required")
         execute(args, provider=provider)
         return 0
     except (ValueError, OSError, KeyError, TypeError, accept.harness.StageError) as exc:

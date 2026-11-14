@@ -285,6 +285,21 @@ class RoleContextTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'missing'):
             roles.LocalMock({})(self.request('Supervisor'))
 
+    def test_real_provider_failure_is_traced_without_consuming_round(self):
+        self.args.run_dir = self.root / 'provider_failure'
+
+        def fail(_request):
+            raise RuntimeError('upstream unavailable')
+
+        with self.assertRaisesRegex(ValueError, 'provider call failed'):
+            round_loop.execute(self.args, provider=roles.RoleRound(fail))
+        self.assertFalse((self.args.run_dir / 'state.json').exists())
+        status = self.args.run_dir / 'requests_round_01' / 'attempt_01' / 'status.json'
+        self.assertEqual(json.loads(status.read_text())['status'], 'provider_failed')
+        calls = (status.parent / 'calls.jsonl').read_text()
+        self.assertIn('"status":"error"', calls)
+        self.assertIn('upstream unavailable', calls)
+
     def test_fixture_resolves_source_and_output_schema_stays_strict(self):
         mock = roles.load_mock(ROOT / 'tasks/GEMM_01_mock.json')
         self.assertEqual(mock.responses['Coder']['source'], self.blocked)

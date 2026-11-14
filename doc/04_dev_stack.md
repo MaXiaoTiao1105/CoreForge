@@ -9,7 +9,7 @@
 | 层 | 选择 | 引入时机与边界 |
 |---|---|---|
 | 模型编排 | LangGraph | 最小评测可用后接入；Harness 是普通图节点，不由模型自由调用和裁决 |
-| 输入 token 估算 | tiktoken | 本地 mock 记录 cl100k_base 离线估算，真实用量待 provider 返回 |
+| 输入 token 估算 | tiktoken | 本地 mock 记录 cl100k_base 离线估算，真实用量由 provider 返回并记录 |
 | 结构化输出 | Pydantic | 任务、策略、路由和评测结果需要校验时接入，避免重复手写校验 |
 | 多模型接入 | LiteLLM | 实际需要多个 provider 时接入 |
 | 可观测性 | Langfuse | 后续需要调用追踪时接入；首版直接记录 token，不提前部署服务 |
@@ -32,10 +32,10 @@
 | taskgen.py | 三类算子的任务/workload 与可复现输入生成 |
 | bench/sweep.py | Pydantic 校验手写策略卡、展开小网格并调用现有评测/接纳；GEMM 单线程已实现 |
 | bench/accept.py | 已实现 GEMM_01 起点/历史最优/探索版本与提升确认；路线状态由 `route_state.py` 独立维护 |
-| bench/round_loop.py | 手写输入或本地 mock 驱动单轮，手写支持序列；复用扫描/接纳与版本预算，不接真实服务 |
+| bench/round_loop.py | 手写输入、本地 mock 或 OpenAI Responses provider 驱动单轮；复用扫描/接纳与版本预算 |
 | bench/route_state.py | 从既有接纳状态初始化按 workload 的路线计数，记录父版本并在两次无确认提升后要求换路；当前由手写决策驱动 |
 | ledger.py | 追加结构化记录并生成简洁报告 |
-| bench/role_context.py | 独立角色请求、Tree-sitter 源码摘要、tiktoken 估算、严格输出校验和可替换本地调用 |
+| bench/role_context.py | 独立角色请求、Tree-sitter 源码摘要、tiktoken 估算、严格输出校验和可替换 provider 调用 |
 | skeleton.py | 当前源码摘要已在 role_context.py 内实现，未另外创建此文件 |
 | perf_parse.py | 后续性能诊断增强 |
 

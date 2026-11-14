@@ -1,0 +1,70 @@
+import json
+import sys
+import unittest
+from types import SimpleNamespace
+
+sys.path.insert(0, str(__file__).rsplit("/tests/", 1)[0] + "/bench")
+import role_context
+
+
+class FakeResponses:
+    def __init__(self, response=None, error=None):
+        self.response = response
+        self.error = error
+        self.kwargs = None
+
+    def create(self, **kwargs):
+        self.kwargs = kwargs
+        if self.error:
+            raise self.error
+        return self.response
+
+
+class FakeClient:
+    def __init__(self, responses):
+        self.responses = responses
+
+
+def request():
+    return {
+        "role": "Supervisor",
+        "system": "role prompt",
+        "output_schema": {"type": "object", "properties": {"ok": {"type": "boolean"}},
+                          "required": ["ok"], "additionalProperties": False},
+        "input": {"task": "GEMM_01"},
+    }
+
+
+class OpenAIProviderTests(unittest.TestCase):
+    def test_responses_request_and_usage_are_normalized(self):
+        response = SimpleNamespace(output_text='{"ok":true}', usage=SimpleNamespace(
+            input_tokens=11, output_tokens=7, total_tokens=18), model="gpt5.6-sol", id="resp_1")
+        fake = FakeResponses(response=response)
+        provider = role_context.OpenAIResponses(client=FakeClient(fake),
+                                                 model="gpt5.6-sol", reasoning_effort="high")
+        result = provider(request())
+        self.assertIsInstance(result, role_context.ProviderResult)
+        self.assertEqual(result.output, '{"ok":true}')
+        self.assertEqual(result.metadata["usage"], {"input_tokens": 11, "output_tokens": 7,
+                                                      "total_tokens": 18})
+        self.assertEqual(fake.kwargs["model"], "gpt5.6-sol")
+        self.assertEqual(fake.kwargs["reasoning"], {"effort": "high"})
+        self.assertEqual(fake.kwargs["instructions"], "role prompt")
+        self.assertEqual(json.loads(fake.kwargs["input"]), {"task": "GEMM_01"})
+        self.assertEqual(fake.kwargs["text"]["format"]["schema"], request()["output_schema"])
+
+    def test_provider_failure_is_explicit_and_does_not_expose_credentials(self):
+        fake = FakeResponses(error=RuntimeError("upstream unavailable"))
+        provider = role_context.OpenAIResponses(client=FakeClient(fake), api_key="secret")
+        with self.assertRaisesRegex(role_context.ProviderCallError, "RuntimeError: upstream unavailable"):
+            provider(request())
+
+    def test_missing_output_text_is_rejected(self):
+        response = SimpleNamespace(output_text="", output=[], usage=None)
+        provider = role_context.OpenAIResponses(client=FakeClient(FakeResponses(response=response)))
+        with self.assertRaises(role_context.ProviderCallError):
+            provider(request())
+
+
+if __name__ == "__main__":
+    unittest.main()

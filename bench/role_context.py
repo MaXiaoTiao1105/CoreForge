@@ -8,12 +8,14 @@ from __future__ import annotations
 
 from collections import defaultdict
 from copy import deepcopy
+from dataclasses import dataclass
 import json
+import os
 from pathlib import Path
 import re
 import sys
 import time
-from typing import Annotated, Literal, Union
+from typing import Annotated, Literal, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter
 import tiktoken
@@ -58,6 +60,108 @@ class Blocked(BaseModel):
 
 
 CODER = TypeAdapter(Annotated[Union[Code, Blocked], Field(discriminator="status")])
+
+
+@dataclass
+class ProviderResult:
+    """Normalized result returned by a real model provider."""
+
+    output: object
+    metadata: dict
+
+
+class ProviderCallError(ValueError):
+    """A provider call failed before a role response could be validated."""
+
+
+def _usage_dict(usage):
+    if usage is None:
+        return None
+    if hasattr(usage, "model_dump"):
+        usage = usage.model_dump(mode="json")
+    elif isinstance(usage, dict):
+        usage = dict(usage)
+    else:
+        usage = {name: getattr(usage, name) for name in
+                 ("input_tokens", "output_tokens", "total_tokens")
+                 if getattr(usage, name, None) is not None}
+    return {key: value for key, value in usage.items()
+            if key in ("input_tokens", "output_tokens", "total_tokens")}
+
+
+class OpenAIResponses:
+    """Official OpenAI SDK adapter for the Responses API.
+
+    The SDK is imported lazily so the deterministic mock path remains usable
+    without installing the provider dependency. Credentials are read only from
+    the process environment and are never written to request artifacts.
+    """
+
+    def __init__(self, *, api_key=None, base_url=None, model=None,
+                 reasoning_effort=None, actor_authorization=None, client=None):
+        self.model = model or os.environ.get("CORE_FORGE_OPENAI_MODEL", "gpt5.6-sol")
+        self.reasoning_effort = reasoning_effort or os.environ.get(
+            "CORE_FORGE_OPENAI_REASONING_EFFORT", "high")
+        self.base_url = base_url or os.environ.get("CORE_FORGE_OPENAI_BASE_URL")
+        self.actor_authorization = actor_authorization or os.environ.get(
+            "CORE_FORGE_OPENAI_ACTOR_AUTHORIZATION")
+        if client is None:
+            try:
+                from openai import OpenAI
+            except ImportError as exc:
+                raise ProviderCallError(
+                    "OpenAI provider requires the official 'openai' package") from exc
+            key = api_key or os.environ.get("CORE_FORGE_OPENAI_API_KEY")
+            if not key:
+                raise ProviderCallError("CORE_FORGE_OPENAI_API_KEY is required")
+            options = {"api_key": key}
+            if self.base_url:
+                options["base_url"] = self.base_url
+            if self.actor_authorization:
+                options["default_headers"] = {
+                    "x-openai-actor-authorization": self.actor_authorization}
+            client = OpenAI(**options)
+        self.client = client
+
+    @staticmethod
+    def _response_text(response):
+        text = getattr(response, "output_text", None)
+        if text:
+            return text
+        output = getattr(response, "output", None)
+        if isinstance(output, list):
+            for item in output:
+                content = getattr(item, "content", None)
+                if isinstance(content, list):
+                    for part in content:
+                        value = getattr(part, "text", None)
+                        if value:
+                            return value
+        raise ProviderCallError("Responses API returned no output text")
+
+    def __call__(self, request):
+        schema = request["output_schema"]
+        kwargs = {
+            "model": self.model,
+            "instructions": request["system"],
+            "input": dumps(request["input"]),
+            "reasoning": {"effort": self.reasoning_effort},
+            "text": {"format": {"type": "json_schema", "name":
+                                  f"{request['role'].lower()}_output",
+                                  "schema": schema, "strict": True}},
+        }
+        try:
+            response = self.client.responses.create(**kwargs)
+        except Exception as exc:
+            raise ProviderCallError(
+                f"OpenAI Responses call failed: {type(exc).__name__}: {str(exc)[:500]}") from exc
+        return ProviderResult(
+            output=self._response_text(response),
+            metadata={"mode": "openai_responses", "provider": "OpenAI",
+                      "model": getattr(response, "model", self.model),
+                      "response_id": getattr(response, "id", None),
+                      "usage": _usage_dict(getattr(response, "usage", None)),
+                      "reasoning_effort": self.reasoning_effort})
 
 
 def dumps(value):
@@ -292,18 +396,48 @@ class RoleRound:
         target = base / f"attempt_{attempt:02d}"
         target.mkdir()
         records = []
+        provider_usage = {}
+
+        def write_calls():
+            (target / "calls.jsonl").write_text("".join(dumps(r) + "\n" for r in records))
+
         def invoke(role, validator, **kwargs):
             request = build_request(role, state, admission, directory, environment, **kwargs)
             (target / f"{role}.request.json").write_text(json.dumps(request, ensure_ascii=False, indent=2) + "\n")
             start = time.monotonic()
-            response = self.call(deepcopy(request))
             elapsed = time.monotonic() - start
+            try:
+                result = self.call(deepcopy(request))
+            except Exception as exc:
+                elapsed = time.monotonic() - start
+                records.append({"role": role, "status": "error", "elapsed_seconds": elapsed,
+                    "input": request["budget"], "provider": type(self.call).__name__,
+                    "error_type": type(exc).__name__, "error": str(exc)[:500]})
+                write_calls()
+                raise ProviderCallError(f"{role} provider call failed: {str(exc)[:500]}") from exc
+            elapsed = time.monotonic() - start
+            if isinstance(result, ProviderResult):
+                response, metadata = result.output, result.metadata
+            else:
+                response, metadata = result, {"mode": "local_call", "usage": None}
+            usage = metadata.get("usage") if isinstance(metadata, dict) else None
+            if usage:
+                request["budget"]["provider_input_tokens"] = usage.get("input_tokens")
+                provider_usage[role] = usage
+            (target / f"{role}.request.json").write_text(
+                json.dumps(request, ensure_ascii=False, indent=2) + "\n")
             (target / f"{role}.response.json").write_text(dumps(response) + "\n")
-            records.append({"role": role, "elapsed_seconds": elapsed, "input": request["budget"],
+            records.append({"role": role, "status": "ok", "elapsed_seconds": elapsed,
+                "input": request["budget"],
                 "output_tokens_estimate": len(tiktoken.get_encoding("cl100k_base").encode(
                     response if isinstance(response, str) else dumps(response), disallowed_special=())),
-                "provider_output_tokens": None, "mode": "local_call"})
-            (target / "calls.jsonl").write_text("".join(dumps(r) + "\n" for r in records))
+                "provider_output_tokens": usage.get("output_tokens") if usage else None,
+                "provider_total_tokens": usage.get("total_tokens") if usage else None,
+                "provider": metadata.get("provider", "local") if isinstance(metadata, dict) else "local",
+                "model": metadata.get("model") if isinstance(metadata, dict) else None,
+                "response_id": metadata.get("response_id") if isinstance(metadata, dict) else None,
+                "mode": metadata.get("mode", "local_call") if isinstance(metadata, dict) else "local_call"})
+            write_calls()
             return validator.validate_json(response) if isinstance(response, str) else validator.validate_python(response)
         try:
             decision = invoke("Supervisor", TypeAdapter(Decision))
@@ -327,8 +461,13 @@ class RoleRound:
                     sweep.validate_template(card, template, ".c")
             total = sum(r["input"]["input_tokens_estimate"] + r["output_tokens_estimate"] for r in records)
             (target / "status.json").write_text(dumps({"status": "prepared", "total_tokens_estimate": total,
-                "over_round_reference": total > 10000, "provider_usage": None}) + "\n")
+                "over_round_reference": total > 10000,
+                "provider_usage": provider_usage or None}) + "\n")
             return routing, card, template, str(target.relative_to(output))
+        except ProviderCallError as exc:
+            (target / "status.json").write_text(dumps({"status": "provider_failed",
+                "reason": str(exc), "provider_usage": provider_usage or None}) + "\n")
+            raise
         except (ValueError, OSError, KeyError, TypeError) as exc:
             (target / "status.json").write_text(dumps({"status": "rejected", "reason": str(exc)}) + "\n")
             raise
