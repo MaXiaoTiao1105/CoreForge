@@ -54,7 +54,7 @@ def preflight_compile(card, template, environment, timeout=5.0):
 class CardBase(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     schema_version: Literal[1]
-    task: Annotated[str, Field(pattern=r"GEMM_[0-9]{2}")]
+    task: Annotated[str, Field(pattern=r"^GEMM_[0-9]{2}$")]
     planner: Literal["P1", "P2", "P3"]
     parent: Literal["start", "best", "exploration"]
 
