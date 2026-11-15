@@ -154,6 +154,7 @@ def save(directory, state):
         json.dumps(event, ensure_ascii=False, allow_nan=False) + "\n" for event in state["history"]))
     lines = [f"# {state.get('task', 'GEMM_01')} round loop", "",
              f"轮次：{state['round']} / {state['budget']}；线程：1", "",
+             f"批次墙钟：{state.get('wall_clock', {}).get('elapsed_seconds', 'pending')} 秒（单调时钟）", "",
              f"接纳目录：[{state['admission_directory']}/report.md]({state['admission_directory']}/report.md)",
              f"未完成轮次：{state.get('pending') or '无'}", "",
              "| round | workload | route | parent | outcome | streak |",
@@ -179,6 +180,9 @@ def execute(args, *, provider=None):
         raise ValueError("round budget must be a positive integer")
     if not math.isfinite(args.timeout) or args.timeout <= 0:
         raise ValueError("timeout must be positive and finite")
+    batch_started = time.monotonic()
+    batch_started_epoch = time.time()
+    batch_started_ns = time.monotonic_ns()
     inputs = load_inputs(args.round_input.resolve()) if provider is None else [None]
     environment = accept.prepare_environment(
         args.hw_profile, args.cores,
@@ -200,6 +204,13 @@ def execute(args, *, provider=None):
             state = route_state.initialize(admission, round_budget=args.round_budget)
             state.update(admission_directory=str(admission_directory), context=admission["context"],
                          admission_sha256=accept.digest(admission_directory / "state.json"), pending=None)
+        previous_wall = state.get("wall_clock")
+        if isinstance(previous_wall, dict) and previous_wall.get("started_at_epoch_seconds") is not None:
+            batch_started_epoch = previous_wall["started_at_epoch_seconds"]
+            batch_started_ns = previous_wall.get("started_monotonic_ns", batch_started_ns)
+            elapsed_ns = time.monotonic_ns() - batch_started_ns
+            if elapsed_ns >= 0:
+                batch_started = time.monotonic() - elapsed_ns / 1e9
         # Single-step calls after exhaustion are rejected; a sequence stops at budget.
         if state["round"] >= state["budget"]:
             raise ValueError(f"iteration budget exhausted ({state['budget']}); no further round is allowed")
@@ -212,6 +223,8 @@ def execute(args, *, provider=None):
                 if state["round"] >= state["budget"]:
                     break
                 started = time.monotonic()
+                started_epoch = time.time()
+                started_ns = time.monotonic_ns()
                 process_start = len(accept.harness.PROCESS_RECORDS)
                 request_path = None
                 preflight_index = 0
@@ -239,7 +252,10 @@ def execute(args, *, provider=None):
                     raise ValueError(f"round output already exists: {round_directory}")
                 pending = deepcopy(state)
                 pending["pending"] = {"round": n, "supervisor": supervisor,
-                                      "strategy": card.model_dump(), "template_sha256": sweep.sha256(template)}
+                                      "strategy": card.model_dump(), "template_sha256": sweep.sha256(template),
+                                      "wall_clock": {"started_at_epoch_seconds": started_epoch,
+                                                     "started_monotonic_ns": started_ns,
+                                                     "status": "pending"}}
                 save(directory, pending)
                 sweep_args = SimpleNamespace(state_dir=admission_directory, run_dir=round_directory,
                     hw_profile=args.hw_profile, cores=args.cores, timeout=args.timeout,
@@ -263,7 +279,7 @@ def execute(args, *, provider=None):
                                 candidate_failure = pair.get("candidate", {}).get("failure")
                                 if candidate_failure and accept.valid_result(
                                         pair.get("best"), environment[0].VARIANTS[0], 0,
-                                        admission["context"]["flags"]):
+                                        admission["context"]["flags"], environment[0]):
                                     confirmation_failures.append({**candidate_failure, "phase": "confirmation"})
                 initial_failures += confirmation_failures
                 if (provider is not None and getattr(provider, "enable_preflight", False)
@@ -310,7 +326,11 @@ def execute(args, *, provider=None):
                 (directory / f"harness_round_{n:02d}.json").write_text(json.dumps(processes, indent=2) + "\n")
                 event["elapsed_seconds"] = {"preflight": preflight_seconds,
                     "formal_inclusive": formal_seconds, "round_inclusive": time.monotonic() - started,
-                    "harness_processes": sum(p["elapsed_seconds"] for p in processes)}
+                    "harness_processes": sum(p["elapsed_seconds"] for p in processes),
+                    "started_at_epoch_seconds": started_epoch,
+                    "ended_at_epoch_seconds": time.time(),
+                    "started_monotonic_ns": started_ns,
+                    "ended_monotonic_ns": time.monotonic_ns()}
                 if request_path:
                     all_calls = [json.loads(line) for path in
                         (directory / request_path).parent.glob("attempt_*/calls.jsonl")
@@ -345,12 +365,25 @@ def execute(args, *, provider=None):
                              "perf": row.get("perf", {"status": "unknown"})}
                             for config in execution["configurations"]
                             for row in [config["results"][label]]
-                            if accept.valid_result(row, variant, index, admission["context"]["flags"])]
+                            if accept.valid_result(row, variant, index, admission["context"]["flags"], environment[0])]
                     for index, variant in enumerate(environment[0].VARIANTS)
                     for label in [variant["label"]]}
                 updated.update(admission_sha256=accept.digest(admission_directory / "state.json"), pending=None)
                 save(directory, updated)
                 state = updated
+            ended_epoch = time.time()
+            ended_ns = time.monotonic_ns()
+            elapsed_ns = ended_ns - batch_started_ns
+            elapsed_seconds = (elapsed_ns / 1e9 if elapsed_ns >= 0 else
+                               max(0.0, ended_epoch - batch_started_epoch))
+            state["wall_clock"] = {"started_at_epoch_seconds": batch_started_epoch,
+                                   "ended_at_epoch_seconds": ended_epoch,
+                                   "elapsed_seconds": elapsed_seconds,
+                                   "started_monotonic_ns": batch_started_ns,
+                                   "ended_monotonic_ns": ended_ns,
+                                   "clock": "CLOCK_MONOTONIC + UTC epoch timestamps",
+                                   "status": "completed" if state["round"] == state["budget"] else "in_progress"}
+            save(directory, state)
     print(json.dumps({"round": state["round"], "budget": state["budget"],
                       "budget_exhausted": state["round"] == state["budget"], "run_dir": str(directory)}))
     return state

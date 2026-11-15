@@ -1,0 +1,69 @@
+"""Generic C ABI and fixed-seed correctness preflight for non-GEMM tasks."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import sys
+import time
+import numpy as np
+import run_gemm as harness
+
+
+WORKER = r'''import ctypes,sys,resource
+resource.setrlimit(resource.RLIMIT_CORE,(0,0))
+lib=ctypes.CDLL(sys.argv[1]); f=getattr(lib,sys.argv[5]); p=__import__('pathlib').Path(sys.argv[2])
+rows,cols=map(int,sys.argv[3:5]); ptr=ctypes.POINTER(ctypes.c_float)
+f.argtypes=[ptr,ptr,ctypes.c_int,ctypes.c_int]; f.restype=None
+x=(ctypes.c_float*(rows*cols)).from_buffer_copy((p/'X.bin').read_bytes())
+y=(ctypes.c_float*(rows*cols))(*([float('nan')]*(rows*cols)))
+f(x,y,rows,cols); (p/'Y.bin').write_bytes(bytes(y))
+'''
+
+
+def check(source_text, environment, directory, timeout):
+    task, _, compiler, flags, _, _ = environment
+    directory = Path(directory); directory.mkdir(parents=True, exist_ok=False)
+    source = directory / "candidate.c"; library = directory / "candidate.so"
+    source.write_text(source_text); header = directory / "contract.h"
+    header.write_text(task.PROTOTYPE + ";\n")
+    records = []; started = time.monotonic(); failure = None
+
+    def command(stage, argv):
+        start = time.monotonic(); entry = {"stage": stage, "command": argv}; records.append(entry)
+        try:
+            result = harness.run_process(argv, timeout=timeout, stage=stage, env=harness.THREAD_ENV)
+            entry.update(returncode=result.returncode)
+            (directory / (stage + ".stdout.log")).write_text(result.stdout)
+            (directory / (stage + ".stderr.log")).write_text(result.stderr)
+            if result.returncode:
+                raise harness.StageError(stage, (result.stderr or result.stdout or "process failed")[-2000:])
+        finally:
+            entry["elapsed_seconds"] = time.monotonic() - start
+
+    try:
+        command("compile", [compiler, *harness.candidate_flags(flags), str(source), "-o", str(library), "-lm"])
+        command("abi", [compiler, *flags, "-std=c11", "-fsyntax-only", "-Werror=incompatible-pointer-types", "-include", str(header), str(source)])
+        command("symbol", [sys.executable, "-c", "import ctypes,sys;getattr(ctypes.CDLL(sys.argv[1]),sys.argv[2])", str(library), task.KERNEL_ENTRY])
+        for index, variant in enumerate(task.VARIANTS):
+            data = directory / variant["label"]; data.mkdir()
+            inputs, _ = harness.correctness_inputs(task, variant, index)[0]
+            refs = task.get_reference(inputs, variant)
+            for name, kind in task.ARGS:
+                if kind == "in": np.ascontiguousarray(inputs[name], dtype=np.float32).tofile(data / f"{name}.bin")
+            command("smoke", [sys.executable, "-c", WORKER, str(library), str(data),
+                              *[str(variant[k]) for k in task.SHAPE_KEYS], task.KERNEL_ENTRY])
+            out_specs = [(name, np.asarray(refs[name]).size) for name, kind in task.ARGS if kind == "out"]
+            harness.check_outputs(task, data, refs, out_specs, stage="correctness", variant=variant)
+    except harness.StageError as exc:
+        failure = {"status": "failed", "stage": exc.stage, "reason": exc.reason,
+                   "invalid_type": harness.invalid_type(exc.stage, exc.reason),
+                   "command": records[-1]["command"] if records else [],
+                   "source_sha256": harness.hashlib.sha256(source_text.encode()).hexdigest()}
+    finally:
+        result = {"materialized_source_sha256": harness.hashlib.sha256(source_text.encode()).hexdigest(),
+                  "status": "passed" if failure is None else "failed", "failure": failure,
+                  "stages": records, "elapsed_seconds": time.monotonic() - started}
+        (directory / "result.json").write_text(json.dumps(result, indent=2) + "\n")
+        library.unlink(missing_ok=True)
+        for file in directory.rglob("*.bin"): file.unlink()
+    return failure

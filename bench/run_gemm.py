@@ -36,7 +36,7 @@ N_SAMPLES = 9
 BASE_SEED = 1000
 TIMING_SEED = 42
 DEFAULT_TIMEOUT = 30.0
-TIMING_PROTOCOL = "native_mm_out_v1"
+TIMING_PROTOCOL = "native_operator_v1"
 NATIVE_DRIVER = Path(__file__).with_name("gemm_driver.cpp")
 THREAD_ENV = {"OMP_NUM_THREADS": "1", "MKL_NUM_THREADS": "1",
               "OPENBLAS_NUM_THREADS": "1", "OMP_DYNAMIC": "FALSE"}
@@ -71,6 +71,29 @@ def load_task(path: Path):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def shape_keys(task):
+    return tuple(getattr(task, "SHAPE_KEYS", ("M", "N", "K")))
+
+
+def shape_of(task, variant):
+    return {key: int(variant[key]) for key in shape_keys(task)}
+
+
+def output_specs(task, inputs, reference):
+    return ([(name, np.asarray(inputs[name]).size)
+             for name, kind in task.ARGS if kind == "in"],
+            [(name, np.asarray(reference[name]).size)
+             for name, kind in task.ARGS if kind == "out"])
+
+
+def correctness_inputs(task, variant, index):
+    provider = getattr(task, "get_correctness_inputs", None)
+    if provider is not None:
+        return provider(index, variant, BASE_SEED, N_CORRECT)
+    return [(task.get_inputs(np.random.default_rng(BASE_SEED + index * 100 + group * 7), variant), None)
+            for group in range(N_CORRECT)]
 
 
 def run_process(argv: list[str], *, timeout: float, env: dict[str, str] | None = None,
@@ -133,7 +156,9 @@ def native_build_config(profile: dict, torch) -> dict:
             "library_dirs": [str(root / "lib"), str(root.parent / "torch.libs")]}
 
 
-def evaluation_context(task_path, profile, cores, compiler, flags, torch):
+def evaluation_context(task_path, profile, cores, compiler, flags, torch, task=None):
+    driver = NATIVE_DRIVER if task is None else Path(__file__).with_name(
+        getattr(task, "DRIVER_SOURCE", "gemm_driver.cpp"))
     return {
         "task_sha256": hashlib.sha256(Path(task_path).read_bytes()).hexdigest(),
         "profile_id": profile.get("profile_id"),
@@ -145,11 +170,11 @@ def evaluation_context(task_path, profile, cores, compiler, flags, torch):
         "native_build": native_build_config(profile, torch),
         "timing_protocol": TIMING_PROTOCOL, "thread_env": THREAD_ENV,
         "protocol_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
-        "driver_sha256": hashlib.sha256(NATIVE_DRIVER.read_bytes()).hexdigest(),
+        "driver_sha256": hashlib.sha256(driver.read_bytes()).hexdigest(),
     }
 
 
-def backend_info(torch) -> dict:
+def backend_info(torch, task=None) -> dict:
     library = Path(torch.__file__).resolve().parent / "lib/libtorch_cpu.so"
     result = run_process(["ldd", str(library)], timeout=DEFAULT_TIMEOUT, stage="setup")
     if result.returncode:
@@ -157,20 +182,23 @@ def backend_info(torch) -> dict:
     linked = [re.sub(r"\s+\(0x[0-9a-fA-F]+\)", "", line.strip())
               for line in result.stdout.splitlines()
               if any(name in line.lower() for name in ("blas", "mkl", "dnnl", "gomp", "armpl"))]
-    return {"entry": "at::mm_out", "torch_version": str(torch.__version__),
+    return {"entry": getattr(task, "BASELINE_ENTRY", "at::mm_out") if task is not None else "at::mm_out",
+            "torch_version": str(torch.__version__),
             "linked_libraries": linked, "build": torch.__config__.show(),
             "kernel_dispatch": "PyTorch selects its CPU kernel; linked libraries do not prove a specific microkernel"}
 
 
-def build_native_driver(directory: Path, profile: dict, torch) -> Path:
+def build_native_driver(directory: Path, profile: dict, torch, task=None) -> Path:
     """Compile once per run/admission call in a caller-owned temporary directory."""
-    binary = directory / "gemm_driver"
+    driver_source = NATIVE_DRIVER if task is None else Path(__file__).with_name(
+        getattr(task, "DRIVER_SOURCE", "gemm_driver.cpp"))
+    binary = directory / (driver_source.stem)
     if binary.exists():
         return binary
     config = native_build_config(profile, torch)
     root = Path(config["torch_root"])
     command = [config["compiler"], *config["flags"], "-I", str(root / "include"),
-               str(NATIVE_DRIVER), "-L", str(root / "lib"),
+               str(driver_source), "-L", str(root / "lib"),
                *[f"-Wl,-rpath,{path}" for path in config["library_dirs"]],
                *[f"-Wl,-rpath-link,{path}" for path in config["library_dirs"]],
                *["-l" + name for name in config["libraries"]],
@@ -196,15 +224,11 @@ def prepare_variant(task, variant: dict[str, Any], directory: Path, index: int):
     groups: list[tuple[Path, dict[str, np.ndarray]]] = []
     vdir = directory / f"variant_{variant.get('label', f'v{index}') }"
     vdir.mkdir(parents=True, exist_ok=True)
-    for group in range(N_CORRECT):
-        rng = np.random.default_rng(BASE_SEED + index * 100 + group * 7)
-        inputs = task.get_inputs(rng, variant)
+    cases = correctness_inputs(task, variant, index)
+    for group, (inputs, case_seed) in enumerate(cases):
         reference = task.get_reference(inputs, variant)
         if in_specs is None:
-            in_specs = [(name, np.asarray(inputs[name]).size)
-                        for name, kind in task.ARGS if kind == "in"]
-            out_specs = [(name, np.asarray(reference[name]).size)
-                         for name, kind in task.ARGS if kind == "out"]
+            in_specs, out_specs = output_specs(task, inputs, reference)
         group_dir = vdir / f"correct_g{group}"
         group_dir.mkdir(exist_ok=True)
         for name, _ in in_specs:
@@ -234,19 +258,21 @@ def compiler_for(profile: dict[str, Any]) -> tuple[str, list[str]]:
 
 def native_command(binary: Path, side: str, mode: str, input_dir: Path,
                    output_dir: Path, variant: dict, library: Path,
-                   cores: str | None) -> list[str]:
+                   cores: str | None, task=None) -> list[str]:
+    keys = shape_keys(task) if task is not None else ("M", "N", "K")
     command = [str(binary), side, mode, str(input_dir), str(output_dir),
-               *[str(variant[k]) for k in ("M", "N", "K")], str(library)]
+               *[str(variant[k]) for k in keys], str(library)]
     return ["taskset", "-c", cores, *command] if cores else command
 
 
 def native_run(binary: Path, side: str, mode: str, input_dir: Path, output_dir: Path,
                variant: dict, library: Path, cores: str | None,
-               timeout: float, stage: str) -> str:
-    output = output_dir / "C.bin"
-    output.unlink(missing_ok=True)
+               timeout: float, stage: str, task=None) -> str:
+    for name, kind in task.ARGS if task is not None else (("C", "out"),):
+        if kind == "out":
+            (output_dir / f"{name}.bin").unlink(missing_ok=True)
     result = run_process(native_command(binary, side, mode, input_dir, output_dir,
-                                        variant, library, cores),
+                                        variant, library, cores, task),
                          timeout=timeout, env=THREAD_ENV, stage=stage)
     if result.returncode:
         raise StageError(stage, f"process_exit={result.returncode}: " +
@@ -313,7 +339,7 @@ def read_output(path: Path, expected_size: int) -> np.ndarray:
 
 
 def check_outputs(task, output_dir: Path, refs: dict[str, np.ndarray], out_specs,
-                  *, stage: str) -> float:
+                  *, stage: str, variant=None) -> float:
     max_error = 0.0
     for name, size in out_specs:
         try:
@@ -324,6 +350,11 @@ def check_outputs(task, output_dir: Path, refs: dict[str, np.ndarray], out_specs
         max_error = max(max_error, float(np.max(np.abs(output - reference))))
         if not candidate_bench.compare(output, reference, task.TOLERANCE):
             raise StageError(stage, f"{name} exceeds tolerance (max_abs_err={max_error:g})")
+        validate = getattr(task, "validate_output", None)
+        if validate is not None:
+            valid, reason = validate(output, reference, variant or getattr(task, "SHAPES", {}))
+            if not valid:
+                raise StageError(stage, reason)
     return max_error
 
 
@@ -333,7 +364,7 @@ def evaluate_variant(task, variant, index, *, work_dir: Path, candidate: Path,
                      collect_perf: bool = True) -> dict[str, Any]:
     label = variant.get("label", f"v{index}")
     record: dict[str, Any] = {
-        "label": label, "shape": {k: variant[k] for k in ("M", "N", "K")},
+        "label": label, "shape": shape_of(task, variant),
         "seeds": {"correctness": [BASE_SEED + index * 100 + group * 7
                                     for group in range(N_CORRECT)], "timing": TIMING_SEED},
         "correct": False, "baseline_correct": False,
@@ -348,14 +379,14 @@ def evaluate_variant(task, variant, index, *, work_dir: Path, candidate: Path,
     if built.returncode:
         raise StageError("compile", (built.stderr or built.stdout or "compiler failed")[-2000:])
     record["compile"] = {"ok": True, "flags": fixed_flags}
-    binary = native_binary or build_native_driver(work_dir, {}, torch)
+    binary = native_binary or build_native_driver(work_dir, {}, torch, task)
     errors = {"candidate": 0.0, "pytorch": 0.0}
     for group_dir, reference in groups:
         for side, stage in (("candidate", "correctness"), ("pytorch", "baseline_correctness")):
             native_run(binary, side, "correct", group_dir, group_dir, variant,
-                       library, cores, timeout, stage)
+                       library, cores, timeout, stage, task)
             errors[side] = max(errors[side], check_outputs(task, group_dir, reference,
-                                                         out_specs, stage=stage))
+                                                         out_specs, stage=stage, variant=variant))
     record.update(correct=True, baseline_correct=True, max_abs_err=errors["candidate"],
                   baseline_max_abs_err=errors["pytorch"])
     for sample in range(N_SAMPLES):
@@ -363,9 +394,9 @@ def evaluate_variant(task, variant, index, *, work_dir: Path, candidate: Path,
         for side in order:
             stage = "candidate_timing" if side == "candidate" else "baseline_timing"
             stdout = native_run(binary, side, "sample", timing_dir, timing_dir,
-                                variant, library, cores, timeout, stage)
+                                variant, library, cores, timeout, stage, task)
             ns, iters = parse_sample(stdout, stage=stage)
-            check_outputs(task, timing_dir, timing_ref, out_specs, stage=stage)
+            check_outputs(task, timing_dir, timing_ref, out_specs, stage=stage, variant=variant)
             record["timing"][side + "_ns"].append(ns)
             record["timing"].setdefault(side + "_iters", []).append(iters)
             record["timing"][side + "_runtime"].append(parse_runtime(stdout, stage=stage))
@@ -380,12 +411,12 @@ def evaluate_variant(task, variant, index, *, work_dir: Path, candidate: Path,
     })
     if collect_perf:
         record["perf"] = {
-            "candidate": perf_harness.collect(
+                "candidate": perf_harness.collect(
                 native_command(binary, "candidate", "sample", timing_dir, timing_dir,
-                               variant, library, cores), timeout=timeout, env=THREAD_ENV),
+                               variant, library, cores, task), timeout=timeout, env=THREAD_ENV),
             "pytorch": perf_harness.collect(
                 native_command(binary, "pytorch", "sample", timing_dir, timing_dir,
-                               variant, library, cores), timeout=timeout, env=THREAD_ENV),
+                               variant, library, cores, task), timeout=timeout, env=THREAD_ENV),
         }
     else:
         record["perf"] = {"status": "not_collected", "reason": "scan diagnostics are deferred to admission"}
@@ -394,8 +425,9 @@ def evaluate_variant(task, variant, index, *, work_dir: Path, candidate: Path,
 
 def write_report(path: Path, run: dict[str, Any], variants: list[dict[str, Any]],
                  failure: dict[str, str] | None):
+    operator = run.get("operator", "gemm")
     lines = [f"# {run['task']} unified single-candidate run", "",
-             f"任务：{run['task']}；算子：FP32 row-major GEMM；线程数：1",
+             f"任务：{run['task']}；算子：FP32 row-major {operator}；线程数：1",
              f"环境：{run.get('target', 'unknown')}；画像：{run['profile_id'] or 'unknown'}",
              f"候选源码：[{run['source']['path']}]({run['source']['path']})",
              f"容差：rtol={run['tolerance'].get('rtol', 'unknown')}，atol={run['tolerance'].get('atol', 'unknown')}", "",
@@ -415,7 +447,7 @@ def write_report(path: Path, run: dict[str, Any], variants: list[dict[str, Any]]
         lines.append(row)
     lines += ["", f"结果：{'pass' if run['all_ok'] else 'fail'}"]
     lines += ["", f"计时协议：{run.get('timing_protocol', 'not_started')}；同一 C++ 驱动，CLOCK_MONOTONIC，50ms 自适应样本，2 轮预热，9 组交替取中位数。",
-              "基线入口：at::mm_out；候选入口：gemm_f32；双方预分配输出。",
+              "基线与候选均通过同一原生 driver；双方预分配输出。",
               "计入算子调用、内部 packing/布局转换及工作空间；排除 Python、进程启动、数据读写、Tensor 包装、输出分配及 InferenceMode 设置。",
               "加速比 = PyTorch / candidate；大于 1 才表示超过 PyTorch。"]
     backend = run.get("baseline_backend", {})
@@ -446,7 +478,10 @@ def main(argv: list[str] | None = None) -> int:
     run_dir.mkdir(parents=True)
     source = source_record(candidate, run_dir)
     profile = load_profile(Path(args.hw_profile).resolve())
-    run = {"schema_version": 3, "record_type": "run", "task": task_path.stem,
+    started_monotonic = time.monotonic()
+    started_ns = time.monotonic_ns()
+    started_at = time.time()
+    run = {"schema_version": 4, "record_type": "run", "task": task_path.stem,
            "candidate": candidate.stem, "source": source,
            "profile_id": profile.get("profile_id"), "profile_path": profile["path"],
            "target": profile.get("target") or "unknown", "profile_status": profile["status"],
@@ -458,21 +493,22 @@ def main(argv: list[str] | None = None) -> int:
     try:
         task = load_task(task_path)
         run["tolerance"] = task.TOLERANCE
+        run["operator"] = getattr(task, "OPERATOR", "gemm")
         compiler, flags = compiler_for(profile)
         try:
             import torch
         except ImportError as exc:
             raise StageError("baseline_correctness", "PyTorch is required for the formal baseline") from exc
         torch.set_num_threads(1)
-        run["baseline_backend"] = backend_info(torch)
+        run["baseline_backend"] = backend_info(torch, task)
         run["timing_protocol"] = TIMING_PROTOCOL
         apply_affinity(args.cores)
         if args.cores:
             run["evaluation_context"] = evaluation_context(
-                task_path, profile, args.cores, compiler, flags, torch)
+                task_path, profile, args.cores, compiler, flags, torch, task)
         with tempfile.TemporaryDirectory(prefix="coreforge-gemm-", dir=run_dir) as temp:
             work_dir = Path(temp)
-            native_binary = build_native_driver(work_dir, profile, torch)
+            native_binary = build_native_driver(work_dir, profile, torch, task)
             for index, variant in enumerate(task.VARIANTS):
                 try:
                     variants.append(evaluate_variant(task, variant, index, work_dir=work_dir,
@@ -482,14 +518,14 @@ def main(argv: list[str] | None = None) -> int:
                                                     native_binary=native_binary))
                 except StageError as exc:
                     variants.append({"label": variant.get("label", f"v{index}"),
-                                     "shape": {k: variant[k] for k in ("M", "N", "K")},
+                                     "shape": shape_of(task, variant),
                                      "correct": False, "baseline_correct": False,
                                      "failure": {"stage": exc.stage, "reason": exc.reason},
                                      "timing": {"candidate_ns": [], "pytorch_ns": [], "order": []}})
                     failure = {"stage": exc.stage, "reason": exc.reason}
                     for skipped in task.VARIANTS[index + 1:]:
                         variants.append({"label": skipped["label"],
-                                         "shape": {k: skipped[k] for k in ("M", "N", "K")},
+                                         "shape": shape_of(task, skipped),
                                          "status": "not_evaluated", "reason": "stopped after previous workload failed"})
                     break
         run["all_ok"] = len(variants) == len(task.VARIANTS) and all(
@@ -497,10 +533,20 @@ def main(argv: list[str] | None = None) -> int:
             item.get("timing", {}).get("candidate_median_ns") for item in variants)
     except StageError as exc:
         failure = {"stage": exc.stage, "reason": exc.reason}
+    except KeyboardInterrupt:
+        failure = {"stage": "interrupted", "reason": "run interrupted by user"}
     except Exception as exc:
         failure = {"stage": "setup", "reason": f"{type(exc).__name__}: {exc}"}
 
     run["failure"] = failure
+    run["wall_clock"] = {"started_at_epoch_seconds": started_at,
+                          "ended_at_epoch_seconds": time.time(),
+                          "elapsed_seconds": time.monotonic() - started_monotonic,
+                          "started_monotonic_ns": started_ns,
+                          "ended_monotonic_ns": time.monotonic_ns(),
+                          "clock": "CLOCK_MONOTONIC + UTC epoch timestamps",
+                          "status": "completed" if failure is None else
+                                   ("interrupted" if failure.get("stage") == "interrupted" else "failed")}
     jsonl = run_dir / "results.jsonl"
     with jsonl.open("w") as stream:
         stream.write(json.dumps(run, ensure_ascii=False) + "\n")

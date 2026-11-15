@@ -37,6 +37,37 @@ MAX_OLDER_HISTORY = 8
 PROMPT_SECTIONS = {"Coder": "5.0", "Supervisor": "5.1", "P1": "5.2", "P2": "5.3", "P3": "5.4"}
 
 
+class _FallbackEncoding:
+    """Keep offline token accounting observable when the BPE file is unavailable."""
+    def encode(self, value, disallowed_special=()):
+        return list(range(max(1, (len(value.encode("utf-8")) + 3) // 4)))
+
+
+def token_encoding():
+    try:
+        return tiktoken.get_encoding("cl100k_base")
+    except Exception:
+        return _FallbackEncoding()
+
+
+def bind_task_identity(value, expected_task):
+    """Bind the selected task in code while rejecting cross-task responses."""
+    if not isinstance(value, dict):
+        return value
+    result = dict(value)
+    raw = result.get("task")
+    if raw is None:
+        result["task"] = expected_task
+        return result
+    if raw == expected_task:
+        return result
+    tokens = re.findall(r"\b(?:GEMM|SOFTMAX|CONV2D|ATTENTION)_[0-9]{2}\b", str(raw))
+    if tokens == [expected_task]:
+        result["task"] = expected_task
+        return result
+    raise ValueError(f"task identity mismatch: expected {expected_task}, got {raw!r}")
+
+
 class Evidence(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     fact: Text
@@ -313,7 +344,7 @@ def code_view(source, role):
     data = source.encode()
     tree = Parser(Language(tree_sitter_c.language())).parse(data)
     if tree.root_node.has_error:
-        if "#define" in source and "gemm_f32" in source:
+        if "#define" in source:
             # Macro-generated C can be compiler-valid while the unexpanded AST
             # contains errors. Supply bounded raw excerpts, never inferred facts
             # or an accidental copy of the complete source.
@@ -419,11 +450,14 @@ def facts_from(state, admission):
 
 
 def task_view(task):
-    return {"name": getattr(task, "TASK_NAME", "GEMM_01"), "semantics": "C[M,N] = A[M,K] @ B[K,N]; no transpose",
-            "dtype": "float32", "layout": "contiguous row_major", "workloads": task.VARIANTS,
-            "buffers": {"A": {"shape": ["M", "K"], "stride": ["K", 1], "access": "read"},
-                        "B": {"shape": ["K", "N"], "stride": ["N", 1], "access": "read"},
-                        "C": {"shape": ["M", "N"], "stride": ["N", 1], "access": "write"}},
+    keys = tuple(getattr(task, "SHAPE_KEYS", ("M", "N", "K")))
+    buffers = {name: {"access": kind, "shape": list(getattr(task, "SHAPES", {}).keys())}
+               for name, kind in ((name, kind) for name, kind in task.ARGS if kind in ("in", "out"))}
+    return {"name": getattr(task, "TASK_NAME", "GEMM_01"),
+            "operator": getattr(task, "OPERATOR", "gemm"),
+            "semantics": getattr(task, "SEMANTICS", "C[M,N] = A[M,K] @ B[K,N]; no transpose"),
+            "dtype": "float32", "layout": "contiguous row_major", "shape_keys": keys,
+            "workloads": task.VARIANTS, "buffers": buffers,
             "tolerance": task.TOLERANCE,
             "seeds": {"correctness_base": round_loop.accept.harness.BASE_SEED,
                       "correctness_groups": round_loop.accept.harness.N_CORRECT,
@@ -492,7 +526,8 @@ def build_request(role, state, admission, directory, environment, *, decision=No
                 errors = {k: v for k, v in errors.items() if k != "failed_source"}
             else:
                 payload["sources"] = sources
-            payload["interface"] = {"prototype": task.PROTOTYPE, "language": "c11",
+            payload["interface"] = {"prototype": task.PROTOTYPE, "entry": task.KERNEL_ENTRY,
+                "operator": getattr(task, "OPERATOR", "gemm"), "language": "c11",
                 "timing": "native shared driver; internal packing/conversion included; no harness changes"}
             payload["errors"] = errors or {
                 "status": "unknown", "reason": "No compiler/perf diagnostics collected for this parent"}
@@ -525,7 +560,7 @@ def fit_budget(request, budget):
     """Reference budgets are soft; never truncate required source or task state."""
     if type(budget) is not int or budget < 1:
         raise ValueError("input token budget must be a positive integer")
-    encoding = tiktoken.get_encoding("cl100k_base")
+    encoding = token_encoding()
     count = lambda: len(encoding.encode(dumps(request), disallowed_special=()))
     before = count()
     actions = []
@@ -539,7 +574,7 @@ def fit_budget(request, budget):
         actions.append("recent cards compressed; directions/outcomes/reasons retained")
     after = count()
     request["budget"] = {"reference": budget, "before": before, "input_tokens_estimate": after,
-        "method": "tiktoken/cl100k_base serialized request excluding budget metadata; offline estimate",
+        "method": "cl100k_base when cached, otherwise UTF-8/4 fallback; serialized request excluding budget metadata",
         "provider_input_tokens": None, "over_reference": after > budget, "actions": actions,
         "reason": "required task/state/source or retained failure history exceeds reference" if after > budget else None}
     return request
@@ -604,12 +639,16 @@ class RoleRound:
             (target / f"{artifact_role}.request.json").write_text(
                 json.dumps(request, ensure_ascii=False, indent=2) + "\n")
             start = time.monotonic()
+            start_epoch = time.time()
+            start_ns = time.monotonic_ns()
             elapsed = time.monotonic() - start
             try:
                 result = self.call(deepcopy(request))
             except Exception as exc:
                 elapsed = time.monotonic() - start
                 records.append({"role": role, "artifact_role": artifact_role, "status": "error", "elapsed_seconds": elapsed,
+                    "started_at_epoch_seconds": start_epoch, "ended_at_epoch_seconds": time.time(),
+                    "started_monotonic_ns": start_ns, "ended_monotonic_ns": time.monotonic_ns(),
                     "provider_retry_count": 0, "validation_status": "not_available",
                     "input": request["budget"], "provider": type(self.call).__name__,
                     "error_type": type(exc).__name__, "error": str(exc)[:500]})
@@ -629,10 +668,12 @@ class RoleRound:
             (target / f"{artifact_role}.response.json").write_text(dumps(response) + "\n")
             records.append({"role": role, "artifact_role": artifact_role,
                 "status": "ok", "elapsed_seconds": elapsed,
+                "started_at_epoch_seconds": start_epoch, "ended_at_epoch_seconds": time.time(),
+                "started_monotonic_ns": start_ns, "ended_monotonic_ns": time.monotonic_ns(),
                 "provider_elapsed_seconds": metadata.get("provider_elapsed_seconds", elapsed),
                 "reused": metadata.get("reused", False),
                 "input": request["budget"],
-                "output_tokens_estimate": len(tiktoken.get_encoding("cl100k_base").encode(
+                "output_tokens_estimate": len(token_encoding().encode(
                     response if isinstance(response, str) else dumps(response), disallowed_special=())),
                 "provider_output_tokens": usage.get("output_tokens") if usage else None,
                 "provider_total_tokens": usage.get("total_tokens") if usage else None,
@@ -649,16 +690,9 @@ class RoleRound:
                     return validator.validate_json(response)
             else:
                 validation_value = _coerce_provider_output(response)
-            # Some providers append a human-readable workload description to
-            # the stable task id. Preserve the raw response, but normalize only
-            # this unambiguous prefix before strict schema validation.
-            if role in {"P1", "P2", "P3"} and isinstance(validation_value, dict):
-                expected_task = getattr(environment[0], "TASK_NAME", "GEMM_01")
-                raw_task = validation_value.get("task")
-                if (isinstance(raw_task, str) and raw_task != expected_task
-                        and raw_task.startswith(expected_task)):
-                    validation_value = dict(validation_value)
-                    validation_value["task"] = expected_task
+            if role in {"P1", "P2", "P3"}:
+                validation_value = bind_task_identity(
+                    validation_value, getattr(environment[0], "TASK_NAME", "GEMM_01"))
             try:
                 validated = validator.validate_python(validation_value)
                 records[-1]["validation_status"] = "ok"

@@ -33,18 +33,22 @@ MAX_CONFIGURATIONS = 16
 def preflight_compile(card, template, environment, timeout=5.0, artifact_dir=None):
     """Compile, check the exact ABI and smoke-test one materialized configuration."""
     import gemm_preflight
+    checker = gemm_preflight
+    if getattr(environment[0], "OPERATOR", "gemm") != "gemm":
+        import operator_preflight
+        checker = operator_preflight
     parameters = expand_grid(card)[0] if isinstance(card, Strategy) else {}
     source_text = materialize(template, parameters)
     if artifact_dir is not None:
-        return gemm_preflight.check(source_text, environment, artifact_dir, timeout)
+        return checker.check(source_text, environment, artifact_dir, timeout)
     with tempfile.TemporaryDirectory(prefix="coreforge-preflight-") as directory:
-        return gemm_preflight.check(source_text, environment, Path(directory) / 'check', timeout)
+        return checker.check(source_text, environment, Path(directory) / 'check', timeout)
 
 
 class CardBase(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     schema_version: Literal[1]
-    task: Annotated[str, Field(pattern=r"^GEMM_[0-9]{2}$")]
+    task: Annotated[str, Field(pattern=r"^(?:GEMM|SOFTMAX|CONV2D|ATTENTION)_[0-9]{2}$")]
     planner: Literal["P1", "P2", "P3"]
     parent: Literal["start", "best", "exploration"]
 
@@ -109,7 +113,7 @@ def scan(card, template, task, flags, evaluate, record):
             label = variant["label"]
             row = evaluate(source, variant, index)
             entry["results"][label] = row
-            if accept.valid_result(row, variant, index, flags):
+            if accept.valid_result(row, variant, index, flags, task):
                 old = winners.get(label)
                 if old is None or row["timing"]["candidate_median_ns"] < old["result"]["timing"]["candidate_median_ns"]:
                     winners[label] = {"configuration": entry["id"], "parameters": parameters,
@@ -241,7 +245,7 @@ def execute(args, *, environment=None, inputs=None, already_locked=False):
             if isinstance(card, Strategy):
                 with tempfile.TemporaryDirectory(prefix="coreforge-sweep-") as temporary:
                     temporary = Path(temporary)
-                    binary = harness.build_native_driver(temporary, profile, torch)
+                    binary = harness.build_native_driver(temporary, profile, torch, task)
                     candidate = temporary / "candidate.c"
                     def measure(source, variant, index):
                         candidate.write_text(source)

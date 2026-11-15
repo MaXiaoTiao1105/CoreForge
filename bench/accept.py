@@ -30,7 +30,7 @@ def digest(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
-def valid_result(row, variant, index, flags):
+def valid_result(row, variant, index, flags, task=None):
     """Reject incomplete/invalid timing even if an imported record says correct."""
     if not isinstance(row, dict):
         return False
@@ -42,10 +42,12 @@ def valid_result(row, variant, index, flags):
     expected_seeds = {"correctness": [harness.BASE_SEED + index * 100 + g * 7
                                      for g in range(harness.N_CORRECT)],
                       "timing": harness.TIMING_SEED}
+    expected_shape = (harness.shape_of(task, variant) if task is not None else
+                      {k: variant[k] for k in ("M", "N", "K")})
     if (row.get("failure") or row.get("correct") is not True
             or row.get("baseline_correct") is not True
             or row.get("label") != variant["label"]
-            or row.get("shape") != {k: variant[k] for k in ("M", "N", "K")}
+            or row.get("shape") != expected_shape
             or row.get("seeds") != expected_seeds
             or row.get("compile") != {"ok": True, "flags": flags}):
         return False
@@ -102,7 +104,7 @@ def load_results(path, task, current_context):
     if not source_path.is_relative_to(path.parent.resolve()) or not source_path.is_file():
         raise AdmissionError("saved candidate source is missing or outside its run directory")
     if source_path.suffix != ".c":
-        raise AdmissionError("this GEMM harness currently accepts C sources only")
+        raise AdmissionError("this CPU harness currently accepts C sources only")
     if digest(source_path) != source.get("sha256"):
         raise AdmissionError("saved candidate source hash differs")
     variants = {}
@@ -166,7 +168,7 @@ def admit(state, run, rows, source, directory, task, evaluate):
     for index, variant in enumerate(task.VARIANTS):
         label = variant["label"]
         row = rows.get(label)
-        valid = lambda r: valid_result(r, variant, index, updated["context"]["flags"])
+        valid = lambda r: valid_result(r, variant, index, updated["context"]["flags"], task)
         previous = updated["workloads"].get(label)
         outcome = {"previous_exploration": previous["exploration"] if previous else None,
                    "previous_best": previous["best"] if previous else None,
@@ -202,7 +204,7 @@ def admit(state, run, rows, source, directory, task, evaluate):
         outcome["state"] = deepcopy(updated["workloads"].get(label))
         event["outcomes"][label] = outcome
     if initializing and len(updated["workloads"]) != len(task.VARIANTS):
-        raise AdmissionError("initialization requires valid results for all four workloads")
+            raise AdmissionError("initialization requires valid results for all task workloads")
     updated["history"].append(event)
     return updated
 
@@ -220,13 +222,14 @@ def save(directory, state):
     atomic_write(directory / "state.json", json.dumps(state, ensure_ascii=False, indent=2, allow_nan=False) + "\n")
     atomic_write(directory / "results.jsonl", "".join(
         json.dumps(e, ensure_ascii=False, allow_nan=False) + "\n" for e in state["history"]))
-    lines = [f"# {state.get('task', 'GEMM_01')} candidate admission", "",
+    task_name = state.get('task', 'GEMM_01')
+    lines = [f"# {task_name} candidate admission", "",
              f"环境：{state['context']['target']}；画像：{state['context']['profile_id']}",
              f"线程：1；CPU：{state['context']['cpus']}",
              f"容差：{state['history'][0]['input_run'].get('tolerance', 'unknown')}",
              f"评测代码：{state['history'][-1]['evaluator']['git_branch']} / "
              f"{state['history'][-1]['evaluator']['git_commit']}", "",
-             f"计时协议：{state['context'].get('timing_protocol', 'unknown')}；基线入口 at::mm_out，候选入口 gemm_f32。",
+             f"计时协议：{state['context'].get('timing_protocol', 'unknown')}；基线/候选入口由任务契约定义。",
              "双方在原生循环计时、预分配输出；包含内部 packing，排除 Python、文件读写与进程启动。", "",
              "| workload | start | exploration | best source | PyTorch ms | best ms | speedup |",
              "|---|---|---|---|---:|---:|---:|"]
@@ -284,7 +287,7 @@ def prepare_environment(profile_path, cores, task_path=None):
     harness.apply_affinity(cores)
     if set(os.sched_getaffinity(0)) != harness.parse_cores(cores):
         raise AdmissionError("actual CPU affinity differs from requested resources")
-    current = harness.evaluation_context(task_path, profile, cores, compiler, flags, torch)
+    current = harness.evaluation_context(task_path, profile, cores, compiler, flags, torch, task)
     return task, profile, compiler, flags, torch, current
 
 
@@ -318,7 +321,7 @@ def main(argv=None):
                 path = directory / "candidates" / f"{cid}.c"
                 return measure(task, variant, index, path, profile, compiler, flags,
                                args.cores, args.timeout, torch,
-                               harness.build_native_driver(Path(driver_tmp), profile, torch))
+                               harness.build_native_driver(Path(driver_tmp), profile, torch, task))
             updated = admit(state, run, rows, source, directory, task, evaluate)
             save(directory, updated)
             print(json.dumps({k: v["status"] for k, v in updated["history"][-1]["outcomes"].items()}))
