@@ -20,6 +20,7 @@ PARENT_SELECTORS = ("start", "best", "exploration")
 OUTCOMES = frozenset({
     "confirmed_improvement",
     "declined",
+    "coder_blocked",
     "invalid_candidate",
     "measurement_failed",
     "not_faster",

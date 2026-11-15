@@ -30,25 +30,15 @@ Parameter = Annotated[int, Field(strict=True, gt=0, le=2147483647)]
 MAX_CONFIGURATIONS = 16
 
 
-def preflight_compile(card, template, environment, timeout=5.0):
-    """Compile one materialized configuration before spending the sweep budget."""
-    task, profile, compiler, flags, _, _ = environment
+def preflight_compile(card, template, environment, timeout=5.0, artifact_dir=None):
+    """Compile, check the exact ABI and smoke-test one materialized configuration."""
+    import gemm_preflight
     parameters = expand_grid(card)[0] if isinstance(card, Strategy) else {}
     source_text = materialize(template, parameters)
+    if artifact_dir is not None:
+        return gemm_preflight.check(source_text, environment, artifact_dir, timeout)
     with tempfile.TemporaryDirectory(prefix="coreforge-preflight-") as directory:
-        source = Path(directory) / "candidate.c"
-        output = Path(directory) / "candidate.so"
-        source.write_text(source_text)
-        command = [compiler, *harness.candidate_flags(flags), str(source), "-o", str(output), "-lm"]
-        try:
-            result = harness.run_process(command, timeout=timeout, stage="compile")
-        except harness.StageError as exc:
-            return {"status": "failed", "stage": exc.stage, "command": command,
-                    "reason": exc.reason[-2000:]}
-        if result.returncode:
-            return {"status": "failed", "stage": "compile", "command": command,
-                    "reason": (result.stderr or result.stdout or "compiler failed")[-2000:]}
-    return None
+        return gemm_preflight.check(source_text, environment, Path(directory) / 'check', timeout)
 
 
 class CardBase(BaseModel):
@@ -270,7 +260,10 @@ def execute(args, *, environment=None, inputs=None, already_locked=False):
             for event in updated["history"][len(state["history"]):]:
                 outcomes.update({label: row["status"] for label, row in event["outcomes"].items()
                                  if row["status"] != "not_evaluated"})
-            summary = {"record_type": "summary", "status": "declined" if isinstance(card, Decline) else
+            summary = {"record_type": "summary", "candidate_failure": getattr(args, "candidate_failure", None),
+                       "coder_blocked": getattr(args, "coder_blocked", False),
+                       "status": "invalid" if getattr(args, "candidate_failure", None) else
+                       "declined" if isinstance(card, Decline) else
                     ("evaluated" if winners else "no_valid_configuration"),
                     "selected": {label: {k: v for k, v in item.items() if k != "result"}
                                  for label, item in winners.items()}, "admission": outcomes}

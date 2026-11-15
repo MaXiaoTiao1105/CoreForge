@@ -127,7 +127,8 @@ def measure(task, variant, index, source, profile, compiler, flags, cores, timeo
                                             collect_perf=collect_perf)
         except harness.StageError as exc:
             return {"label": variant["label"], "failure": {
-                "stage": exc.stage, "reason": exc.reason}}
+                "stage": exc.stage, "reason": exc.reason,
+                "invalid_type": harness.invalid_type(exc.stage, exc.reason)}}
 
 
 def decide(evaluate, valid):

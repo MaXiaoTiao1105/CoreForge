@@ -9,3 +9,5 @@ Each experiment command is intentionally bounded below 10 seconds. The experimen
 - `scripts/scan_materialization.py`: verifies that every grid point materializes the same candidate template with only the expected macro prefix.
 
 The ARM replay evidence remains in the formal run directory; this directory contains only diagnosis inputs and derived results.
+
+旧诊断脚本与原始诊断产物现统一归档到 Git 忽略的 `experiments/local/archive/`，本目录只保留历史说明与结果摘要；历史命令对应当时提交。

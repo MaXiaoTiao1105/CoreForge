@@ -58,9 +58,11 @@
 - 实测最优若有 perf 诊断，会以 `facts[<workload>.best.perf]` 传递给角色；字段为结构化事件计数，
   采集失败明确为 `unknown`。单配置首测和接纳复测采集候选与 PyTorch 的诊断样本；历史多配置扫描不逐配置采 perf，
   避免把性能诊断开销乘到整个参数网格。
-- Coder 候选在进入参数扫描前先做一个配置的编译预检。预检失败时最多再调用一次 Coder，反馈包含
-  `stage`、完整命令、截断 stderr、`source_sha256`、`repair_attempt`，并附精简的 SVE/ACLE 签名切片；
-  修复后再次失败或返回 blocked，则本轮退卡、保留两次调用记录且不启动扫描。
+- Coder 在正式评测前完成编译、原型、动态符号及单种子真实 workload 正确性预检；失败最多修复一次。
+  正式运行中候选失败另允许修复一次，修复后重新完整预检与正式评测；同一轮最多三次 Coder 调用。
+  无效代码记 compile/abi/correctness/runtime_invalid，不与 Planner 主动 declined 或 Coder blocked 混淆。
+  修复请求只保留失败版本全文、当前固定计划及结构化反馈，父版本以 SHA 溯源；所有调用分别保存 usage。
+
 - mock 不返回实际 provider token。记录 `cl100k_base` 输入/输出估算、本地调用耗时、单轮估算总量及
   是否超过 10k 参考值；真实 provider 另外记录服务返回的 input/output/total token、模型、响应 ID 和调用耗时。
   参考预算是软限额，不截断必要源码，也不改变本次显式轮数预算。
@@ -171,3 +173,18 @@ Planner 仅获得出发源码摘要、带 source_sha256 的对应 perf、任务/
 不传 facts、全局版本表、测量耗时、正确性结果、连续失败计数与轮次预算；这些归 Supervisor/Harness。
 父版本可选 best/start/exploration，诊断不能把 best 的 perf 错套到 exploration 上。
 修复请求还必须附首次失败源码；初始 Coder 与修复分别保存 usage，不覆盖累计用量。
+
+
+## 有效候选与两阶段修复（2026-11-15）
+
+预检日志在角色请求目录的 `preflight_NN/` 中持久化，记录模板及物化源码、逐阶段命令和耗时。
+正式评测后的修复产物使用 `round_NN_runtime_repair/`，保留首次失败目录；最终裁决由 loop/state.json 记账。
+一次运行修复针对首轮正式候选评测失败（尚未接纳任何 winner）；基线/驱动/环境错误不要求 Coder 修补。
+接纳复测失败仍为 measurement_failed，不把最优版本或基线的问题交给 Coder。
+修复不能改变计划、轮次预算或评测配置，正确但未提速不触发修复。
+
+当前 Planner 历史仅含机制、参数和计数，不传 outcome 或原始 failure；效果与正确性裁决由 Supervisor 保留。
+调用记录区分 provider 返回状态与输出契约校验状态，SDK 自动重试为零；重启 attempt 与两阶段修复分别计数。
+轮次成本汇总包含本轮所有已保存 attempt 的调用、token 估算、已知实际 usage 与未知用量调用数。
+Harness 记录逐子进程耗时及总耗时；inclusive 区间不可与其子阶段重复相加。
+诊断脚本及原始诊断材料统一位于 Git 忽略的 `experiments/local/`；正式样例与结果摘要进入版本管理。

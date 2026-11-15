@@ -14,6 +14,7 @@ import json
 import math
 from pathlib import Path
 import sys
+import time
 from types import SimpleNamespace
 from typing import Literal, Optional
 
@@ -90,7 +91,11 @@ def finish_round(state, supervisor, execution, admission):
     summary = execution["summary"]
     decisions = {}
     for label in state["workloads"]:
-        if summary["status"] == "declined":
+        if summary.get("candidate_failure"):
+            outcome = "invalid_candidate"
+        elif summary.get("coder_blocked"):
+            outcome = "coder_blocked"
+        elif summary["status"] == "declined":
             outcome = "declined"
         elif label in summary["admission"]:
             outcome = summary["admission"][label]
@@ -206,16 +211,27 @@ def execute(args, *, provider=None):
             for prepared in inputs:
                 if state["round"] >= state["budget"]:
                     break
+                started = time.monotonic()
+                process_start = len(accept.harness.PROCESS_RECORDS)
                 request_path = None
+                preflight_index = 0
+                preflight_seconds = 0.0
+                def preflight(selected_card, selected_template):
+                    nonlocal preflight_index, preflight_seconds
+                    preflight_index += 1
+                    start = time.monotonic()
+                    try:
+                        return sweep.preflight_compile(selected_card, selected_template, environment,
+                            timeout=min(args.timeout, 5.0),
+                            artifact_dir=provider.target / f"preflight_{preflight_index:02d}")
+                    finally:
+                        preflight_seconds += time.monotonic() - start
                 if provider is None:
                     supervisor, card, template = prepared
                 else:
                     supervisor, card, template, request_path = provider.prepare(
                         deepcopy(state), deepcopy(admission), admission_directory, environment, directory,
-                        preflight=((lambda selected_card, selected_template:
-                                   sweep.preflight_compile(selected_card, selected_template, environment,
-                                                           timeout=min(args.timeout, 5.0)))
-                                   if getattr(provider, "enable_preflight", False) else None))
+                        preflight=(preflight if getattr(provider, "enable_preflight", False) else None))
                 validate_decision(state, supervisor)
                 n = state["round"] + 1
                 round_directory = directory / f"round_{n:02d}"
@@ -226,9 +242,31 @@ def execute(args, *, provider=None):
                                       "strategy": card.model_dump(), "template_sha256": sweep.sha256(template)}
                 save(directory, pending)
                 sweep_args = SimpleNamespace(state_dir=admission_directory, run_dir=round_directory,
-                    hw_profile=args.hw_profile, cores=args.cores, timeout=args.timeout)
+                    hw_profile=args.hw_profile, cores=args.cores, timeout=args.timeout,
+                    candidate_failure=getattr(provider, "final_failure", None),
+                    coder_blocked=getattr(provider, "coder_blocked", False))
+                formal_started = time.monotonic()
                 execution = sweep.execute(sweep_args, environment=environment,
                                           inputs=(card, template), already_locked=True)
+                initial_failures = [row["failure"] for config in execution["configurations"]
+                    for row in config["results"].values() if row.get("failure")]
+                if (provider is not None and getattr(provider, "enable_preflight", False)
+                        and initial_failures and not execution["summary"]["selected"]
+                        and all(accept.harness.invalid_type(f["stage"], f.get("reason", "")) != "harness_error"
+                                for f in initial_failures)):
+                    diagnostic = {**initial_failures[0], "invalid_type": accept.harness.invalid_type(
+                        initial_failures[0]["stage"], initial_failures[0].get("reason", ""))}
+                    repaired = provider.runtime_repair(template, diagnostic)
+                    if repaired is not None:
+                        template = repaired
+                        round_directory = directory / f"round_{n:02d}_runtime_repair"
+                        sweep_args.run_dir = round_directory
+                        execution = sweep.execute(sweep_args, environment=environment,
+                                                  inputs=(card, template), already_locked=True)
+                formal_seconds = time.monotonic() - formal_started
+                if provider is not None:
+                    execution["summary"]["candidate_failure"] = getattr(provider, "final_failure", None)
+                    execution["summary"]["coder_blocked"] = getattr(provider, "coder_blocked", False)
                 admission = read_admission(admission_directory, environment)
                 updated = finish_round(state, supervisor, execution, admission)
                 event = updated["history"][-1]
@@ -241,12 +279,47 @@ def execute(args, *, provider=None):
                              git_commit=accept.harness.git_value("rev-parse", "HEAD"))
                 if request_path is not None:
                     event["role_requests"] = request_path
+                event["runtime_initial_failures"] = initial_failures
+                event["preflight_failure"] = execution["summary"].get("candidate_failure")
+                event["repair_counts"] = {"preflight": getattr(provider, "preflight_repair_count", 0),
+                                           "runtime": getattr(provider, "runtime_repair_count", 0)}
+                event["attempt_count"] = getattr(provider, "attempt_count", 0)
+                event["invalid_types"] = sorted({
+                    accept.harness.invalid_type(f["stage"], f.get("reason", ""))
+                    for f in ([event["preflight_failure"]] if event["preflight_failure"] else []) +
+                        [row["failure"] for config in execution["configurations"]
+                         for row in config["results"].values() if row.get("failure")]})
+                # Inclusive intervals: formal includes a possible runtime model repair.
+                processes = accept.harness.PROCESS_RECORDS[process_start:]
+                (directory / f"harness_round_{n:02d}.json").write_text(json.dumps(processes, indent=2) + "\n")
+                event["elapsed_seconds"] = {"preflight": preflight_seconds,
+                    "formal_inclusive": formal_seconds, "round_inclusive": time.monotonic() - started,
+                    "harness_processes": sum(p["elapsed_seconds"] for p in processes)}
+                if request_path:
+                    all_calls = [json.loads(line) for path in
+                        (directory / request_path).parent.glob("attempt_*/calls.jsonl")
+                        for line in path.read_text().splitlines()]
+                    current_calls = [json.loads(line) for line in
+                        (directory / request_path / "calls.jsonl").read_text().splitlines()]
+                    event["cost"] = {"calls": len(all_calls),
+                        "role_elapsed_seconds": sum(c["elapsed_seconds"] for c in all_calls),
+                        "input_tokens_estimate": sum(c["input"]["input_tokens_estimate"] for c in all_calls),
+                        "output_tokens_estimate": sum(c.get("output_tokens_estimate", 0) for c in all_calls),
+                        "provider_input_tokens_known": sum(c["input"].get("provider_input_tokens") or 0 for c in all_calls),
+                        "provider_output_tokens_known": sum(c.get("provider_output_tokens") or 0 for c in all_calls),
+                        "unknown_usage_calls": sum(c.get("provider_total_tokens") is None for c in all_calls)}
+                    event["elapsed_seconds"]["harness_total"] = max(0.0,
+                        event["elapsed_seconds"]["round_inclusive"] - sum(c["elapsed_seconds"] for c in current_calls))
                 event["failure_summaries"] = {
                     label: sorted({(row.get("failure", {}).get("stage", "unknown"),
                                   row.get("failure", {}).get("reason", "")[:500])
                                  for config in execution["configurations"]
                                  for row in [config["results"][label]] if row.get("failure")})
                     for label in state["workloads"]}
+                if event["preflight_failure"]:
+                    failure = event["preflight_failure"]
+                    for label in event["failure_summaries"]:
+                        event["failure_summaries"][label].append((failure["stage"], failure.get("reason", "")[:500]))
                 event["measurements"] = {
                     label: [{"configuration": config["id"],
                              "correct": row["correct"], "max_abs_err": row["max_abs_err"],

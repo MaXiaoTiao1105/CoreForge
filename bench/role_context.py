@@ -487,7 +487,11 @@ def build_request(role, state, admission, directory, environment, *, decision=No
             if single_candidate:
                 payload["strategy"].pop("parameter_grid")
                 payload["strategy"]["parameters"] = {k: v[0] for k, v in card.parameter_grid.items()}
-            payload["sources"] = sources
+            if errors and errors.get("failed_source"):
+                payload["sources"] = {sweep.sha256(errors["failed_source"]): errors["failed_source"]}
+                errors = {k: v for k, v in errors.items() if k != "failed_source"}
+            else:
+                payload["sources"] = sources
             payload["interface"] = {"prototype": task.PROTOTYPE, "language": "c11",
                 "timing": "native shared driver; internal packing/conversion included; no harness changes"}
             payload["errors"] = errors or {
@@ -505,10 +509,10 @@ def build_request(role, state, admission, directory, environment, *, decision=No
                                    for label, cid in payload["parent_versions"].items()}
                 relevant = history_view(state, role, decision)
                 payload["history"] = {"older": [
-                    {key: row[key] for key in ("algorithm", "changes", "reason", "outcomes", "failures", "count") if key in row}
+                    {key: row[key] for key in ("algorithm", "changes", "count") if key in row}
                     for row in relevant["older"]], "recent": [
-                    {"round": row["round"], "tried": row["card"].get("changes", [row["card"].get("reason")]),
-                     "outcomes": row["outcomes"], "failures": row["failures"]}
+                    {"round": row["round"], "tried": row["card"].get("changes", ["No candidate proposed"]),
+                     "parameters": row["card"].get("parameter_grid", {})}
                     for row in relevant["recent"]]}
                 contract = PLANNER.json_schema()
             else:
@@ -584,6 +588,12 @@ class RoleRound:
         target.mkdir()
         records = []
         provider_usage = {}
+        self.final_failure = None
+        self.coder_blocked = False
+        self.preflight_repair_count = 0
+        self.runtime_repair_count = 0
+        self.attempt_count = attempt
+        self.target = target
 
         def write_calls():
             (target / "calls.jsonl").write_text("".join(dumps(r) + "\n" for r in records))
@@ -599,7 +609,8 @@ class RoleRound:
                 result = self.call(deepcopy(request))
             except Exception as exc:
                 elapsed = time.monotonic() - start
-                records.append({"role": role, "status": "error", "elapsed_seconds": elapsed,
+                records.append({"role": role, "artifact_role": artifact_role, "status": "error", "elapsed_seconds": elapsed,
+                    "provider_retry_count": 0, "validation_status": "not_available",
                     "input": request["budget"], "provider": type(self.call).__name__,
                     "error_type": type(exc).__name__, "error": str(exc)[:500]})
                 write_calls()
@@ -648,7 +659,16 @@ class RoleRound:
                         and raw_task.startswith(expected_task)):
                     validation_value = dict(validation_value)
                     validation_value["task"] = expected_task
-            return validator.validate_python(validation_value)
+            try:
+                validated = validator.validate_python(validation_value)
+                records[-1]["validation_status"] = "ok"
+                return validated
+            except ValueError:
+                records[-1]["validation_status"] = "rejected"
+                raise
+            finally:
+                records[-1]["provider_retry_count"] = 0
+                write_calls()
         try:
             decision = invoke("Supervisor", TypeAdapter(Decision))
             facts = facts_from(state, admission)
@@ -669,6 +689,7 @@ class RoleRound:
             if isinstance(card, sweep.Strategy):
                 code = invoke("Coder", CODER, decision=routing, card=card)
                 if isinstance(code, Blocked):
+                    self.coder_blocked = True
                     card = sweep.Decline(schema_version=1, task=getattr(environment[0], "TASK_NAME", "GEMM_01"), planner=card.planner,
                                          parent=card.parent, status="decline", reason="Coder blocked: " + code.reason)
                 else:
@@ -677,6 +698,7 @@ class RoleRound:
                     if preflight is not None:
                         diagnostic = preflight(card, template)
                         if diagnostic is not None:
+                            self.preflight_repair_count = 1
                             diagnostic = {**diagnostic,
                                           "source_sha256": sweep.sha256(template),
                                           "repair_attempt": 1, "failed_source": template,
@@ -687,21 +709,44 @@ class RoleRound:
                                 card = sweep.Decline(schema_version=1, task=getattr(environment[0], "TASK_NAME", "GEMM_01"),
                                     planner=card.planner, parent=card.parent, status="decline",
                                     reason="Coder repair blocked: " + repaired.reason)
+                                self.final_failure = diagnostic
                                 template = ""
                             else:
                                 template = repaired.source
                                 sweep.validate_template(card, template, ".c")
                                 final_diagnostic = preflight(card, template)
                                 if final_diagnostic is not None:
+                                    self.final_failure = final_diagnostic
                                     card = sweep.Decline(schema_version=1, task=getattr(environment[0], "TASK_NAME", "GEMM_01"),
                                         planner=card.planner, parent=card.parent, status="decline",
                                         reason="Coder repair compile failed: " +
                                         final_diagnostic.get("reason", "unknown compiler error"))
                                     template = ""
-            total = sum(r["input"]["input_tokens_estimate"] + r["output_tokens_estimate"] for r in records)
-            (target / "status.json").write_text(dumps({"status": "prepared", "total_tokens_estimate": total,
-                "over_round_reference": total > 10000,
-                "provider_usage": provider_usage or None}) + "\n")
+            def update_status():
+                total = sum(r["input"]["input_tokens_estimate"] + r.get("output_tokens_estimate", 0) for r in records)
+                (target / "status.json").write_text(dumps({"status": "prepared", "total_tokens_estimate": total,
+                    "over_round_reference": total > 10000, "provider_usage": provider_usage or None,
+                    "preflight_repair_count": self.preflight_repair_count,
+                    "runtime_repair_count": self.runtime_repair_count,
+                    "final_failure": self.final_failure}) + "\n")
+            def runtime_repair(failed_source, diagnostic):
+                self.runtime_repair_count = 1
+                feedback = {**diagnostic, "failed_source": failed_source,
+                            "source_sha256": sweep.sha256(failed_source),
+                            "instruction": "Repair this runtime failure once, preserving the fixed plan and ABI."}
+                code = invoke("Coder", CODER, artifact_role="Coder.runtime_repair_01",
+                              decision=routing, card=card, errors=feedback)
+                if isinstance(code, Blocked):
+                    self.final_failure = diagnostic
+                    update_status()
+                    return None
+                failure = preflight(card, code.source) if preflight else None
+                self.final_failure = failure
+                update_status()
+                return code.source if failure is None else None
+            self.runtime_repair = runtime_repair
+            self.update_status = update_status
+            update_status()
             return routing, card, template, str(target.relative_to(output))
         except ProviderCallError as exc:
             (target / "status.json").write_text(dumps({"status": "provider_failed",

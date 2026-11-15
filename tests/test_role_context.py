@@ -93,7 +93,8 @@ class RoleContextTests(unittest.TestCase):
         self.assertEqual([r['role'] for r in requests], ['Supervisor', 'P2', 'Coder', 'Coder'])
         repair = requests[-1]['input']['errors']
         self.assertEqual(repair['stage'], 'compile')
-        self.assertEqual(repair['failed_source'], bad)
+        self.assertNotIn('failed_source', repair)
+        self.assertEqual(list(requests[-1]['input']['sources'].values()), [bad])
         self.assertEqual(repair['source_sha256'], round_loop.sweep.sha256(bad))
         self.assertIn('svmla_f32', repair['reason'])
         self.assertEqual((self.args.run_dir / 'round_01').exists(), True)
@@ -112,7 +113,8 @@ class RoleContextTests(unittest.TestCase):
             state = round_loop.execute(self.args, provider=roles.RoleRound(call, enable_preflight=True, single_candidate=False))
         self.assertEqual(state['round'], 1)
         self.assertEqual([r['role'] for r in requests], ['Supervisor', 'P2', 'Coder', 'Coder'])
-        self.assertEqual(state['history'][0]['workloads'][TASK.VARIANTS[0]['label']]['outcome'], 'declined')
+        self.assertEqual(state['history'][0]['workloads'][TASK.VARIANTS[0]['label']]['outcome'], 'invalid_candidate')
+        self.assertEqual(state['history'][0]['invalid_types'], ['compile_invalid'])
         self.assertEqual(self.measurements, [])
 
     def request(self, role, **kwargs):

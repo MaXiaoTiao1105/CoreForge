@@ -21,6 +21,7 @@ import statistics
 import subprocess
 import sys
 import tempfile
+import time
 from typing import Any
 
 import numpy as np
@@ -39,6 +40,21 @@ TIMING_PROTOCOL = "native_mm_out_v1"
 NATIVE_DRIVER = Path(__file__).with_name("gemm_driver.cpp")
 THREAD_ENV = {"OMP_NUM_THREADS": "1", "MKL_NUM_THREADS": "1",
               "OPENBLAS_NUM_THREADS": "1", "OMP_DYNAMIC": "FALSE"}
+
+
+PROCESS_RECORDS = []
+
+
+def invalid_type(stage, reason=""):
+    if stage == "compile": return "compile_invalid"
+    if stage in ("abi", "symbol") or "no gemm_f32 entry" in reason: return "abi_invalid"
+    if stage.startswith("baseline") or stage in ("setup", "driver_compile"): return "harness_error"
+    if stage == "runtime" or "timed out" in reason or "process_exit=" in reason: return "runtime_invalid"
+    if stage == "correctness" or (stage == "candidate_timing" and any(
+            marker in reason for marker in ("exceeds tolerance", "NaN", "output size", "missing candidate output"))):
+        return "correctness_invalid"
+    if stage == "candidate_timing": return "runtime_invalid"
+    return "harness_error"
 
 
 class StageError(RuntimeError):
@@ -63,13 +79,20 @@ def run_process(argv: list[str], *, timeout: float, env: dict[str, str] | None =
     merged["LC_ALL"] = "C"
     if env:
         merged.update(env)
+    started = time.monotonic()
+    record = {"stage": stage, "command": argv}
     try:
-        return subprocess.run(argv, capture_output=True, text=True,
-                              timeout=timeout, env=merged)
+        result = subprocess.run(argv, capture_output=True, text=True,
+                                timeout=timeout, env=merged)
+        record["returncode"] = result.returncode
+        return result
     except subprocess.TimeoutExpired as exc:
         raise StageError(stage, f"command timed out after {timeout:g}s: {argv[0]}") from exc
     except OSError as exc:
         raise StageError(stage, str(exc)) from exc
+    finally:
+        record["elapsed_seconds"] = time.monotonic() - started
+        PROCESS_RECORDS.append(record)
 
 
 def load_profile(path: Path) -> dict[str, Any]:
@@ -226,8 +249,8 @@ def native_run(binary: Path, side: str, mode: str, input_dir: Path, output_dir: 
                                         variant, library, cores),
                          timeout=timeout, env=THREAD_ENV, stage=stage)
     if result.returncode:
-        raise StageError(stage, (result.stderr or result.stdout or
-                                 f"{side} exited {result.returncode}")[-2000:])
+        raise StageError(stage, f"process_exit={result.returncode}: " +
+                         (result.stderr or result.stdout or "native process failed")[-2000:])
     parse_runtime(result.stdout, stage=stage)
     return result.stdout
 
