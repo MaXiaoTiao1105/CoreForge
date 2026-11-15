@@ -179,8 +179,8 @@ Planner 仅获得出发源码摘要、带 source_sha256 的对应 perf、任务/
 
 预检日志在角色请求目录的 `preflight_NN/` 中持久化，记录模板及物化源码、逐阶段命令和耗时。
 正式评测后的修复产物使用 `round_NN_runtime_repair/`，保留首次失败目录；最终裁决由 loop/state.json 记账。
-一次运行修复针对首轮正式候选评测失败（尚未接纳任何 winner）；基线/驱动/环境错误不要求 Coder 修补。
-接纳复测失败仍为 measurement_failed，不把最优版本或基线的问题交给 Coder。
+一次运行修复覆盖首轮正式候选评测失败，以及单 workload 接纳复测中候选自身失败且 best 正常的情况。
+基线/驱动/环境错误以及 best 复测失败仍为 measurement_failed，不把这些问题交给 Coder。
 修复不能改变计划、轮次预算或评测配置，正确但未提速不触发修复。
 
 当前 Planner 历史仅含机制、参数和计数，不传 outcome 或原始 failure；效果与正确性裁决由 Supervisor 保留。

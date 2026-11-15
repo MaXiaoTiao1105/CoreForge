@@ -80,6 +80,51 @@ class RepairTests(unittest.TestCase):
                             for row in state['history'][0]['workloads'].values()))
         self.assertTrue(all(row['versions']['best'] == self.start for row in state['workloads'].values()))
 
+    def confirmation_case(self, fail_best):
+        from test_accept import result
+        task = self.environment[0]
+        task.VARIANTS = task.VARIANTS[:1]
+        label = task.VARIANTS[0]['label']
+        admission = self.admission()
+        admission['workloads'] = {label: admission['workloads'][label]}
+        round_loop.accept.save(self.admission_dir, admission)
+        responses = self.responses()
+        responses['P2'].pop('parameter_grid')
+        responses['P2']['parameters'] = {}
+        requests = []
+        def call(request):
+            requests.append(request)
+            value = deepcopy(responses[request['role']])
+            if request['role'] == 'Coder' and sum(r['role'] == 'Coder' for r in requests) == 2:
+                value['source'] += '\n// confirmation repaired'
+            return value
+        counts = {}
+        def measure(task, variant, index, source, *args, **kwargs):
+            text = source.read_text()
+            counts[text] = counts.get(text, 0) + 1
+            if ((fail_best and text == self.naive) or
+                    (not fail_best and text == self.blocked and counts[text] == 2)):
+                return {'failure': {'stage': 'correctness', 'reason': 'process_exit=-11'}}
+            return result(variant, index, 100 if text == self.naive else 80)
+        with patch.object(round_loop.sweep, 'preflight_compile', return_value=None), \
+                patch.object(round_loop.accept, 'measure', side_effect=measure):
+            state = round_loop.execute(self.args, provider=roles.RoleRound(call, enable_preflight=True))
+        self.assertEqual(sum(r['role'] == 'Coder' for r in requests), 1 if fail_best else 2)
+        self.assertEqual(state['history'][0]['repair_counts']['runtime'], 0 if fail_best else 1)
+        return state, requests
+
+    def test_confirmation_candidate_failure_gets_runtime_repair(self):
+        state, requests = self.confirmation_case(False)
+        self.assertEqual(requests[-1]['input']['errors']['phase'], 'confirmation')
+        self.assertEqual(next(iter(state['history'][0]['workloads'].values()))['outcome'],
+                         'confirmed_improvement')
+
+    def test_confirmation_best_failure_does_not_repair_candidate(self):
+        state, _ = self.confirmation_case(True)
+        self.assertEqual(next(iter(state['history'][0]['workloads'].values()))['outcome'],
+                         'measurement_failed')
+        self.assertEqual(next(iter(state['workloads'].values()))['versions']['best'], self.start)
+
     def test_planner_history_excludes_correctness_and_failure_messages(self):
         state = self.state()
         state['history'] = [{'round': 1, 'strategy': self.responses()['P2'],

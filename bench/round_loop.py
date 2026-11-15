@@ -250,8 +250,24 @@ def execute(args, *, provider=None):
                                           inputs=(card, template), already_locked=True)
                 initial_failures = [row["failure"] for config in execution["configurations"]
                     for row in config["results"].values() if row.get("failure")]
+                # A candidate may fail only during admission confirmation. Best/base failures
+                # remain infrastructure/measurement failures and must not request new code.
+                measured_admission = read_admission(admission_directory, environment)
+                confirmation_failures = []
+                if len(environment[0].VARIANTS) == 1:
+                    for attempt in measured_admission["history"][len(admission["history"]):]:
+                        for outcome in attempt["outcomes"].values():
+                            if outcome["status"] != "measurement_failed":
+                                continue
+                            for pair in outcome["comparisons"]:
+                                candidate_failure = pair.get("candidate", {}).get("failure")
+                                if candidate_failure and accept.valid_result(
+                                        pair.get("best"), environment[0].VARIANTS[0], 0,
+                                        admission["context"]["flags"]):
+                                    confirmation_failures.append({**candidate_failure, "phase": "confirmation"})
+                initial_failures += confirmation_failures
                 if (provider is not None and getattr(provider, "enable_preflight", False)
-                        and initial_failures and not execution["summary"]["selected"]
+                        and initial_failures and (not execution["summary"]["selected"] or confirmation_failures)
                         and all(accept.harness.invalid_type(f["stage"], f.get("reason", "")) != "harness_error"
                                 for f in initial_failures)):
                     diagnostic = {**initial_failures[0], "invalid_type": accept.harness.invalid_type(
