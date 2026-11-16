@@ -23,6 +23,17 @@
 - 同步代码、文档和可复现样例；运行日志、硬件画像、测试数据及编译产物按目标环境独立保存。
 - 不覆盖远程已有内容，不提交凭据、大型数据或临时产物。
 
+## Worktree 与分支占用
+
+- Git worktree 共享同一个 `.git` 元数据；同一分支只能在一个 worktree 中 checkout。
+- `/Users/fzy/Desktop/CoreForge` 保持 detached HEAD，用于查看、文档同步和版本核对；不要在这里 checkout 当前开发分支。
+- `/Users/fzy/.codex/worktrees/independent-gemm-workloads/CoreForge` 是指定开发 worktree，功能实现、测试和提交都在这里进行。
+- 开始新功能前，在指定开发 worktree 从最新已验收提交创建独立的 `codex/<功能名>` 分支：
+  `git switch -c codex/<功能名> <已验收提交>`。
+- 功能提交并推送后，如果暂时不开始下一项功能，将开发 worktree 切回 detached HEAD 以释放分支：
+  `git switch --detach HEAD`。
+- 创建或切换分支前先运行 `git worktree list` 核对分支占用；不要使用 `git worktree prune` 处理仍然存在且正在使用的 worktree。
+
 ## 当前实现约定
 
 - 架构依据：`doc/01_architecture_and_prompts.md`；接口与画像见 02，测试与回退见 03，工具选型见 04。
