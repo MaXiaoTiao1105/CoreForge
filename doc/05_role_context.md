@@ -1,6 +1,8 @@
 # 当前角色边界
 
-算法路线层已将调用顺序调整为 Supervisor →（起点/换路时 P3）→ P1/P2 → Coder。P3 输出独立路线选择，不再输出微优化策略卡；以下为早期实现与验收记录，当前契约见 [09](09_algorithm_routes_and_roadmap.md)。
+当前代码调用顺序为 Supervisor →（起点/换路时 P3）→ P1/P2 → Coder：Supervisor 在 P3 之前已经选定 P1/P2。P3 输出独立路线选择，不输出微优化策略卡。
+
+2026-11-16 确认的第一步重组**尚未实现**：首次/换路时，P3 选路并经 Harness 绑定后，返回 Supervisor 再决定 P1/P2 和重点；继续当前路线只调用一次 Supervisor。下面的请求、schema 和验收记录不代表该新流程已经通过验证；当前基础与目标差异见 [09](09_algorithm_routes_and_roadmap.md)。
 
 # 角色上下文组装与模型调用边界
 
