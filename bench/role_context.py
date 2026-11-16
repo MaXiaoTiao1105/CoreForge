@@ -25,6 +25,7 @@ import tree_sitter_c
 
 import round_loop
 import acle_knowledge
+import algorithm_routes
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -61,10 +62,6 @@ def bind_task_identity(value, expected_task):
         return result
     if raw == expected_task:
         return result
-    tokens = re.findall(r"\b(?:GEMM|SOFTMAX|CONV2D|ATTENTION)_[0-9]{2}\b", str(raw))
-    if tokens == [expected_task]:
-        result["task"] = expected_task
-        return result
     raise ValueError(f"task identity mismatch: expected {expected_task}, got {raw!r}")
 
 
@@ -94,8 +91,11 @@ class Blocked(BaseModel):
 
 
 class Plan(sweep.CardBase):
+    planner: Literal["P1", "P2"]
     status: Literal["propose"]
     algorithm: Text
+    algorithm_family: Text
+    route_id: Text
     layout: Text
     changes: Annotated[list[Text], Field(min_length=1)]
     coupling_reason: Optional[Text] = None
@@ -105,7 +105,7 @@ class Plan(sweep.CardBase):
     validation: Text
 
     def strategy(self):
-        data = self.model_dump(exclude={"parameters"})
+        data = self.model_dump(exclude={"parameters", "algorithm_family", "route_id"})
         return sweep.Strategy(**data, parameter_grid={k: [v] for k, v in self.parameters.items()})
 
 
@@ -275,7 +275,7 @@ class OpenAIResponses:
 
     def __call__(self, request):
         schema = _responses_schema(request["output_schema"])
-        if request["role"] in ("P1", "P2", "P3"):
+        if request["role"] in ("P1", "P2"):
             parameter_key = "parameters" if "parameters" in schema["properties"] else "parameter_grid"
             schema["properties"][parameter_key] = {"type": "string"}
         kwargs = {
@@ -285,7 +285,7 @@ class OpenAIResponses:
                 "\nProvider adapter note: parameters (or legacy parameter_grid) must be a JSON-encoded string. "
                 "parameters maps CF_ macro names to ONE positive integer each (or {}); "
                 "legacy parameter_grid maps names to arrays. Do not include symbolic values."
-                if request["role"] in ("P1", "P2", "P3") else ""),
+                if request["role"] in ("P1", "P2") else ""),
             "input": dumps(request["input"]),
             "reasoning": {"effort": self.reasoning_effort},
         }
@@ -458,6 +458,7 @@ def task_view(task):
             "semantics": getattr(task, "SEMANTICS", "C[M,N] = A[M,K] @ B[K,N]; no transpose"),
             "dtype": "float32", "layout": "contiguous row_major", "shape_keys": keys,
             "workloads": task.VARIANTS, "buffers": buffers,
+            "algorithm_routes": algorithm_routes.contract(task),
             "tolerance": task.TOLERANCE,
             "seeds": {"correctness_base": round_loop.accept.harness.BASE_SEED,
                       "correctness_groups": round_loop.accept.harness.N_CORRECT,
@@ -481,6 +482,25 @@ def build_request(role, state, admission, directory, environment, *, decision=No
                "round": state["round"] + 1, "round_budget": state["budget"],
                "facts": facts_from(state, admission), "workloads": {},
                "history": history_view(state, role, decision)}
+    if role == "P3":
+        if decision is None or decision.get("route_selection_required") is not True:
+            raise ValueError("P3 requires a separate route selection request")
+        payload = {"task": task_view(task), "hardware": hardware, "history": {"older": [], "recent": [
+                       {"round": event["round"], "route_id": event["supervisor"]["route_id"],
+                        "reason": event.get("route_decision", {}).get("selected", {}).get("reason", "unknown")}
+                       for event in state["history"][-3:]]},
+                   "focus": decision["focus"], "parent": decision["parent"],
+                   "parent_versions": {label: row[decision["parent"]] for label, row in admission["workloads"].items()},
+                   "perf": {label: parent_perf(admission, row[decision["parent"]], label)
+                            for label, row in admission["workloads"].items()},
+                   "previous_routes": {label: row.get("algorithm_route") for label, row in state["workloads"].items()},
+                   "excluded_routes": sorted({row["route_id"] for row in state["workloads"].values()
+                                              if decision["action"] == "switch" and row["route_id"]})}
+        return fit_budget({"role": role, "system": prompt(role), "input": payload,
+                           "output_schema": algorithm_routes.Selection.model_json_schema()},
+                          BUDGETS[role] if budget is None else budget)
+    if decision and decision.get("algorithm_route"):
+        payload["fixed_algorithm_route"] = deepcopy(decision["algorithm_route"])
     knowledge = acle_knowledge.role_view(role)
     if knowledge:
         payload["acle_intrinsics"] = knowledge
@@ -710,9 +730,32 @@ class RoleRound:
                 if evidence.fact not in facts or dumps(evidence.value) != dumps(facts[evidence.fact]):
                     raise ValueError("Supervisor evidence must match an input fact")
             routing = decision.model_dump(include=set(round_loop.Supervisor.model_fields))
+            # P3 selects only at initialization or explicit switch. It never emits a micro plan.
+            if any(row.get("must_switch_route") for row in state["workloads"].values()) and routing["action"] != "switch":
+                raise ValueError("Supervisor must request a route switch")
+            if routing["action"] == "switch" and routing["parent"] not in ("start", "best"):
+                raise ValueError("switch must restart from start or best")
+            needs_route = routing["action"] == "switch" or any(
+                not row.get("algorithm_route") for row in state["workloads"].values())
+            if needs_route:
+                selection = invoke("P3", TypeAdapter(algorithm_routes.Selection),
+                                   decision={**routing, "route_selection_required": True})
+                selected = algorithm_routes.validate(environment[0], selection)
+                routing["route_id"] = selected["route_id"]
+            else:
+                selected = next(iter(state["workloads"].values()))["algorithm_route"]
+                if routing["route_id"] != selected["route_id"]:
+                    raise ValueError("P1/P2 cannot change the fixed algorithm route")
+            routing["algorithm_route"] = selected
+            routing["route_selection_required"] = needs_route
+            routing["route_decision"] = {
+                **algorithm_routes.contract(environment[0]), "selected": selected,
+                "parent_versions": {label: row[routing["parent"]] for label, row in admission["workloads"].items()}}
             round_loop.validate_decision(state, routing)
             card = invoke(decision.planner, PLANNER if self.single_candidate else sweep.CARD, decision=routing)
             if isinstance(card, Plan):
+                if card.route_id != selected["route_id"] or card.algorithm_family != selected["family"]:
+                    raise ValueError("P1/P2 plan differs from fixed algorithm route")
                 card = card.strategy()
             task_name = getattr(environment[0], "TASK_NAME", "GEMM_01")
             if card.task != task_name:

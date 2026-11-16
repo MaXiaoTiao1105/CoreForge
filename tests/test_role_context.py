@@ -59,7 +59,7 @@ class RoleContextTests(unittest.TestCase):
         return round_loop.route_state.initialize(self.admission(), round_budget=8)
 
     def responses(self, role='P2', decline=False):
-        row = fixtures.spec(parent='best', decline=decline)
+        row = fixtures.spec(route='blocked_ikj', parent='best', decline=decline)
         row['strategy']['planner'] = role
         row['strategy']['parameter_grid'] = {'CF_BLOCK_N': [32, 128]} if not decline else None
         if decline:
@@ -67,6 +67,8 @@ class RoleContextTests(unittest.TestCase):
         return {'Supervisor': {**row['supervisor'], 'planner': role,
             'diagnosis': 'compare measured loop changes', 'evidence': [{'fact': 'remaining_rounds', 'value': 8}]},
             role: row['strategy'],
+            'P3': {'task': 'GEMM_01', 'family': 'classical_gemm', 'route_id': 'blocked_ikj',
+                   'reason': 'contiguous B/C', 'applicability': 'row-major FP32', 'cross_row_reason': None},
             'Coder': {'status': 'ok', 'language': 'c', 'source': self.blocked, 'changes': ['blocked N']}}
 
     def run_roles(self, responses):
@@ -90,7 +92,7 @@ class RoleContextTests(unittest.TestCase):
                  'reason': 'svmla_f32: incompatible types'}, None]):
             state = round_loop.execute(self.args, provider=roles.RoleRound(call, enable_preflight=True, single_candidate=False))
         self.assertEqual(state['round'], 1)
-        self.assertEqual([r['role'] for r in requests], ['Supervisor', 'P2', 'Coder', 'Coder'])
+        self.assertEqual([r['role'] for r in requests], ['Supervisor', 'P3', 'P2', 'Coder', 'Coder'])
         repair = requests[-1]['input']['errors']
         self.assertEqual(repair['stage'], 'compile')
         self.assertNotIn('failed_source', repair)
@@ -112,7 +114,7 @@ class RoleContextTests(unittest.TestCase):
         with patch.object(round_loop.sweep, 'preflight_compile', side_effect=[diagnostic, diagnostic]):
             state = round_loop.execute(self.args, provider=roles.RoleRound(call, enable_preflight=True, single_candidate=False))
         self.assertEqual(state['round'], 1)
-        self.assertEqual([r['role'] for r in requests], ['Supervisor', 'P2', 'Coder', 'Coder'])
+        self.assertEqual([r['role'] for r in requests], ['Supervisor', 'P3', 'P2', 'Coder', 'Coder'])
         self.assertEqual(state['history'][0]['workloads'][TASK.VARIANTS[0]['label']]['outcome'], 'invalid_candidate')
         self.assertEqual(state['history'][0]['invalid_types'], ['compile_invalid'])
         self.assertEqual(self.measurements, [])
@@ -121,6 +123,7 @@ class RoleContextTests(unittest.TestCase):
         decision = self.responses()['Supervisor']
         if role in ('P1', 'P2', 'P3'):
             decision['planner'] = role
+        if role == 'P3': decision['route_selection_required'] = True
         return roles.build_request(role, kwargs.pop('state', self.state()), self.admission(),
             self.admission_dir, self.environment, decision=decision,
             card=round_loop.sweep.CARD.validate_python(self.responses()['P2']), single_candidate=False, **kwargs)
@@ -265,25 +268,25 @@ class RoleContextTests(unittest.TestCase):
             if blocked:
                 responses['Coder'] = {'status': 'blocked', 'reason': 'requires unsupported ISA'}
             state, call = self.run_roles(responses)
-            self.assertEqual(call.calls, ['Supervisor', 'P2'] + (['Coder'] if blocked else []))
+            self.assertEqual(call.calls, ['Supervisor', 'P3', 'P2'] + (['Coder'] if blocked else []))
             self.assertEqual(state['round'], 1)
             self.assertTrue(all(w['versions']['best'] == self.start for w in state['workloads'].values()))
             self.assertTrue(all(w['no_improvement_streak'] == 1 for w in state['workloads'].values()))
         self.assertEqual(self.measurements, [])
 
     def test_r7_real_scan_admission_and_parent_refresh_with_all_planner_choices(self):
-        for role in ('P1', 'P2', 'P3'):
+        for role in ('P1', 'P2'):
             self.args.run_dir = self.root / role
             # Separate runs must not externally modify a previous run's admission.
             state, call = self.run_roles(self.responses(role))
-            self.assertEqual(call.calls, ['Supervisor', role, 'Coder'])
+            self.assertEqual(call.calls, ['Supervisor', 'P3', role, 'Coder'])
             self.assertEqual(state['round'], 1)
             event = state['history'][0]
             self.assertTrue((self.args.run_dir / event['role_requests'] / 'Coder.request.json').is_file())
             for label in state['workloads']:
                 self.assertEqual(state['workloads'][label]['versions'],
                     round_loop.route_state._versions(self.admission()['workloads'][label], label))
-        response = self.responses('P3', decline=True)
+        response = self.responses('P2', decline=True)
         response['Supervisor']['evidence'][0]['value'] = 7
         state, call = self.run_roles(response)
         self.assertEqual(state['round'], 2)
@@ -310,6 +313,7 @@ class RoleContextTests(unittest.TestCase):
         self.assertEqual(self.saved(), before)
         response['Supervisor'].update(route_id='direct', action='switch', parent='start')
         response['P2']['parent'] = 'start'
+        response['P3']['route_id'] = 'direct'
         state, call = self.run_roles(response)
         self.assertEqual(state['round'], 3)
         self.assertTrue(all(w['versions']['best'] == self.start for w in state['workloads'].values()))

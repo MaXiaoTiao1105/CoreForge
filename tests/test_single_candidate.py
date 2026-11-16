@@ -8,7 +8,10 @@ class SingleCandidateTests(unittest.TestCase):
     setUp = fixtures.RoleContextTests.setUp
     admission = fixtures.RoleContextTests.admission
     state = fixtures.RoleContextTests.state
-    responses = fixtures.RoleContextTests.responses
+    def responses(self, *args, **kwargs):
+        result = fixtures.RoleContextTests.responses(self, *args, **kwargs)
+        result['P2'].update(algorithm_family='classical_gemm', route_id='blocked_ikj')
+        return result
     # Reuse fixture helpers, not inherited legacy tests.
     def test_fixed_plan_rejects_arrays_and_expands_once(self):
         data = self.responses()['P2']
@@ -28,17 +31,21 @@ class SingleCandidateTests(unittest.TestCase):
             requests.append(request)
             return deepcopy(responses[request['role']])
         state = round_loop.execute(self.args, provider=roles.RoleRound(call))
-        planner = requests[1]['input']
+        planner = requests[2]['input']
         for key in ('facts', 'workloads', 'round_budget'):
             self.assertNotIn(key, planner)
-        self.assertEqual([r['role'] for r in requests], ['Supervisor', 'P2', 'Coder'])
+        self.assertEqual([r['role'] for r in requests], ['Supervisor', 'P3', 'P2', 'Coder'])
         for label, diag in planner['perf'].items():
             self.assertEqual(diag['source_sha256'], planner['parent_versions'][label])
-        self.assertNotIn('parameter_grid', requests[2]['input']['strategy'])
+        self.assertNotIn('parameter_grid', requests[3]['input']['strategy'])
         import json
         rows = [json.loads(line) for line in (self.args.run_dir / 'round_01/results.jsonl').read_text().splitlines()]
         self.assertEqual(sum(row['record_type'] == 'configuration' for row in rows), 1)
         self.assertEqual(state['round'], 1)
+        event=state['history'][0]
+        self.assertEqual(event['route_decision']['parent_versions'],event['parent_versions'])
+        self.assertEqual(event['route_decision']['selected']['route_id'],'blocked_ikj')
+        self.assertIn('classical_gemm',(self.args.run_dir/'report.md').read_text())
         self.assertTrue(all('perf' in row for rows in state['history'][0]['measurements'].values() for row in rows))
 
     def test_exploration_perf_never_uses_best_perf(self):
@@ -65,6 +72,7 @@ class SingleCandidateTests(unittest.TestCase):
         for _ in range(3):
             state = round_loop.execute(self.args, provider=roles.RoleRound(call))
         self.assertEqual(state['round'], 3)
+        self.assertEqual(sum(r['role']=='P3' for r in requests),1)
         coders = [r for r in requests if r['role'] == 'Coder']
         first = coders[0]['input']['parent_versions']
         second = coders[1]['input']['parent_versions']

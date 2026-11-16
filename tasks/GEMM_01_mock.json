@@ -42,5 +42,13 @@
     "changes": [
       "实现策略卡的 N 维分块"
     ]
+  },
+  "P3": {
+    "task": "GEMM_01",
+    "family": "classical_gemm",
+    "route_id": "blocked_ikj",
+    "reason": "Stream B and C on contiguous N",
+    "applicability": "FP32 row-major no transpose",
+    "cross_row_reason": null
   }
 }

@@ -1,0 +1,66 @@
+"""Algorithm choices and feasibility checks; Harness owns the selected route."""
+from copy import deepcopy
+from typing import Optional
+from pydantic import BaseModel, ConfigDict, Field
+
+
+def contract(task):
+    operator = getattr(task, "OPERATOR", "gemm")
+    if getattr(task, "LAYOUT", "row_major") != "row_major":
+        raise ValueError("algorithm routes require row-major layout")
+    if operator == "softmax":
+        if getattr(task, "REDUCTION_DIM", 1) != 1:
+            raise ValueError("Softmax routes require dim=1")
+        structure = {"operator": operator, "layout": "row_major", "dim": 1,
+                     "reduction_axis": "cols", "preferred_access": "contiguous_cols"}
+        routes = [
+            {"route_id": "softmax_rows", "family": "standard_softmax", "available": True,
+             "conditions": "FP32 row-major dim=1; stable max-subtracted normalization",
+             "access": "contiguous_cols"},
+            {"route_id": "softmax_cross_rows", "family": "standard_softmax", "available": True,
+             "conditions": "Requires explicit workload-specific reason for strided cross-row access",
+             "access": "cross_rows"},
+            {"route_id": "softmax_online", "family": "online_softmax", "available": False,
+             "conditions": "Deferred; no online kernel in this stage", "access": "contiguous_cols"}]
+    elif operator == "gemm":
+        structure = {"operator": operator, "layout": "row_major", "transpose": False,
+                     "reduction_axis": "K", "preferred_access": "contiguous_N"}
+        routes = [
+            {"route_id": "direct", "family": "classical_gemm", "available": True,
+             "conditions": "FP32 non-transposed GEMM; dot products; strided B accesses",
+             "access": "dot_product"},
+            {"route_id": "blocked_ikj", "family": "classical_gemm", "available": True,
+             "conditions": "FP32 non-transposed GEMM; stream B/C along contiguous N",
+             "access": "contiguous_N"},
+            {"route_id": "packed_gemm", "family": "packed_gemm", "available": True,
+             "conditions": "Include packing/workspace allocation in timing; no external prepacking",
+             "access": "packed_panels"}]
+    else:
+        raise ValueError(f"algorithm routes unavailable for {operator}")
+    structure.update(dtype="float32", workloads=deepcopy(task.VARIANTS), tolerance=deepcopy(task.TOLERANCE))
+    return {"structure": structure, "candidates": routes}
+
+
+class Selection(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    task: str = Field(min_length=1)
+    family: str = Field(min_length=1)
+    route_id: str = Field(min_length=1)
+    reason: str = Field(min_length=1)
+    applicability: str = Field(min_length=1)
+    cross_row_reason: Optional[str] = None
+
+
+def validate(task, selection):
+    data = selection.model_dump() if isinstance(selection, Selection) else Selection.model_validate(selection).model_dump()
+    if data["task"] != getattr(task, "TASK_NAME", "GEMM_01"):
+        raise ValueError("route task identity mismatch")
+    view = contract(task)
+    route = next((r for r in view["candidates"] if r["route_id"] == data["route_id"]), None)
+    if route is None or not route["available"] or data["family"] != route["family"]:
+        raise ValueError("unknown, unavailable or mismatched algorithm route")
+    if route["access"] == "cross_rows" and not (data.get("cross_row_reason") or "").strip():
+        raise ValueError("cross-row Softmax route requires an explicit reason")
+    if not data["reason"].strip() or not data["applicability"].strip():
+        raise ValueError("route reason and applicability must be nonempty")
+    return deepcopy({**data, "access": route["access"], "conditions": route["conditions"]})

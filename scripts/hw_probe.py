@@ -263,7 +263,7 @@ def role_view(profile, role, *, threads, available_cpus):
                        if key != "os_features"}
     if role in ("Supervisor", "P4"):
         view["cpu"] = {key: cpu[key] for key in ("logical_cpu_count", "physical_core_count", "threads_per_core", "numa")}
-    if role in ("P1", "P2"):
+    if role in ("P1", "P2", "P3"):
         view["memory"] = {key: cpu[key] for key in ("cache_cpu", "caches", "numa")}
         view["memory"]["measurements"] = {"value": None, "reason": "Bandwidth/peak calibration deferred"}
     if role in ("P1", "P3", "Coder"):

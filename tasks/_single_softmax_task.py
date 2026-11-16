@@ -89,7 +89,7 @@ def export(task_name, label, rows, cols):
     return {"TASK_NAME": task_name, "KERNEL_ENTRY": KERNEL_ENTRY,
             "PROTOTYPE": PROTOTYPE, "ARGS": ARGS, "SHAPE_KEYS": SHAPE_KEYS,
             "DRIVER_SOURCE": DRIVER_SOURCE, "OPERATOR": OPERATOR,
-            "SEMANTICS": SEMANTICS, "VARIANTS": [{"label": label, "rows": rows, "cols": cols}],
+            "SEMANTICS": SEMANTICS, "REDUCTION_DIM": 1, "LAYOUT": "row_major", "VARIANTS": [{"label": label, "rows": rows, "cols": cols}],
             "SHAPES": {"label": label, "rows": rows, "cols": cols},
             "TOLERANCE": TOLERANCE, "REFERENCE_BACKEND": REFERENCE_BACKEND,
             "BASELINE_ENTRY": BASELINE_ENTRY, "get_inputs": get_inputs,

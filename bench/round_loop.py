@@ -29,7 +29,7 @@ accept = sweep.accept
 class Supervisor(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     route_id: sweep.Text
-    planner: Literal["P1", "P2", "P3"]
+    planner: Literal["P1", "P2"]
     parent: Literal["start", "best", "exploration"]
     action: Literal["continue", "switch"]
     focus: sweep.Text
@@ -110,6 +110,8 @@ def finish_round(state, supervisor, execution, admission):
     updated = route_state.apply_round(state, decisions)
     for label, row in updated["workloads"].items():
         row["versions"] = route_state._versions(admission["workloads"][label], label)
+        if supervisor.get("algorithm_route"):
+            row["algorithm_route"] = deepcopy(supervisor["algorithm_route"])
     return updated
 
 
@@ -165,6 +167,13 @@ def save(directory, state):
                          f"{row['outcome']} | {row['no_improvement_streak']} |")
     for event in state["history"]:
         lines += ["", f"第 {event['round']} 轮扫描：[{event['sweep_directory']}/report.md]({event['sweep_directory']}/report.md)", ""]
+        if event.get("route_decision"):
+            route = event["route_decision"]
+            lines += ["任务结构：" + json.dumps(route["structure"], ensure_ascii=False),
+                      "候选算法家族：" + ", ".join(sorted({r["family"] for r in route["candidates"]})),
+                      f"选择：{route['selected']['family']} / {route['selected']['route_id']}",
+                      "理由：" + route["selected"]["reason"],
+                      "父版本：" + json.dumps(route["parent_versions"], ensure_ascii=False), ""]
         if event.get("role_requests"):
             path = event["role_requests"]
             lines += [f"角色请求与响应：[{path}]({path}/status.json)；调用记录：[{path}/calls.jsonl]({path}/calls.jsonl)", ""]
@@ -302,6 +311,8 @@ def execute(args, *, provider=None):
                 admission = read_admission(admission_directory, environment)
                 updated = finish_round(state, supervisor, execution, admission)
                 event = updated["history"][-1]
+                if supervisor.get("route_decision"):
+                    event["route_decision"] = deepcopy(supervisor["route_decision"])
                 event.update(supervisor=supervisor, strategy=card.model_dump(),
                              template_sha256=sweep.sha256(template),
                              parent_versions=execution["run"]["parent_versions"],

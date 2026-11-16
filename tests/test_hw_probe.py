@@ -79,7 +79,7 @@ class ProbeTests(unittest.TestCase):
             self.assertNotIn("reference", view)
             self.assertNotIn("os_features", view.get("isa", {}))
             self.assertEqual("toolchain" in view, role in ("P1", "P3", "Coder"))
-            self.assertEqual("memory" in view, role in ("P1", "P2"))
+            self.assertEqual("memory" in view, role in ("P1", "P2", "P3"))
             self.assertEqual("alignment" in view, role == "Coder")
             self.assertIn("cpu.numa", view["unknown"])
             view["unknown"].clear()

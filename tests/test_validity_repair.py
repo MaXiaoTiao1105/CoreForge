@@ -42,7 +42,10 @@ class RepairTests(unittest.TestCase):
     setUp = fixtures.RoleContextTests.setUp
     admission = fixtures.RoleContextTests.admission
     state = fixtures.RoleContextTests.state
-    responses = fixtures.RoleContextTests.responses
+    def responses(self, *args, **kwargs):
+        result = fixtures.RoleContextTests.responses(self, *args, **kwargs)
+        result['P2'].update(algorithm_family='classical_gemm', route_id='blocked_ikj')
+        return result
 
     def run_case(self, runtime_source):
         responses = self.responses()

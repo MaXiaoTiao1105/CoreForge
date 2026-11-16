@@ -53,6 +53,16 @@ class OpenAIProviderTests(unittest.TestCase):
         self.assertEqual(json.loads(fake.kwargs["input"]), {"task": "GEMM_01"})
         self.assertEqual(fake.kwargs["text"]["format"]["schema"], request()["output_schema"])
 
+    def test_p3_selection_schema_has_no_micro_parameter_adapter(self):
+        response=SimpleNamespace(output_text='{}',usage=None,model='fixture',id='test')
+        fake=FakeResponses(response=response)
+        provider=role_context.OpenAIResponses(client=FakeClient(fake))
+        value=request()
+        value.update(role='P3',output_schema=role_context.algorithm_routes.Selection.model_json_schema())
+        provider(value)
+        self.assertNotIn('parameters',fake.kwargs['text']['format']['schema']['properties'])
+        self.assertEqual(fake.kwargs['instructions'],'role prompt')
+
     def test_provider_failure_is_explicit_and_does_not_expose_credentials(self):
         fake = FakeResponses(error=RuntimeError("upstream unavailable"))
         provider = role_context.OpenAIResponses(client=FakeClient(fake), api_key="secret")

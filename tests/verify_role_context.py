@@ -47,6 +47,8 @@ def main():
         data['Supervisor'].update(route_id=route, action=action, parent=parent)
         data['Supervisor']['evidence'] = [{'fact': 'remaining_rounds', 'value': remaining}]
         data['P2']['parent'] = parent
+        data['P3']['route_id'] = route
+        data['P3']['family'] = 'packed_gemm' if route == 'packed_gemm' else 'classical_gemm'
         if decline:
             data['P2'] = {k: data['P2'][k] for k in ('schema_version', 'task', 'planner', 'parent')}
             data['P2'].update(status='decline', reason='固定退卡样例，验证角色短路和状态保护')
@@ -63,14 +65,14 @@ def main():
     event = state['history'][0]
     trace = loop / event['role_requests']
     assert sorted(p.name for p in trace.glob('*.request.json')) == [
-        'Coder.request.json', 'P2.request.json', 'Supervisor.request.json']
+        'Coder.request.json', 'P2.request.json', 'P3.request.json', 'Supervisor.request.json']
     requests = {role: json.loads((trace / f'{role}.request.json').read_text())
-                for role in ('Supervisor', 'P2', 'Coder')}
+                for role in ('Supervisor', 'P3', 'P2', 'Coder')}
     for role, request in requests.items():
         assert ('sources' in request['input']) == (role == 'Coder')
         assert request['input']['hardware']['profile_id'] == state['context']['profile_id']
         assert request['budget']['provider_input_tokens'] is None
-        assert 'offline estimate' in request['budget']['method']
+        assert 'fallback' in request['budget']['method']
     for label, cid in requests['Coder']['input']['parent_versions'].items():
         assert cid == state['workloads'][label]['versions']['start']
         assert cid == event['parent_versions'][label]
@@ -89,25 +91,25 @@ def main():
         assert row['versions']['best'] == saved_admission['workloads'][label]['best']
     protected_best = {k: w['versions']['best'] for k, w in state['workloads'].items()}
     # Switch before fault fixtures regardless of noisy performance in round 1.
-    invoke('compile_failure', response(6, 'fault_route', 'switch', source='#error acceptance failure\n'))
+    invoke('compile_failure', response(6, 'direct', 'switch', source='#error acceptance failure\n'))
     wrong = 'void gemm_f32(const float*A,const float*B,float*C,int M,int N,int K){for(int i=0;i<M*N;i++)C[i]=0;}\n'
-    invoke('numeric_failure', response(5, 'fault_route', source=wrong))
+    invoke('numeric_failure', response(5, 'direct', source=wrong))
     state = read()
     assert state['round'] == 4 and all(w['must_switch_route'] for w in state['workloads'].values())
     assert all(w['outcome'] == 'invalid_candidate' for e in state['history'][2:] for w in e['workloads'].values())
     assert all(state['workloads'][k]['versions']['best'] == cid for k, cid in protected_best.items())
     snapshot = (loop / 'state.json').read_bytes(), (admission / 'state.json').read_bytes()
-    invoke('illegal_continue', response(4, 'fault_route', decline=True), expected=1)
+    invoke('illegal_continue', response(4, 'direct', decline=True), expected=1)
     illegal_trace = loop / 'requests_round_05/attempt_01'
     assert (illegal_trace / 'Supervisor.response.json').exists()
     assert not (illegal_trace / 'P2.request.json').exists()
     assert snapshot == ((loop / 'state.json').read_bytes(), (admission / 'state.json').read_bytes())
-    invalid = response(4, 'recovery', 'switch', decline=True)
+    invalid = response(4, 'packed_gemm', 'switch', decline=True)
     invalid['Supervisor']['evidence'] = [{'fact': 'fabricated_speedup', 'value': 100}]
     invoke('invalid_evidence', invalid, expected=1)
     assert snapshot == ((loop / 'state.json').read_bytes(), (admission / 'state.json').read_bytes())
-    invoke('legal_switch', response(4, 'recovery', 'switch', decline=True))
-    blocked = response(3, 'recovery')
+    invoke('legal_switch', response(4, 'packed_gemm', 'switch', decline=True))
+    blocked = response(3, 'packed_gemm')
     blocked['Coder'] = {'status': 'blocked', 'reason': '固定受阻样例，目标能力未知'}
     invoke('coder_blocked', blocked)
     assert read()['round'] == 6
