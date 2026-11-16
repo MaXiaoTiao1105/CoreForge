@@ -79,6 +79,8 @@ class AlgorithmRouteTests(unittest.TestCase):
         decision = {**self.responses()['Supervisor'],'route_selection_required':True}
         request = roles.build_request('P3',self.state(),self.admission(),self.admission_dir,self.environment,decision=decision)
         self.assertNotIn('parameters',json.dumps(request['output_schema']))
+        self.assertEqual(request['output_schema']['properties']['task']['enum'],['GEMM_01'])
+        self.assertNotIn('unknown',request['output_schema']['properties']['route_id']['enum'])
         self.assertNotIn('facts',request['input'])
         self.assertNotIn('sources',request['input'])
         for label, row in request['input']['perf'].items():
@@ -120,3 +122,21 @@ class AlgorithmRouteTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'dim=1'):routes.contract(task)
         task.REDUCTION_DIM=1;task.LAYOUT='column_major'
         with self.assertRaisesRegex(ValueError,'row-major'):routes.contract(task)
+
+    def test_coder_limit_counts_provider_failures_across_attempts(self):
+        responses=self.responses()
+        calls=[]
+        def call(request):
+            calls.append(request['role'])
+            if request['role']=='Coder':raise RuntimeError('provider timed out')
+            return deepcopy(responses[request['role']])
+        output=self.root/'coder_cap';output.mkdir()
+        for _ in range(3):
+            with self.assertRaises(roles.ProviderCallError):
+                roles.RoleRound(call,single_candidate=False).prepare(self.state(),self.admission(),
+                    self.admission_dir,self.environment,output)
+        with self.assertRaisesRegex(ValueError,'Coder call budget exhausted across attempts'):
+            roles.RoleRound(call,single_candidate=False).prepare(self.state(),self.admission(),
+                self.admission_dir,self.environment,output)
+        self.assertEqual(calls.count('Coder'),3)
+        self.assertEqual(self.measurements,[])

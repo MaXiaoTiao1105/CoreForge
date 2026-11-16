@@ -28,7 +28,7 @@ def main():
     compiler,flags=h.compiler_for(profile)
     if a.phase=='setup':
         # Read immutable prior measurements/snapshots; never write old admission state.
-        old=(ROOT/'runs/armv8_sve_codex'/a.task/('validity_repair_01/admission' if a.task=='GEMM_02' else 'admission'))
+        old=(ROOT/'runs/armv8_sve_codex'/a.task/('run_02/admission' if a.task=='GEMM_02' else 'run_01/admission'))
         admission=json.loads((old/'state.json').read_text())
         state=route_state.initialize(admission,round_budget=1)
         context=admission['context']

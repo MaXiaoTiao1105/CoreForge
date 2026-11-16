@@ -496,8 +496,13 @@ def build_request(role, state, admission, directory, environment, *, decision=No
                    "previous_routes": {label: row.get("algorithm_route") for label, row in state["workloads"].items()},
                    "excluded_routes": sorted({row["route_id"] for row in state["workloads"].values()
                                               if decision["action"] == "switch" and row["route_id"]})}
+        contract = algorithm_routes.Selection.model_json_schema()
+        contract["properties"]["task"]["enum"] = [getattr(task, "TASK_NAME", "GEMM_01")]
+        contract["properties"]["route_id"]["enum"] = [
+            row["route_id"] for row in payload["task"]["algorithm_routes"]["candidates"]
+            if row["available"] and row["route_id"] not in payload["excluded_routes"]]
         return fit_budget({"role": role, "system": prompt(role), "input": payload,
-                           "output_schema": algorithm_routes.Selection.model_json_schema()},
+                           "output_schema": contract},
                           BUDGETS[role] if budget is None else budget)
     if decision and decision.get("algorithm_route"):
         payload["fixed_algorithm_route"] = deepcopy(decision["algorithm_route"])
@@ -570,6 +575,14 @@ def build_request(role, state, admission, directory, environment, *, decision=No
                      "parameters": row["card"].get("parameter_grid", {})}
                     for row in relevant["recent"]]}
                 contract = PLANNER.json_schema()
+                for schema in contract.get("$defs", {}).values():
+                    properties = schema.get("properties", {})
+                    if "task" in properties:
+                        properties["task"]["enum"] = [getattr(task, "TASK_NAME", "GEMM_01")]
+                    fixed = decision.get("algorithm_route")
+                    if fixed and "route_id" in properties:
+                        properties["route_id"]["enum"] = [fixed["route_id"]]
+                        properties["algorithm_family"]["enum"] = [fixed["family"]]
             else:
                 contract = sweep.CARD.json_schema()
     request = {"role": role, "system": prompt(role), "output_schema": contract, "input": payload}
@@ -654,6 +667,13 @@ class RoleRound:
             (target / "calls.jsonl").write_text("".join(dumps(r) + "\n" for r in records))
 
         def invoke(role, validator, *, artifact_role=None, **kwargs):
+            if role == "Coder":
+                prior_calls = sum(
+                    json.loads(line).get("role") == "Coder"
+                    for ledger in base.glob("attempt_*/calls.jsonl")
+                    for line in ledger.read_text().splitlines())
+                if prior_calls >= 3:
+                    raise ValueError("Coder call budget exhausted across attempts (3, including provider failures)")
             request = build_request(role, state, admission, directory, environment, single_candidate=self.single_candidate, **kwargs)
             artifact_role = artifact_role or role
             (target / f"{artifact_role}.request.json").write_text(

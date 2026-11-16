@@ -32,6 +32,10 @@ class SingleCandidateTests(unittest.TestCase):
             return deepcopy(responses[request['role']])
         state = round_loop.execute(self.args, provider=roles.RoleRound(call))
         planner = requests[2]['input']
+        properties=requests[2]['output_schema']['$defs']['Plan']['properties']
+        self.assertEqual(properties['task']['enum'],['GEMM_01'])
+        self.assertEqual(properties['route_id']['enum'],['blocked_ikj'])
+        self.assertEqual(properties['algorithm_family']['enum'],['classical_gemm'])
         for key in ('facts', 'workloads', 'round_budget'):
             self.assertNotIn(key, planner)
         self.assertEqual([r['role'] for r in requests], ['Supervisor', 'P3', 'P2', 'Coder'])

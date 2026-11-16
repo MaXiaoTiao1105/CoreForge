@@ -197,3 +197,5 @@ flowchart LR
    核对两端完整代码与分支/提交一致，并更新本文件进度；运行摘要简短易读，临时产物按需保留。
 
 算法路线层、P1/P2/P3 新职责及后续开发顺序见 [09](doc/09_algorithm_routes_and_roadmap.md)。
+
+完整真实模型运行与历史目录组织见 [10](doc/10_run_layout_and_route_validation.md)，统一使用 `bench/run_task.py`。
