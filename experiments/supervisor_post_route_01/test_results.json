@@ -6,7 +6,7 @@
     {
       "log": "algorithm_routes.log",
       "tests": 7,
-      "seconds": 0.698,
+      "seconds": 0.709,
       "result": "passed",
       "timeout_seconds": 10
     },
@@ -41,14 +41,14 @@
     {
       "log": "role_context.log",
       "tests": 16,
-      "seconds": 1.798,
+      "seconds": 1.832,
       "result": "passed",
       "timeout_seconds": 10
     },
     {
       "log": "stages.log",
       "tests": 9,
-      "seconds": 0.697,
+      "seconds": 0.679,
       "result": "passed",
       "timeout_seconds": 10
     },
@@ -118,7 +118,7 @@
     {
       "log": "test_single_candidate.log",
       "tests": 8,
-      "seconds": 0.72,
+      "seconds": 0.708,
       "result": "passed",
       "timeout_seconds": 10
     },

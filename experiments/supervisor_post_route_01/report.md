@@ -4,7 +4,7 @@
 
 ## 实现
 
-首次/换路使用 Supervisor(before_route) → P3 → Harness 校验绑定 → Supervisor(after_route) → P1/P2 → Coder；继续绑定路线只使用一次 Supervisor，然后 Planner → Coder。两个阶段同角色、同 Prompt，小型独立 schema 限定职责。首次/换路的第一阶段不允许提前选择 Planner；第二阶段只能输出 Planner、重点、诊断与可核验证据。
+首次/换路使用 Supervisor(before_route) → P3 → Harness 校验绑定 → Supervisor(after_route) → P1/P2 → Coder；继续绑定路线只使用一次 Supervisor，然后 Planner → Coder。两个阶段同角色、同 Prompt，小型独立 schema 限定职责。P3 不转发 Supervisor 的诊断原文，仅接收自己的结构化输入，避免诊断文字夹带全局裁决。首次/换路的第一阶段不允许提前选择 Planner；第二阶段只能输出 Planner、重点、诊断与可核验证据。
 
 复用算法适用条件、路线校验、单候选计划、预算、编译预检、正式评测与提升复测。P3 选错原路线在第二次 Supervisor 前拒绝；原两轮无提升强制换路、历史最优保护、失败/退卡计轮和跨 attempt 最多三次 Coder 调用保持原约束。
 

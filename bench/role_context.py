@@ -518,7 +518,7 @@ def build_request(role, state, admission, directory, environment, *, decision=No
                        {"round": event["round"], "route_id": event["supervisor"]["route_id"],
                         "reason": event.get("route_decision", {}).get("selected", {}).get("reason", "unknown")}
                        for event in state["history"][-3:]]},
-                   "selection_context": decision["diagnosis"], "parent": decision["parent"],
+                   "parent": decision["parent"],
                    "parent_versions": parent_versions(admission, directory, decision["parent"]),
                    "perf": {label: parent_perf(admission, row[decision["parent"]], label)
                             for label, row in admission["workloads"].items()},
@@ -805,7 +805,7 @@ class RoleRound:
                 if any(routing[key] is not None for key in ("planner", "focus", "route_id")):
                     raise ValueError("before route selection, Planner/focus/route_id must be null")
                 selection = invoke("P3", TypeAdapter(algorithm_routes.Selection),
-                                   decision={**routing, "diagnosis": decision.diagnosis, "route_selection_required": True})
+                                   decision={**routing, "route_selection_required": True})
                 selected = algorithm_routes.validate(environment[0], selection)
                 if routing["action"] == "switch" and any(row["route_id"] == selected["route_id"] for row in state["workloads"].values()):
                     raise ValueError("switch requires a different route_id")

@@ -82,6 +82,8 @@ class AlgorithmRouteTests(unittest.TestCase):
         self.assertEqual(request['output_schema']['properties']['task']['enum'],['GEMM_01'])
         self.assertNotIn('unknown',request['output_schema']['properties']['route_id']['enum'])
         self.assertNotIn('facts',request['input'])
+        self.assertNotIn('selection_context',request['input'])
+        self.assertNotIn('diagnosis',request['input'])
         self.assertNotIn('sources',request['input'])
         for label, row in request['input']['perf'].items():
             self.assertEqual(row['source_sha256'],request['input']['parent_versions'][label])
