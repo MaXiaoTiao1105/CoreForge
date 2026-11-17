@@ -679,6 +679,18 @@ def task_view(task):
                       "timing": round_loop.accept.harness.TIMING_SEED}}
 
 
+def optimization_contract(state, role="Supervisor"):
+    return {
+        "budget": {"total_rounds": state["budget"], "current_round": state["round"] + 1,
+                   "remaining_rounds_including_current": state["budget"] - state["round"],
+                   "remaining_rounds_after_current": state["budget"] - state["round"] - 1},
+        "objective": {"metric": "PyTorch CPU median latency / candidate median latency",
+            "target": "Strictly exceed 1.0; maximize the confirmed speedup within this finite budget, not merely match PyTorch CPU.",
+            "comparison": "This exact task/workload/tolerance on the same CPU resources and thread count; include internal packing/conversion/allocation costs.",
+            "constraints": "One plan and one candidate per round. Harness owns correctness, double confirmation, incremental admission, best protection and the fixed budget; no extra rounds or altered timing/tests.",
+            "role_scope": {"Supervisor": "Allocate the remaining rounds using measured evidence.", "P3": "Select an allowed route; do not produce code or a micro-optimization plan.", "P1": "Optimize computation in the fixed route.", "P2": "Optimize memory/layout in the fixed route.", "Coder": "Implement only the fixed plan; do not independently change route or strategy."}[role]}}
+
+
 def build_request(role, state, admission, directory, environment, *, decision=None, card=None,
                   budget=None, errors=None, single_candidate=True, stage="before_route"):
     if role not in BUDGETS:
@@ -711,6 +723,7 @@ def build_request(role, state, admission, directory, environment, *, decision=No
                    "excluded_routes": sorted({row["route_id"] for row in state["workloads"].values()
                                               if decision["action"] == "switch" and row["route_id"]})}
         payload["diagnostic_feedback"] = diagnostic_feedback(state, admission)
+        payload["optimization_contract"] = optimization_contract(state, role)
         contract = algorithm_routes.Selection.model_json_schema()
         contract["properties"]["task"]["enum"] = [getattr(task, "TASK_NAME", "GEMM_01")]
         contract["properties"]["route_id"]["enum"] = [
@@ -822,6 +835,7 @@ def build_request(role, state, admission, directory, environment, *, decision=No
                         properties["algorithm_family"]["enum"] = [fixed["family"]]
             else:
                 contract = sweep.CARD.json_schema()
+    payload["optimization_contract"] = optimization_contract(state, role)
     system = prompt(role)
     if language == "cpp":
         system += '\nThis run uses C++17 candidates (language="cpp"). Export the exact task entry with extern "C". Preserve the fixed ABI, plan and timing scope; Full source only for Coder.'

@@ -147,3 +147,7 @@ Implemented and validated the minimal evidence loop: warmed fixed-call region co
 ## C++ candidate support (2026-11-18)
 
 GEMM and Softmax now support C++17 candidates with a fixed extern "C" task ABI, while C11 remains the default for .c starts. The .cpp start selects g++/C++17 for that run; immutable source suffixes, admission/context validation, continuation, preflight/repair and Coder output language stay consistent. Tree-sitter C++ retains relevant namespace/template/linkage context with lexical-analysis limitations. This does not implement Conv2D or Attention. Validation logs and diagnostic scripts are target-local under experiments/local/cpp_candidate_01 and are not committed.
+
+## Explicit finite-budget optimization objective (2026-11-18)
+
+Every active role receives optimization_contract: total/current/remaining rounds and the objective to strictly exceed matched PyTorch CPU latency and maximize confirmed speedup in the given workload. Supervisor retains global measurements; P3/P1/P2 retain their existing isolation from global timing/adjudication. Coder only implements the chosen plan. This is an optimization objective, not a new admission threshold or a reason to extend the budget. Validation uses eight fresh four-round runs from each task's original run_01 start, converted only for C++ linkage, with gpt-6.1-terra/high.
