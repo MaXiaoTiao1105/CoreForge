@@ -1,0 +1,184 @@
+[
+  {
+    "module": "test_accept.py",
+    "returncode": 0,
+    "seconds": 1.6879151738248765,
+    "summary": [
+      "Ran 18 tests in 1.259s",
+      "",
+      "OK"
+    ]
+  },
+  {
+    "module": "test_algorithm_routes.py",
+    "returncode": 0,
+    "seconds": 1.1315150931477547,
+    "summary": [
+      "Ran 7 tests in 0.809s",
+      "",
+      "OK"
+    ]
+  },
+  {
+    "module": "test_decision_feedback.py",
+    "returncode": 0,
+    "seconds": 0.6081738779321313,
+    "summary": [
+      "Ran 7 tests in 0.265s",
+      "",
+      "OK"
+    ],
+    "final_rerun_log": "final_feedback.log"
+  },
+  {
+    "module": "test_gemm_harness.py",
+    "returncode": 0,
+    "seconds": 0.1400049007497728,
+    "summary": [
+      "Ran 7 tests in 0.015s",
+      "",
+      "OK"
+    ]
+  },
+  {
+    "module": "test_hw_probe.py",
+    "returncode": 0,
+    "seconds": 0.34871965600177646,
+    "summary": [
+      "Ran 6 tests in 0.262s",
+      "",
+      "OK"
+    ]
+  },
+  {
+    "module": "test_independent_gemm_tasks.py",
+    "returncode": 0,
+    "seconds": 0.12076274398714304,
+    "summary": [
+      "Ran 2 tests in 0.064s",
+      "",
+      "OK"
+    ]
+  },
+  {
+    "module": "test_openai_provider.py",
+    "returncode": 0,
+    "seconds": 0.2920773350633681,
+    "summary": [
+      "Ran 5 tests in 0.007s",
+      "",
+      "OK"
+    ],
+    "final_rerun_log": "final_provider.log"
+  },
+  {
+    "module": "test_perf_harness.py",
+    "returncode": 0,
+    "seconds": 0.08343653241172433,
+    "summary": [
+      "Ran 5 tests in 0.001s",
+      "",
+      "OK"
+    ]
+  },
+  {
+    "module": "test_planner_context.py",
+    "returncode": 0,
+    "seconds": 0.2906497032381594,
+    "summary": [
+      "Ran 5 tests in 0.005s",
+      "",
+      "OK"
+    ]
+  },
+  {
+    "module": "test_role_context.py",
+    "returncode": 0,
+    "seconds": 2.403046017047018,
+    "summary": [
+      "Ran 16 tests in 2.033s",
+      "",
+      "OK"
+    ]
+  },
+  {
+    "module": "test_round_loop.py",
+    "returncode": 0,
+    "seconds": 1.000940244179219,
+    "summary": [
+      "Ran 11 tests in 0.730s",
+      "",
+      "OK"
+    ]
+  },
+  {
+    "module": "test_route_state.py",
+    "returncode": 0,
+    "seconds": 0.05774692911654711,
+    "summary": [
+      "Ran 9 tests in 0.008s",
+      "",
+      "OK"
+    ]
+  },
+  {
+    "module": "test_run_layout.py",
+    "returncode": 0,
+    "seconds": 0.2924199979752302,
+    "summary": [
+      "Ran 5 tests in 0.018s",
+      "",
+      "OK"
+    ]
+  },
+  {
+    "module": "test_single_candidate.py",
+    "returncode": 0,
+    "seconds": 1.0675226598978043,
+    "summary": [
+      "Ran 8 tests in 0.747s",
+      "",
+      "OK"
+    ]
+  },
+  {
+    "module": "test_softmax_tasks.py",
+    "returncode": 0,
+    "seconds": 1.4472290626727045,
+    "summary": [
+      "Ran 3 tests in 1.103s",
+      "",
+      "OK"
+    ]
+  },
+  {
+    "module": "test_supervisor_stages.py",
+    "returncode": 0,
+    "seconds": 1.1424831976182759,
+    "summary": [
+      "Ran 9 tests in 0.817s",
+      "",
+      "OK"
+    ]
+  },
+  {
+    "module": "test_sweep.py",
+    "returncode": 0,
+    "seconds": 0.3197526540607214,
+    "summary": [
+      "Ran 8 tests in 0.036s",
+      "",
+      "OK"
+    ]
+  },
+  {
+    "module": "test_validity_repair.py",
+    "returncode": 0,
+    "seconds": 3.4484080648981035,
+    "summary": [
+      "Ran 6 tests in 2.822s",
+      "",
+      "OK"
+    ]
+  }
+]

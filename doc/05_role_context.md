@@ -207,3 +207,9 @@ Harness 记录逐子进程耗时及总耗时；inclusive 区间不可与其子�
 Task modules provide TENSOR_SHAPES. Each external buffer has per-workload shape and contiguous row-major stride in elements, float32 dtype, item size, read/write access, broadcast/transpose flags and task-contract provenance. Missing shape contracts yield unknown shape/stride. These facts do not describe packed buffers or workspace; internal facts require the supplied implementation.
 
 P1/P2 share the local implementation needed to understand the kernel, with separate role prompts. Only Coder receives the sources full-source field. Tree-sitter extraction is lexical, not preprocessing or dataflow analysis. Required logic is preserved beyond the soft input budget; offline estimates and provider usage are reported separately. See [validation](../experiments/planner_context_01/report.md).
+
+## Region diagnostics and public decision basis
+
+Current perf diagnostics use a separate fixed region after warmup, three batches of eight calls. Per-call counts/ranges, scheduling quality, scope, source SHA and matching context govern diagnostic comparisons; legacy totals are unknown. Supervisor additionally receives actual confirmation magnitudes and descriptive sample dispersion. Global times, correctness decisions and route counters remain excluded from P1/P2/P3.
+
+Real successful decisions/plans provide structured basis with validated references into the current request, a testable hypothesis, prediction, one competing alternative, comparative reason, prior assessment and unknowns. A reference is traceability, not proof of reasoning. Counter changes and timing acceptance remain distinct from causal support. The next existing role call assesses prior hypotheses; no extra reflection model call is added. Legacy mocks remain compatible. [Validation and current real-run status](../experiments/perf_decision_feedback_01/report.md).

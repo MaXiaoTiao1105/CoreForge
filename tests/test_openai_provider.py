@@ -78,3 +78,17 @@ class OpenAIProviderTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class NestedPlanSchemaTests(unittest.TestCase):
+    def test_planner_root_union_keeps_nested_basis_definitions(self):
+        schema=role_context._responses_schema(role_context.PLANNER.json_schema())
+        def visit(node):
+            if isinstance(node,dict):
+                if '$ref' in node:
+                    name=node['$ref'].split('/')[-1]
+                    self.assertIn(name,schema['$defs'])
+                for value in node.values():visit(value)
+            elif isinstance(node,list):
+                for value in node:visit(value)
+        visit(schema)
+        self.assertIn('DecisionBasis',schema['$defs'])

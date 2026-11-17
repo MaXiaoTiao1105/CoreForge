@@ -99,7 +99,7 @@ GEMM_02/run_04 在 ARM 完成三轮：blocked_ikj/P1 未更快 → 主动换为 
 | 顺序 | 范围 | 验收边界 |
 |---|---|---|
 | Completed 2026-11-17 | P1/P2 context completion and independent naive-baseline run | ARM 130 tests; GEMM_02/run_05 completed 3/3; [actual validation and limits](../experiments/planner_context_01/report.md) |
-| 随后 | perf 诊断追踪 | 明确采集范围与可比性，按目标 PMU 能力提供少量诊断，记录假设—改动—证据—结果；接纳仍以正确性和端到端确认测量为准 |
+| Minimal step validated | Comparable perf and decision feedback | Fixed warmed region, event quality/context/SHA, confirmation magnitude and public hypotheses; [142 tests and run_06](../experiments/perf_decision_feedback_01/report.md). Full Top-down and causal attribution remain deferred. |
 | 再后 | C++ candidate，并逐项接入 Conv2D、Attention | 先验收语言/工具链/固定 ABI/预检及上下文提取，再逐个验收任务语义、参考、容差和评测；不以 C++ 支持代替算子支持 |
 | 之后 | 细化成熟算法路线选择 | 完善结构化路线目录、适用条件、候选筛选和必要参考实现；再议更完整路线预算及回退策略 |
 
@@ -139,3 +139,7 @@ perf 从少量基础量与可用的 Top-down 一级分类开始，按当前假�
 ## P1/P2 context completion validation (2026-11-17)
 
 The planned context step is implemented: complete relevant local functions and dependencies, explicit degradation, task-owned tensor shapes/element strides, role isolation and token accounting. ARM 130 tests passed. GEMM_02/run_05 completed three real rounds from candidates/gemm_naive.c; best 0.926136 ms, 14.191550x versus this naive start and 0.759148x versus contemporaneous PyTorch. Round 3 was not confirmed and did not replace best. All real rounds selected P1; P2 has automated/derived-request coverage. See [validation and limits](../experiments/planner_context_01/report.md). Subsequent perf/C++/algorithm-catalog stages remain pending.
+
+## Minimal perf and decision-feedback validation (2026-11-17)
+
+Implemented and validated the minimal evidence loop: warmed fixed-call region counts with event quality/context/SHA, actual confirmation magnitudes, concise public hypotheses/alternatives and feedback to the next existing role call. ARM 142 tests passed. GEMM_02/run_06 completed three naive-start rounds with confirmed candidates; final 1.149038 ms, 11.405x versus its naive start and 0.676x versus contemporaneous PyTorch. The third decision used contrary L1 evidence and actively switched route; this does not establish a performance improvement over run_05. Full Top-down metrics, automatic spill proof and causal attribution remain outside this step. [Actual results and limitations](../experiments/perf_decision_feedback_01/report.md).

@@ -171,6 +171,7 @@ def evaluation_context(task_path, profile, cores, compiler, flags, torch, task=N
         "timing_protocol": TIMING_PROTOCOL, "thread_env": THREAD_ENV,
         "protocol_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
         "driver_sha256": hashlib.sha256(driver.read_bytes()).hexdigest(),
+        "perf_region_sha256": hashlib.sha256(Path(__file__).with_name("perf_region.h").read_bytes()).hexdigest(),
     }
 
 
@@ -412,11 +413,23 @@ def evaluate_variant(task, variant, index, *, work_dir: Path, candidate: Path,
     if collect_perf:
         record["perf"] = {
                 "candidate": perf_harness.collect(
-                native_command(binary, "candidate", "sample", timing_dir, timing_dir,
-                               variant, library, cores, task), timeout=timeout, env=THREAD_ENV),
+                native_command(binary, "candidate", "profile", timing_dir, timing_dir,
+                               variant, library, cores, task), timeout=timeout, env=THREAD_ENV,
+                    context={"shape": shape_of(task, variant), "cores": cores, "threads": 1,
+                             "compiler": compiler, "flags": fixed_flags, "torch": str(torch.__version__),
+                             "host": os.uname().nodename,
+                             "region_sha256": hashlib.sha256(Path(__file__).with_name("perf_region.h").read_bytes()).hexdigest(),
+                             "driver_sha256": hashlib.sha256(Path(__file__).with_name(getattr(task, "DRIVER_SOURCE", "gemm_driver.cpp")).read_bytes()).hexdigest()},
+                    source_sha256=hashlib.sha256(candidate.read_bytes()).hexdigest()),
             "pytorch": perf_harness.collect(
-                native_command(binary, "pytorch", "sample", timing_dir, timing_dir,
-                               variant, library, cores, task), timeout=timeout, env=THREAD_ENV),
+                native_command(binary, "pytorch", "profile", timing_dir, timing_dir,
+                               variant, library, cores, task), timeout=timeout, env=THREAD_ENV,
+                    context={"shape": shape_of(task, variant), "cores": cores, "threads": 1,
+                             "compiler": compiler, "flags": fixed_flags, "torch": str(torch.__version__),
+                             "host": os.uname().nodename,
+                             "region_sha256": hashlib.sha256(Path(__file__).with_name("perf_region.h").read_bytes()).hexdigest(),
+                             "driver_sha256": hashlib.sha256(Path(__file__).with_name(getattr(task, "DRIVER_SOURCE", "gemm_driver.cpp")).read_bytes()).hexdigest()},
+                    source_sha256="pytorch"),
         }
     else:
         record["perf"] = {"status": "not_collected", "reason": "scan diagnostics are deferred to admission"}

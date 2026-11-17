@@ -382,6 +382,10 @@ def execute(args, *, provider=None):
                             if accept.valid_result(row, variant, index, admission["context"]["flags"], environment[0])]
                     for index, variant in enumerate(environment[0].VARIANTS)
                     for label in [variant["label"]]}
+                if provider is not None:
+                    import role_context
+                    event["diagnostic_feedback"] = role_context.diagnostic_feedback(updated, admission)[-1:]
+                    event["confirmation_feedback"] = role_context.confirmation_feedback(admission)
                 updated.update(admission_sha256=accept.digest(admission_directory / "state.json"), pending=None)
                 save(directory, updated)
                 state = updated

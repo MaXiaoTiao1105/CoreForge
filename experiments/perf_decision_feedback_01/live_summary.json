@@ -1,0 +1,29 @@
+{
+  "unrecorded_inflight_requests": [],
+  "run": "runs/armv8_sve_codex/GEMM_02/run_06",
+  "summary": {
+    "task": "GEMM_02",
+    "rounds": 3,
+    "budget": 3,
+    "model": "gpt-5.6-sol",
+    "reasoning_effort": "high",
+    "workloads": {
+      "square_256": {
+        "initial_ns": 13104861.485771835,
+        "best_ns": 1149038.4772927924,
+        "pytorch_ns": 776984.4209354732,
+        "versus_initial": 11.405067580197768,
+        "versus_pytorch": 0.6762040056013596,
+        "start_sha256": "0c9ec49f823f5d8cb9fbceaf24c1e3f9b7005f6e1e784eb0086edc62d936f826",
+        "best_sha256": "43185a7833d8fcff122961ea4ca1a7df79fa95b5a369578b33f3d95630c4d310"
+      }
+    }
+  },
+  "calls": 28,
+  "known_input_tokens": 159712,
+  "known_output_tokens": 82546,
+  "unknown_usage_calls": 3,
+  "role_seconds": 2912.987920182757,
+  "round_seconds": 1947.3948202491738,
+  "elapsed_first_role_to_final_round": 3386.244571685791
+}

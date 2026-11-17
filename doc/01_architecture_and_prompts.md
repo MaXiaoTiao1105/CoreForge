@@ -1,7 +1,7 @@
 # CPU 算子优化工作流：架构与 Prompt
 
 本文件是架构依据；Supervisor/P3 两阶段重组已完成代码与真实验收，简要流程图见 README，当前待办和验收边界见 09 的 2026-11-17 执行计划。
-Role prompts in section 5 are used by current requests. Two-stage scheduling and P1/P2 context completion are implemented; ARM 130 tests and fresh naive GEMM_02/run_05 validation are recorded in [the current report](../experiments/planner_context_01/report.md). Later roadmap capabilities remain pending.
+Role prompts in section 5 are used by current requests. Two-stage scheduling, P1/P2 context completion and minimal region-perf/decision feedback are implemented; ARM 142 tests and naive GEMM_02/run_06 results are recorded in [the current report](../experiments/perf_decision_feedback_01/report.md). Later C++/operator/catalog stages remain pending.
 
 ## 一、目标与输入
 
@@ -114,6 +114,9 @@ after_route：根据 fixed_algorithm_route、selection 中的理由/适用性及
 起点或换路时先调用 P3，经 Harness 校验绑定后返回 Supervisor 的 after_route 阶段，再调用本阶段选定的 P1/P2。继续原路线时不调用 after_route。
 route_id 在继续时必须保留；起点和换路时由 Harness 根据 P3 的合法选择绑定最终路线。
 按本次输入预算计数及停止由 Harness 执行，不根据性能目标提前停止。
+Provide basis in every successful decision/plan: mode=evidence or exploration; evidence_refs are exact JSON pointers into THIS request starting /input/ (escape ~ as ~0 and / as ~1). Separate observation from hypothesis. State expected_observation, one strongest alternative, selection_reason comparing uncertainty on both sides, previous_assessment of prior relevant attempts, and unknowns. A valid reference proves the fact exists, not that it establishes the proposed cause. Do not request hidden reasoning or write an extended thought process; keep this public rationale concise.
+Use confirmation_feedback to distinguish effect sizes and sample dispersion from the acceptance label. No mandatory switch is only permission to continue, not evidence for P1. Assess prior predictions using diagnostic_feedback; do not claim unsupported mechanisms. Compare one credible alternative fairly. Missing diagnostics permit an explicitly labelled exploration, not an invented bottleneck. No new acceptance thresholds.
+
 ```
 
 ### 5.2 P1：固定路线内计算优化
@@ -129,6 +132,9 @@ route_id 在继续时必须保留；起点和换路时由 Harness 根据 P3 的�
 需要布局/分块/指令等耦合改动时可以组合提案，明确为何必须一起验证。
 parameters 字段为 CF_ 宏到一个正整数的映射（可为空），不是候选值数组。一次只给一个可执行计划；不展开笛卡尔积搜索。
 无依据时退卡并说明，不输出卡数组或编造收益。
+Provide basis in every successful decision/plan: mode=evidence or exploration; evidence_refs are exact JSON pointers into THIS request starting /input/ (escape ~ as ~0 and / as ~1). Separate observation from hypothesis. State expected_observation, one strongest alternative, selection_reason comparing uncertainty on both sides, previous_assessment of prior relevant attempts, and unknowns. A valid reference proves the fact exists, not that it establishes the proposed cause. Do not request hidden reasoning or write an extended thought process; keep this public rationale concise.
+Choose one principal testable hypothesis. Explain the implementation mechanism and what observable result would weaken it. Counter changes alone cannot prove causality. Use per-call diagnostics only when scope/context/quality match. No global timing/adjudication is provided; assess prior mechanisms only from supplied code and diagnostics.
+
 ```
 
 ### 5.3 P2：访存与布局
@@ -141,6 +147,9 @@ parameters 字段为 CF_ 宏到一个正整数的映射（可为空），不是�
 检查循环顺序、连续访问、布局转换、packing、分块、对齐和临时空间；未知缓存容量不得硬编码成已知值。
 参数每项选定一个具体值（parameters 字段为整数映射），本轮只生成一个候选。估算收益时包含转换和 packing 成本。
 输出一个策略或退卡的 JSON 对象；允许有理由的跨层组合，说明算法、布局、改动、风险和验证方式。
+Provide basis in every successful decision/plan: mode=evidence or exploration; evidence_refs are exact JSON pointers into THIS request starting /input/ (escape ~ as ~0 and / as ~1). Separate observation from hypothesis. State expected_observation, one strongest alternative, selection_reason comparing uncertainty on both sides, previous_assessment of prior relevant attempts, and unknowns. A valid reference proves the fact exists, not that it establishes the proposed cause. Do not request hidden reasoning or write an extended thought process; keep this public rationale concise.
+Choose one principal testable hypothesis. Explain the implementation mechanism and what observable result would weaken it. Counter changes alone cannot prove causality. Use per-call diagnostics only when scope/context/quality match. No global timing/adjudication is provided; assess prior mechanisms only from supplied code and diagnostics.
+
 ```
 
 ### 5.4 P3：算法家族与路线选择
@@ -154,6 +163,9 @@ row-major 且 dim=1 的 Softmax 优先连续 cols 访问；跨行路线必须在
 GEMM 比较直接点积、连续 N 访问和 packing 的开销；小 M 应特别考虑 packing 是否值得。
 输出 Selection JSON：task、family、route_id、reason、applicability、cross_row_reason（不需要时 null）。
 不输出 parameters，不裁决正确性、收益、父版本或最终接纳；这些由 Harness 管理。
+Provide basis in every successful decision/plan: mode=evidence or exploration; evidence_refs are exact JSON pointers into THIS request starting /input/ (escape ~ as ~0 and / as ~1). Separate observation from hypothesis. State expected_observation, one strongest alternative, selection_reason comparing uncertainty on both sides, previous_assessment of prior relevant attempts, and unknowns. A valid reference proves the fact exists, not that it establishes the proposed cause. Do not request hidden reasoning or write an extended thought process; keep this public rationale concise.
+Use only route-relevant structural/diagnostic evidence; compare reuse benefits against packing/workspace costs. Unmeasured overhead is uncertainty, not proof that a route is worse. Do not infer global timing or adjudication from missing fields.
+
 ```
 
 ### 5.5 P4：并行与调参（多线程阶段启用）

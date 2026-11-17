@@ -15,6 +15,7 @@
 #include <string>
 #include <time.h>
 #include <vector>
+#include "perf_region.h"
 
 using Kernel = void (*)(const float*, const float*, float*, int, int, int);
 
@@ -69,7 +70,7 @@ int main(int argc, char** argv) {
     if (argc != 9) throw std::runtime_error("expected side mode input output M N K candidate.so");
     const std::string side = argv[1], mode = argv[2];
     if ((side != "candidate" && side != "pytorch") ||
-        (mode != "correct" && mode != "sample")) throw std::runtime_error("invalid side or mode");
+        (mode != "correct" && mode != "sample" && mode != "profile")) throw std::runtime_error("invalid side or mode");
     const int m = std::stoi(argv[5]), n = std::stoi(argv[6]), k = std::stoi(argv[7]);
     if (m <= 0 || n <= 0 || k <= 0) throw std::runtime_error("invalid GEMM shape");
     at::set_num_threads(1);
@@ -95,6 +96,8 @@ int main(int argc, char** argv) {
     auto pytorch = [&] { at::mm_out(tc, ta, tb); };
     if (mode == "correct") {
       if (side == "candidate") candidate(); else pytorch();
+    } else if (mode == "profile") {
+      if (side == "candidate") profile_region(candidate); else profile_region(pytorch);
     } else {
       if (side == "candidate") sample(candidate); else sample(pytorch);
     }

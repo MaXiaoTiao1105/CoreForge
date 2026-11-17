@@ -200,3 +200,5 @@ flowchart LR
 完整真实模型运行与历史目录组织见 [10](doc/10_run_layout_and_route_validation.md)，统一使用 `bench/run_task.py`。
 
 P1/P2 local context completion and fresh naive GEMM_02/run_05 validation: [report](experiments/planner_context_01/report.md). ARM: 130 tests passed; three real rounds completed, final best 0.926136 ms. Subsequent roadmap stages remain pending.
+
+Minimal comparable perf and decision feedback: [validation](experiments/perf_decision_feedback_01/report.md). ARM 142 tests passed; naive GEMM_02/run_06 completed 3/3, final best 1.149038 ms, still slower than PyTorch and run_05. Counter evidence and confirmation magnitudes reached actual decisions, including an active third-round route switch; causal and general performance claims remain unproven.

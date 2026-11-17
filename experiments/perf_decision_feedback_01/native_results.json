@@ -1,0 +1,52 @@
+[
+  {
+    "case": "test_both_native_entries_match_python_reference_on_scalar_and_tails",
+    "returncode": 0,
+    "seconds": 9.628009722102433,
+    "summary": [
+      "Ran 1 test in 9.279s",
+      "",
+      "OK"
+    ]
+  },
+  {
+    "case": "test_candidate_work_is_inside_native_timer_and_thread_env_is_enforced",
+    "returncode": 0,
+    "seconds": 9.050202898681164,
+    "summary": [
+      "Ran 1 test in 8.704s",
+      "",
+      "OK"
+    ]
+  },
+  {
+    "case": "test_pytorch_native_sample_produces_valid_measurement_and_output",
+    "returncode": 0,
+    "seconds": 9.070005582179874,
+    "summary": [
+      "Ran 1 test in 8.665s",
+      "",
+      "OK"
+    ]
+  },
+  {
+    "case": "test_missing_candidate_library_is_a_failure_and_stale_output_is_removed",
+    "returncode": 0,
+    "seconds": 8.711795537732542,
+    "summary": [
+      "Ran 1 test in 8.366s",
+      "",
+      "OK"
+    ]
+  },
+  {
+    "case": "test_region_profile_matches_reference_and_has_valid_counters",
+    "returncode": 0,
+    "seconds": 9.631594518199563,
+    "summary": [
+      "Ran 1 test in 9.250s",
+      "",
+      "OK"
+    ]
+  }
+]

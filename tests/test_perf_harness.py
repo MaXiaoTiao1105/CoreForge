@@ -25,3 +25,28 @@ class PerfHarnessTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class RegionQualityTests(unittest.TestCase):
+    def record(self, value=100):
+        return {'protocol':perf_harness.PROTOCOL,'status':'ok','context':{'cpu':0,'shape':[256,256,256]},
+                'per_call':{'cycles':value},'quality':{'cycles':{'status':'usable'}}}
+
+    def test_supported_scaled_and_unavailable_counters(self):
+        parsed=perf_harness.parse_stat('100,,cycles,1000,100.00,,\n200,,instructions,1000,50.00,,\n<not supported>,,cache-misses,0,0.00,,')
+        self.assertEqual(parsed['quality']['cycles']['status'],'usable')
+        self.assertEqual(parsed['quality']['instructions']['status'],'unknown')
+        self.assertIsNone(parsed['events']['cache-misses'])
+
+    def test_legacy_mismatched_and_unknown_are_not_compared(self):
+        old=self.record();new=self.record(90)
+        self.assertAlmostEqual(perf_harness.compare(old,new)['events']['cycles']['change_percent'],-10)
+        for field,value in [('protocol','legacy'),('context',{'cpu':1}),('status','unknown')]:
+            self.assertEqual(perf_harness.compare(old,{**new,field:value})['status'],'unknown')
+        new['quality']['cycles']['status']='unknown'
+        self.assertEqual(perf_harness.compare(old,new)['status'],'unknown')
+
+    def test_timeout_degrades_and_raw_batches_are_not_model_input(self):
+        import subprocess
+        with patch.object(perf_harness.shutil,'which',return_value='/usr/bin/perf'), patch.object(perf_harness.subprocess,'run',side_effect=subprocess.TimeoutExpired('perf',1)):
+            self.assertEqual(perf_harness.collect(['false'],timeout=1)['status'],'unknown')
+        self.assertEqual(perf_harness.compact({'candidate':{'batches':[{'raw':1}],'per_call':{'cycles':1}}}),{'candidate':{'per_call':{'cycles':1}}})

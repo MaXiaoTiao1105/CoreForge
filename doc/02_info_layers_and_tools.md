@@ -1,5 +1,5 @@
 > 当前真实模型入口已改为每轮一个固定计划（parameters 整数映射）、一个候选。
-> Two-stage scheduling and P1/P2 local code / per-tensor context completion are implemented and validated. ARM 130 tests and naive GEMM_02/run_05 results: [validation](../experiments/planner_context_01/report.md). Later roadmap capabilities remain pending.
+> Two-stage scheduling, P1/P2 context and minimal comparable perf / decision feedback are implemented. ARM 142 tests and GEMM_02/run_06 results: [validation](../experiments/perf_decision_feedback_01/report.md). Full causal diagnosis and later roadmap capabilities remain pending.
 > 下文扫参网格描述保留早期实现背景；当前 Planner 不传全局计时/正确性/搜索状态，
 > 只传任务/容差、相关硬件、出发源码片段及绑定的 perf、优化重点和简短尝试摘要。详见 05。
 
@@ -180,3 +180,9 @@ Supervisor/P1/P3/Coder 获取 ISA，Coder 另获取对齐约束。
   这些耗时只作原有评测回归记录，本步不引入加速门槛，也未修改计时协议。
 
 算法路线层的新调用顺序、固定路线字段与后续计划见 [09](09_algorithm_routes_and_roadmap.md)。
+
+## Comparable perf evidence and result feedback
+
+Perf collection now has an independent region mode: setup/warmup excluded, fixed operator-call count, event scheduling quality and per-call summaries. The scope retains loop/call/control-boundary overhead and full internal conversion/allocation cost. Diagnostic comparison requires matching collection context and source binding. Raw batches stay target-local. Unavailable evidence is unknown; no new admission threshold, roofline or 2-sigma gate.
+
+Supervisor receives confirmation magnitudes/dispersion. Planners receive bound diagnostic/hypothesis feedback without global adjudication. Actual public rationale references are checked against each request, while causal validity requires substantive assessment. [Validation](../experiments/perf_decision_feedback_01/report.md).

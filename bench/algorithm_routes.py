@@ -1,7 +1,21 @@
 """Algorithm choices and feasibility checks; Harness owns the selected route."""
 from copy import deepcopy
-from typing import Optional
+from typing import Optional, Literal
 from pydantic import BaseModel, ConfigDict, Field
+
+
+class DecisionBasis(BaseModel):
+    """Public, testable rationale; evidence references point into this request only."""
+    model_config = ConfigDict(extra="forbid", strict=True)
+    mode: Literal["evidence", "exploration"]
+    evidence_refs: list[str]
+    observation: str
+    hypothesis: str
+    expected_observation: str
+    alternative: str
+    selection_reason: str
+    previous_assessment: str
+    unknowns: list[str]
 
 
 def contract(task):
@@ -43,6 +57,7 @@ def contract(task):
 
 class Selection(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
+    basis: Optional[DecisionBasis] = None
     task: str = Field(min_length=1)
     family: str = Field(min_length=1)
     route_id: str = Field(min_length=1)

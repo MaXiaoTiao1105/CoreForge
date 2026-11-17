@@ -16,6 +16,7 @@ from pathlib import Path
 import re
 import sys
 import time
+import statistics
 from typing import Annotated, Literal, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter
@@ -73,6 +74,7 @@ class Evidence(BaseModel):
 
 class Decision(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
+    basis: Optional[algorithm_routes.DecisionBasis] = None
     parent: Literal["start", "best", "exploration"]
     action: Literal["continue", "switch"]
     route_id: Optional[Text] = None
@@ -84,6 +86,7 @@ class Decision(BaseModel):
 
 class Dispatch(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
+    basis: Optional[algorithm_routes.DecisionBasis] = None
     planner: Literal["P1", "P2"]
     focus: Text
     diagnosis: Text
@@ -92,7 +95,11 @@ class Dispatch(BaseModel):
 
 def validate_evidence(decision, facts):
     for evidence in decision.evidence:
-        if evidence.fact not in facts or dumps(evidence.value) != dumps(facts[evidence.fact]):
+        expected = facts.get(evidence.fact)
+        actual = evidence.value
+        numeric = type(actual) in (int, float) and type(expected) in (int, float)
+        matches = actual == expected if numeric else dumps(actual) == dumps(expected)
+        if evidence.fact not in facts or not matches:
             raise ValueError("Supervisor evidence must match an input fact")
 
 
@@ -120,6 +127,7 @@ class Blocked(BaseModel):
 
 
 class Plan(sweep.CardBase):
+    basis: Optional[algorithm_routes.DecisionBasis] = None
     planner: Literal["P1", "P2"]
     status: Literal["propose"]
     algorithm: Text
@@ -134,7 +142,7 @@ class Plan(sweep.CardBase):
     validation: Text
 
     def strategy(self):
-        data = self.model_dump(exclude={"parameters", "algorithm_family", "route_id"})
+        data = self.model_dump(exclude={"parameters", "algorithm_family", "route_id", "basis"})
         return sweep.Strategy(**data, parameter_grid={k: [v] for k, v in self.parameters.items()})
 
 
@@ -150,11 +158,12 @@ def parent_perf(admission, cid, label):
         measured = {}
         for event in reversed(admission["history"]):
             if event.get("candidate") == cid:
-                measured = event.get("outcomes", {}).get(label, {}).get("imported_result") or {}
+                outcome = event.get("outcomes", {}).get(label, {})
+                measured = outcome.get("imported_result") or outcome.get("initial_measurement") or {}
                 if measured.get("perf"):
                     break
-    return {"source_sha256": cid, "diagnostics": deepcopy(measured.get("perf", {
-        "status": "unknown", "reason": "No perf collected for this source/workload"}))}
+    return {"source_sha256": cid, "diagnostics": round_loop.accept.harness.perf_harness.compact(deepcopy(measured.get("perf", {
+        "status": "unknown", "reason": "No perf collected for this source/workload"}))) }
 
 
 CODER = TypeAdapter(Annotated[Union[Code, Blocked], Field(discriminator="status")])
@@ -213,6 +222,24 @@ def _responses_schema(schema):
         branch = branches[0]
         if "$ref" in branch:
             branch = definitions.get(branch["$ref"].rsplit("/", 1)[-1], {})
+        branch = deepcopy(branch)
+        retained = {}
+        pending = [branch]
+        while pending:
+            node = pending.pop()
+            if isinstance(node, dict):
+                if "$ref" in node:
+                    name = node["$ref"].rsplit("/", 1)[-1]
+                    if name not in retained:
+                        if name not in definitions:
+                            raise ProviderCallError("nested output schema reference is missing")
+                        retained[name] = deepcopy(definitions[name])
+                        pending.append(retained[name])
+                pending.extend(node.values())
+            elif isinstance(node, list):
+                pending.extend(node)
+        if retained:
+            branch["$defs"] = retained
         return _provider_schema_nodes(branch)
     raise ProviderCallError("output schema must have a typed object root")
 
@@ -498,7 +525,8 @@ def history_view(state, role, decision=None):
             for e in recent]}
     for row, event in zip(result["recent"], recent):
         row["failures"] = deepcopy(event.get("failure_summaries", {}))
-        row["measurements"] = deepcopy(event.get("measurements", {}))
+        row["measurements"] = {label: [{k: v for k, v in m.items() if k != "perf"} for m in ms]
+                               for label, ms in event.get("measurements", {}).items()}
     if role == "Coder":
         # Only this round's selected card is supplied in full to Coder.
         for row in result["recent"]:
@@ -507,6 +535,83 @@ def history_view(state, role, decision=None):
             for key in ("algorithm", "layout", "changes"):
                 row.pop(key, None)
     return result
+
+
+def measurement_summary(result):
+    timing = result.get("timing", {})
+    values = timing.get("candidate_ns", [])
+    median = timing.get("candidate_median_ns")
+    return {"median_ns": median,
+            "sample_count": len(values),
+            "min_ns": min(values) if values else None,
+            "max_ns": max(values) if values else None,
+            "mad_percent": 100*statistics.median(abs(x-median) for x in values)/median if values and median else None}
+
+
+def confirmation_feedback(admission):
+    """Supervisor-only factual comparison magnitudes; no new admission thresholds."""
+    feedback = []
+    for event in admission.get("history", [])[-3:]:
+        for label, outcome in event.get("outcomes", {}).items():
+            pairs = []
+            for comparison in outcome.get("comparisons", []):
+                best, candidate = comparison.get("best", {}), comparison.get("candidate", {})
+                a, b = measurement_summary(best), measurement_summary(candidate)
+                if a["median_ns"] and b["median_ns"]:
+                    pairs.append({"order": comparison.get("order"), "parent": a, "candidate": b,
+                                  "improvement_percent": 100*(1-b["median_ns"]/a["median_ns"])})
+            if pairs:
+                feedback.append({"workload": label, "source_sha256": event.get("candidate"),
+                                 "status": outcome.get("status"), "comparisons": pairs,
+                                 "interpretation": "Acceptance is separate from effect size; sample spread is descriptive, not a significance test."})
+    return feedback
+
+
+def diagnostic_feedback(state, admission):
+    """Role-safe prior hypotheses and bound counter changes; no timing/adjudication."""
+    rows = []
+    for event in state.get("history", [])[-3:]:
+        diagnostics = {}
+        for label, measurements in event.get("measurements", {}).items():
+            parent = event.get("parent_versions", {}).get(label)
+            if not parent or not measurements:
+                continue
+            measured = measurements[0]
+            old = parent_perf(admission, parent, label)["diagnostics"].get("candidate", {})
+            new = measured.get("perf", {}).get("candidate", {})
+            if old.get("source_sha256") != parent:
+                old = {"status": "unknown", "reason": "parent perf source binding unavailable or mismatched"}
+            if new.get("source_sha256") != measured.get("source_sha256"):
+                new = {"status": "unknown", "reason": "candidate perf source binding unavailable or mismatched"}
+            diagnostics[label] = {"parent_sha256": parent, "candidate_sha256": measured.get("source_sha256"),
+                                  "comparison": round_loop.accept.harness.perf_harness.compare(old, new)}
+        rows.append({"round": event["round"], "route_id": event["supervisor"]["route_id"],
+                     "hypothesis": event.get("supervisor", {}).get("plan_basis"),
+                     "diagnostics": diagnostics,
+                     "mechanism_verdict": "unknown; counters alone do not establish causal support; assess against the stated prediction"})
+    return rows
+
+
+def validate_basis(basis, payload):
+    if basis is None:
+        return
+    if basis.mode not in ("evidence", "exploration"):
+        raise ValueError("basis mode must be evidence or exploration")
+    if basis.mode == "evidence" and not basis.evidence_refs:
+        raise ValueError("evidence-based decision requires request references")
+    for reference in basis.evidence_refs:
+        if not reference.startswith("/input/"):
+            raise ValueError("basis reference must be an /input JSON pointer")
+        node = {"input": payload}
+        try:
+            for part in reference[1:].split("/"):
+                key = part.replace("~1", "/").replace("~0", "~")
+                node = node[int(key)] if isinstance(node, list) else node[key]
+        except (KeyError, ValueError, TypeError, IndexError):
+            raise ValueError("basis reference absent from request") from None
+    for name in ("observation", "hypothesis", "expected_observation", "alternative", "selection_reason", "previous_assessment"):
+        if not getattr(basis, name).strip():
+            raise ValueError("basis statements must be nonempty")
 
 
 def facts_from(state, admission):
@@ -519,8 +624,8 @@ def facts_from(state, admission):
                            ("speedup", timing["pytorch_median_ns"] / timing["candidate_median_ns"]),
                            ("correct", result["correct"]), ("max_abs_err", result["max_abs_err"])):
             facts[f"{label}.best.{key}"] = value
-        facts[f"{label}.best.perf"] = deepcopy(result.get(
-            "perf", {"status": "unknown", "reason": "perf diagnostics not collected"}))
+        facts[f"{label}.best.perf"] = round_loop.accept.harness.perf_harness.compact(deepcopy(result.get(
+            "perf", {"status": "unknown", "reason": "perf diagnostics not collected"})))
     return facts
 
 
@@ -585,6 +690,7 @@ def build_request(role, state, admission, directory, environment, *, decision=No
                    "previous_routes": {label: row.get("algorithm_route") for label, row in state["workloads"].items()},
                    "excluded_routes": sorted({row["route_id"] for row in state["workloads"].values()
                                               if decision["action"] == "switch" and row["route_id"]})}
+        payload["diagnostic_feedback"] = diagnostic_feedback(state, admission)
         contract = algorithm_routes.Selection.model_json_schema()
         contract["properties"]["task"]["enum"] = [getattr(task, "TASK_NAME", "GEMM_01")]
         contract["properties"]["route_id"]["enum"] = [
@@ -611,6 +717,8 @@ def build_request(role, state, admission, directory, environment, *, decision=No
     if role == "Supervisor":
         if stage not in ("before_route", "after_route"):
             raise ValueError("unknown Supervisor stage")
+        payload["confirmation_feedback"] = confirmation_feedback(admission)
+        payload["diagnostic_feedback"] = diagnostic_feedback(state, admission)
         payload["stage"] = stage
         payload["route_selection_required"] = any(not row.get("algorithm_route") for row in state["workloads"].values())
         if stage == "before_route":
@@ -646,6 +754,7 @@ def build_request(role, state, admission, directory, environment, *, decision=No
             if card is None:
                 raise ValueError("Coder requires the selected strategy")
             payload["strategy"] = card.model_dump()
+            payload["plan_basis"] = decision.get("plan_basis")
             if single_candidate:
                 payload["strategy"].pop("parameter_grid")
                 payload["strategy"]["parameters"] = {k: v[0] for k, v in card.parameter_grid.items()}
@@ -670,6 +779,7 @@ def build_request(role, state, admission, directory, environment, *, decision=No
                                               for label, cid in payload["parent_versions"].items()}
                 payload["perf"] = {label: parent_perf(admission, cid, label)
                                    for label, cid in payload["parent_versions"].items()}
+                payload["diagnostic_feedback"] = diagnostic_feedback(state, admission)
                 relevant = history_view(state, role, decision)
                 payload["history"] = {"older": [
                     {key: row[key] for key in ("algorithm", "changes", "count") if key in row}
@@ -692,10 +802,31 @@ def build_request(role, state, admission, directory, environment, *, decision=No
     return fit_budget(request, BUDGETS[role] if budget is None else budget)
 
 
+def evidence_catalog(payload):
+    """Bounded real request pointers; section references remain available."""
+    groups, details = [], []
+    preferred = {"text", "per_call", "improvement_percent", "change_percent", "vector_length_bytes", "size"}
+    def visit(value, path="/input", depth=0):
+        if depth == 1:
+            groups.append(path)
+        if path.rsplit("/", 1)[-1] in preferred:
+            details.append(path)
+        if depth < 9:
+            items = value.items() if isinstance(value, dict) else enumerate(value) if isinstance(value, (list, tuple)) else []
+            for key, child in items:
+                escaped = str(key).replace("~", "~0").replace("/", "~1")
+                visit(child, path+"/"+escaped, depth+1)
+    visit(payload)
+    return list(dict.fromkeys(groups+details))[:96]
+
+
 def fit_budget(request, budget):
     """Reference budgets are soft; never truncate required source or task state."""
     if type(budget) is not int or budget < 1:
         raise ValueError("input token budget must be a positive integer")
+    basis_schema = request.get("output_schema", {}).get("$defs", {}).get("DecisionBasis")
+    if basis_schema is not None:
+        basis_schema["properties"]["evidence_refs"]["items"]["enum"] = evidence_catalog(request["input"])
     encoding = token_encoding()
     count = lambda: len(encoding.encode(dumps(request), disallowed_special=()))
     before = count()
@@ -839,6 +970,10 @@ class RoleRound:
                     validation_value, getattr(environment[0], "TASK_NAME", "GEMM_01"))
             try:
                 validated = validator.validate_python(validation_value)
+                basis = getattr(validated, "basis", None)
+                validate_basis(basis, request["input"])
+                if metadata.get("mode") == "openai_responses" and role in ("Supervisor", "P3", "P1", "P2") and getattr(validated, "status", None) != "decline" and basis is None:
+                    raise ValueError("real decision/plan requires structured basis")
                 records[-1]["validation_status"] = "ok"
                 return validated
             except ValueError:
@@ -893,6 +1028,7 @@ class RoleRound:
             round_loop.validate_decision(state, routing)
             card = invoke(routing["planner"], PLANNER if self.single_candidate else sweep.CARD, decision=routing)
             if isinstance(card, Plan):
+                routing["plan_basis"] = card.basis.model_dump() if card.basis else None
                 if card.route_id != selected["route_id"] or card.algorithm_family != selected["family"]:
                     raise ValueError("P1/P2 plan differs from fixed algorithm route")
                 card = card.strategy()

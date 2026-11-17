@@ -94,6 +94,17 @@ void gemm_f32(const float* A,const float* B,float* C,int M,int N,int K){
         self.assertEqual(caught.exception.stage, "correctness")
         self.assertFalse((self.work / "C.bin").exists())
 
+    def test_region_profile_matches_reference_and_has_valid_counters(self):
+        variant,reference=self.inputs((3,7,5))
+        diagnostic=harness.perf_harness.collect(
+            harness.native_command(self.binary,'candidate','profile',self.work,self.work,variant,self.library,'0'),
+            timeout=2,env=harness.THREAD_ENV,context={'cpu':0,'shape':[3,7,5]},source_sha256='fixture')
+        self.assertEqual(diagnostic['status'],'ok',diagnostic)
+        self.assertEqual(len(diagnostic['batches']),3)
+        self.assertEqual(diagnostic['iterations_per_batch'],8)
+        self.assertGreater(diagnostic['per_call']['instructions'],0)
+        np.testing.assert_allclose(harness.read_output(self.work/'C.bin',reference.size),reference.ravel(),rtol=1e-4,atol=1e-5)
+
 
 if __name__ == "__main__":
     unittest.main()
