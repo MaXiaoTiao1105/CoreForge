@@ -368,43 +368,89 @@ def prompt(role):
     return match[1]
 
 
-def code_view(source, role):
-    """Syntax facts only; access expressions are not alias/stride proofs."""
+def code_view(source, role, entry="gemm_f32"):
+    """Preserve entry-local logic and lexical dependencies, without alias proofs."""
     data = source.encode()
     tree = Parser(Language(tree_sitter_c.language())).parse(data)
-    if tree.root_node.has_error:
-        if "#define" in source:
-            # Macro-generated C can be compiler-valid while the unexpanded AST
-            # contains errors. Supply bounded raw excerpts, never inferred facts
-            # or an accidental copy of the complete source.
-            positions = [source.find("for ("), source.find("svmla"), source.rfind("void gemm_f32")]
-            width = min(1400, max(1, len(source) // 5))
-            fragments = list(dict.fromkeys(source[max(0, pos-160):pos+width]
-                                           for pos in positions if pos >= 0))
-            return {"status": "partial", "reason": "Macro source not fully parsed; raw excerpts only, not loop/alias proofs",
-                    "source_fragments": fragments}
-        return {"status": "unknown", "reason": "C syntax extraction failed; no inferred loop facts"}
-    loops, accesses, inner = [], [], []
-    stack = [tree.root_node]
-    while stack:
-        node = stack.pop()
-        stack.extend(reversed(node.named_children))
-        if node.type in ("for_statement", "while_statement", "do_statement"):
-            body = node.child_by_field_name("body")
-            if body is not None:
-                loops.append(data[node.start_byte:body.start_byte].decode().strip())
-                # Local snippets are syntax nodes, never a substring of the whole file.
-                if not any(c.type in ("for_statement", "while_statement", "do_statement")
-                           for c in walk(body)):
-                    inner.append(data[body.start_byte:body.end_byte].decode())
-        if node.type == "subscript_expression":
-            accesses.append(data[node.start_byte:node.end_byte].decode())
-    result = {"status": "parsed", "loop_headers": loops,
-              "scope": "syntactic summary; aliasing, runtime strides and compiler diagnostics unknown"}
-    if role in ("P2", "P3"):
-        result["array_accesses"] = list(dict.fromkeys(accesses))
-        result["inner_fragments"] = list(dict.fromkeys(inner))
-    return result
+    nodes = list(walk(tree.root_node))
+    def text(node):
+        return data[node.start_byte:node.end_byte].decode()
+    def identifiers(node):
+        return set(re.findall(r"\b[A-Za-z_]\w*\b", text(node)))
+    functions, definitions = {}, {}
+    includes = []
+    for node in nodes:
+        if node.type == "function_definition":
+            decl = node.child_by_field_name("declarator")
+            while decl is not None and decl.type != "identifier":
+                decl = decl.child_by_field_name("declarator")
+            if decl is not None:
+                functions[text(decl)] = node
+        elif node.type in ("preproc_def", "preproc_function_def"):
+            name = node.child_by_field_name("name")
+            if name is not None:
+                definitions[f"{text(name)}@{node.start_byte}"] = node
+        elif node.type == "preproc_include":
+            includes.append(text(node))
+        elif node.type in ("declaration", "type_definition"):
+            # Only file-scope declarations (possibly inside preprocessor guards).
+            parent = node.parent
+            while parent is not None and parent.type.startswith("preproc_"):
+                parent = parent.parent
+            if parent is not None and parent.type == "translation_unit":
+                for child in node.children_by_field_name("declarator"):
+                    decl = child
+                    if decl.type == "init_declarator":
+                        decl = decl.child_by_field_name("declarator")
+                    while decl is not None and decl.type not in ("identifier", "type_identifier"):
+                        decl = decl.child_by_field_name("declarator")
+                    if decl is not None:
+                        definitions[text(decl)] = node
+    if entry not in functions:
+        return {"status": "unknown", "reason": "Kernel entry not recovered; no complete local context",
+                "missing": [entry], "internal_layout": "unknown"}
+    selected = {entry: functions[entry]}
+    required = identifiers(functions[entry])
+    changed = True
+    while changed:
+        changed = False
+        for name, node in {**definitions, **functions}.items():
+            if name.split("@")[0] in required and name not in selected:
+                selected[name] = node
+                required.update(identifiers(node))
+                changed = True
+    unique = sorted({(n.start_byte, n.end_byte): n for n in selected.values()}.values(),
+                    key=lambda n: n.start_byte)
+    calls = sorted({text(n.child_by_field_name("function"))
+                    for node in unique for n in walk(node)
+                    if n.type == "call_expression" and n.child_by_field_name("function") is not None})
+    loops, accesses = [], []
+    for node in unique:
+        for n in walk(node):
+            if n.type in ("for_statement", "while_statement", "do_statement"):
+                body = n.child_by_field_name("body")
+                if body is not None:
+                    loops.append(data[n.start_byte:body.start_byte].decode().strip())
+            if n.type == "subscript_expression":
+                accesses.append(text(n))
+    conditions = []
+    for node in unique:
+        parent = node.parent
+        while parent is not None:
+            if parent.type in ("preproc_if", "preproc_ifdef", "preproc_else", "preproc_elif"):
+                conditions.append(text(parent).splitlines()[0])
+            parent = parent.parent
+    return {"status": "partial" if tree.root_node.has_error else "parsed",
+            "reason": "Unexpanded macros/C parse errors; recovered local source retained" if tree.root_node.has_error else "Entry and lexical dependency closure",
+            "entry": entry, "conditional_context": list(dict.fromkeys(conditions)), "includes": list(dict.fromkeys(includes)),
+            "local_context": [{"line": n.start_point.row + 1, "kind": n.type, "text": text(n)} for n in unique],
+            "loop_headers": list(dict.fromkeys(loops)),
+            "array_accesses": list(dict.fromkeys(accesses))[:8],
+            "access_summary": "First 8 unique expressions only; full accesses including pointers/intrinsics are retained in local_context",
+            "calls_without_local_definition": [c for c in calls if c not in {name.split("@")[0] for name in selected}],
+            "missing": ["Macro expansion and conditional compilation not evaluated"] if tree.root_node.has_error else [],
+            "scope": "Preprocessor conditions/expansion not evaluated. Lexical dependencies only; indirect calls, external definitions, aliasing and runtime internal strides unknown. Read pointer/intrinsic/workspace logic in local_context.",
+            "internal_layout": "unknown; infer only from the supplied implementation, not external tensor strides"}
 
 
 def walk(node):
@@ -480,8 +526,22 @@ def facts_from(state, admission):
 
 def task_view(task):
     keys = tuple(getattr(task, "SHAPE_KEYS", ("M", "N", "K")))
-    buffers = {name: {"access": kind, "shape": list(getattr(task, "SHAPES", {}).keys())}
-               for name, kind in ((name, kind) for name, kind in task.ARGS if kind in ("in", "out"))}
+    tensor_shapes = getattr(task, "TENSOR_SHAPES", {})
+    buffers = {}
+    for name, access in task.ARGS:
+        if access not in ("in", "out"):
+            continue
+        dims = tensor_shapes.get(name)
+        workloads = {}
+        for variant in task.VARIANTS:
+            shape = [variant[d] for d in dims] if dims else "unknown"
+            strides = [shape[1], 1] if isinstance(shape, list) and len(shape) == 2 else "unknown"
+            workloads[variant["label"]] = {"shape": shape, "stride": strides}
+        buffers[name] = {"access": "read" if access == "in" else "write",
+                         "shape": list(dims) if dims else "unknown", "workloads": workloads,
+                         "stride_unit": "elements", "dtype": "float32", "itemsize_bytes": 4,
+                         "layout": "contiguous row_major", "broadcast": False, "transpose": False,
+                         "provenance": "task.TENSOR_SHAPES and workload; external ABI only" if dims else "unknown"}
     return {"name": getattr(task, "TASK_NAME", "GEMM_01"),
             "operator": getattr(task, "OPERATOR", "gemm"),
             "semantics": getattr(task, "SEMANTICS", "C[M,N] = A[M,K] @ B[K,N]; no transpose"),
@@ -601,7 +661,7 @@ def build_request(role, state, admission, directory, environment, *, decision=No
                 "status": "unknown", "reason": "No compiler/perf diagnostics collected for this parent"}
             contract = CODER.json_schema()
         else:
-            payload["code"] = {cid: code_view(text, role) for cid, text in sources.items()}
+            payload["code"] = {cid: code_view(text, role, task.KERNEL_ENTRY) for cid, text in sources.items()}
             if single_candidate:
                 payload.pop("facts")
                 payload.pop("workloads")

@@ -133,3 +133,7 @@ perf 从少量基础量与可用的 Top-down 一级分类开始，按当前假�
 算法路线优先沿用项目内的小型结构化目录，暂不建数据库、不向模型广播全部算法。目录保存算法含义、适用条件、实现状态和参考位置；Harness 依任务/硬件筛选，P3 仅接收相关候选简述，Supervisor 仅接收绑定结果与理由，选中后再按角色提供必要参考。先逐个提供可执行、可验证的路线，不把登记算法名字等同于支持该算法。NCHW/NHWC 等外部布局属于任务契约；内部布局转换属于实现策略，转换和 workspace 成本进入计时。
 
 参考实现与父版本须分开：当前父版本在 P3 前由 Supervisor 冻结，选路后不能自动换成某路线模板。后续如使用静态路线参考，它提供实现依据；若希望模板直接成为新父版本，需另行明确修改绑定协议。跨任务/跨 run 自动检索最优源码仍不在已授权范围。FlashAttention、Winograd、FFT 等的具体接入与成熟算法目录字段留到对应阶段细化。
+
+## P1/P2 context completion validation (2026-11-17)
+
+The planned context step is implemented: complete relevant local functions and dependencies, explicit degradation, task-owned tensor shapes/element strides, role isolation and token accounting. ARM 130 tests passed. GEMM_02/run_05 completed three real rounds from candidates/gemm_naive.c; best 0.926136 ms, 14.191550x versus this naive start and 0.759148x versus contemporaneous PyTorch. Round 3 was not confirmed and did not replace best. All real rounds selected P1; P2 has automated/derived-request coverage. See [validation and limits](../experiments/planner_context_01/report.md). Subsequent perf/C++/algorithm-catalog stages remain pending.

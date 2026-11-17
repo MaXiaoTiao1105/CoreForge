@@ -23,6 +23,7 @@ def export(task_name: str, label: str):
         "KERNEL_ENTRY": base.KERNEL_ENTRY,
         "PROTOTYPE": base.PROTOTYPE,
         "ARGS": base.ARGS,
+        "TENSOR_SHAPES": base.TENSOR_SHAPES,
         "VARIANTS": [dict(variant)],
         "SHAPES": dict(variant),
         "TOLERANCE": base.TOLERANCE,

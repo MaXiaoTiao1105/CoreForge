@@ -59,8 +59,9 @@ route_decision 增加 before_route、after_route、p3_called、after_route_calle
   当前编译入口只支持 C，语言边界在 schema 中明确。网格仍归 Planner，Coder 不能覆盖编译参数或评测配置。
   fixture 中的 `source_file` 是本地载入便利字段，调用前转为源码；模型输出契约不接受此字段。
 - 各形状父版本可能不同：`parent_versions` 按 workload 保存 SHA，`sources` 按 SHA 去重保留全文。
-  Planner 使用同一映射，但只获得 Tree-sitter 循环头；P2/P3 另得数组访问表达式与内层局部片段。
-  语法摘要不冒充别名证明或编译器分析；缺失的诊断、内部布局/算法和硬件能力明确记未知。
+  P1/P2 receive the complete entry function and lexical dependencies (helpers, macros, file-scope declarations and headers), with source line numbers. The first eight array expressions are a navigation summary; all pointer/intrinsic, packing and workspace logic remains in local_context.
+  Conditional definitions are retained without evaluating preprocessing. Parse errors produce partial with recovered complete functions; an unrecovered entry produces unknown. External/indirect calls, aliasing and runtime internal strides are not proven.
+
 - 历史按 Planner/当前路线筛选，最近最多三张相关卡；旧记录按方向/结果/失败原因聚合，
   并限制为最多 8 个 older history groups，超出部分只保留计数和首末轮次。
   超过参考预算时压缩最近卡的可选字段，保留改动、退卡原因、结果及关键状态；必要内容仍超预算则标记。
@@ -200,3 +201,9 @@ Planner 仅获得出发源码摘要、带 source_sha256 的对应 perf、任务/
 轮次成本汇总包含本轮所有已保存 attempt 的调用、token 估算、已知实际 usage 与未知用量调用数。
 Harness 记录逐子进程耗时及总耗时；inclusive 区间不可与其子阶段重复相加。
 诊断脚本及原始诊断材料统一位于 Git 忽略的 `experiments/local/`；正式样例与结果摘要进入版本管理。
+
+## P1/P2 local context and tensor contract (2026-11-17)
+
+Task modules provide TENSOR_SHAPES. Each external buffer has per-workload shape and contiguous row-major stride in elements, float32 dtype, item size, read/write access, broadcast/transpose flags and task-contract provenance. Missing shape contracts yield unknown shape/stride. These facts do not describe packed buffers or workspace; internal facts require the supplied implementation.
+
+P1/P2 share the local implementation needed to understand the kernel, with separate role prompts. Only Coder receives the sources full-source field. Tree-sitter extraction is lexical, not preprocessing or dataflow analysis. Required logic is preserved beyond the soft input budget; offline estimates and provider usage are reported separately. See [validation](../experiments/planner_context_01/report.md).

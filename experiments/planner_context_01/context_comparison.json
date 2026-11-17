@@ -1,0 +1,143 @@
+[
+  {
+    "original_request": "runs/armv8_sve_codex/GEMM_02/run_04/loop/requests_round_01/attempt_01/P1.request.json",
+    "role": "P1",
+    "old_budget": {
+      "reference": 2000,
+      "before": 4690,
+      "input_tokens_estimate": 4690,
+      "method": "cl100k_base when cached, otherwise UTF-8/4 fallback; serialized request excluding budget metadata",
+      "provider_input_tokens": 4061,
+      "over_reference": true,
+      "actions": [
+        "recent cards compressed; directions/outcomes/reasons retained"
+      ],
+      "reason": "required task/state/source or retained failure history exceeds reference"
+    },
+    "new_budget": {
+      "reference": 2000,
+      "before": 10754,
+      "input_tokens_estimate": 10754,
+      "method": "cl100k_base when cached, otherwise UTF-8/4 fallback; serialized request excluding budget metadata",
+      "provider_input_tokens": null,
+      "over_reference": true,
+      "actions": [
+        "recent cards compressed; directions/outcomes/reasons retained"
+      ],
+      "reason": "required task/state/source or retained failure history exceeds reference"
+    },
+    "old_status": [
+      "partial"
+    ],
+    "new_status": [
+      "partial"
+    ],
+    "local_functions": [
+      [
+        "INLINE_KERNEL void kernel_mr4(\n    const float *a0, const float *a1, c",
+        "INLINE_KERNEL void kernel_mr1(\n    const float *a0, const float *bp, s",
+        "static void gemm_decode_m1(const float *A, const float *B, float *C,\n ",
+        "INLINE_KERNEL void call_tail_mr4(\n    const float *a0, const float *a1",
+        "INLINE_KERNEL void call_tail_mr1(\n    const float *a0, const float *bp",
+        "static void gemm_direct(const float *A, const float *B, float *C,\n    ",
+        "static int gemm_packed(const float *A, const float *B, float *C,\n     ",
+        "static void zero_output(float *C, int M, int N) {\n  const size_t n = (",
+        "void gemm_f32(const float *A, const float *B, float *C,\n              "
+      ]
+    ]
+  },
+  {
+    "original_request": "runs/armv8_sve_codex/GEMM_02/run_04/loop/requests_round_02/attempt_01/P2.request.json",
+    "role": "P2",
+    "old_budget": {
+      "reference": 2000,
+      "before": 4387,
+      "input_tokens_estimate": 4387,
+      "method": "cl100k_base when cached, otherwise UTF-8/4 fallback; serialized request excluding budget metadata",
+      "provider_input_tokens": 3779,
+      "over_reference": true,
+      "actions": [
+        "recent cards compressed; directions/outcomes/reasons retained"
+      ],
+      "reason": "required task/state/source or retained failure history exceeds reference"
+    },
+    "new_budget": {
+      "reference": 2000,
+      "before": 10456,
+      "input_tokens_estimate": 10456,
+      "method": "cl100k_base when cached, otherwise UTF-8/4 fallback; serialized request excluding budget metadata",
+      "provider_input_tokens": null,
+      "over_reference": true,
+      "actions": [
+        "recent cards compressed; directions/outcomes/reasons retained"
+      ],
+      "reason": "required task/state/source or retained failure history exceeds reference"
+    },
+    "old_status": [
+      "partial"
+    ],
+    "new_status": [
+      "partial"
+    ],
+    "local_functions": [
+      [
+        "INLINE_KERNEL void kernel_mr4(\n    const float *a0, const float *a1, c",
+        "INLINE_KERNEL void kernel_mr1(\n    const float *a0, const float *bp, s",
+        "static void gemm_decode_m1(const float *A, const float *B, float *C,\n ",
+        "INLINE_KERNEL void call_tail_mr4(\n    const float *a0, const float *a1",
+        "INLINE_KERNEL void call_tail_mr1(\n    const float *a0, const float *bp",
+        "static void gemm_direct(const float *A, const float *B, float *C,\n    ",
+        "static int gemm_packed(const float *A, const float *B, float *C,\n     ",
+        "static void zero_output(float *C, int M, int N) {\n  const size_t n = (",
+        "void gemm_f32(const float *A, const float *B, float *C,\n              "
+      ]
+    ]
+  },
+  {
+    "original_request": "runs/armv8_sve_codex/GEMM_02/run_04/loop/requests_round_03/attempt_01/P1.request.json",
+    "role": "P1",
+    "old_budget": {
+      "reference": 2000,
+      "before": 5492,
+      "input_tokens_estimate": 5492,
+      "method": "cl100k_base when cached, otherwise UTF-8/4 fallback; serialized request excluding budget metadata",
+      "provider_input_tokens": 4667,
+      "over_reference": true,
+      "actions": [
+        "recent cards compressed; directions/outcomes/reasons retained"
+      ],
+      "reason": "required task/state/source or retained failure history exceeds reference"
+    },
+    "new_budget": {
+      "reference": 2000,
+      "before": 9801,
+      "input_tokens_estimate": 9801,
+      "method": "cl100k_base when cached, otherwise UTF-8/4 fallback; serialized request excluding budget metadata",
+      "provider_input_tokens": null,
+      "over_reference": true,
+      "actions": [
+        "recent cards compressed; directions/outcomes/reasons retained"
+      ],
+      "reason": "required task/state/source or retained failure history exceeds reference"
+    },
+    "old_status": [
+      "partial"
+    ],
+    "new_status": [
+      "partial"
+    ],
+    "local_functions": [
+      [
+        "static void zero_output(float *C, int M, int N) {\n  const size_t n = (",
+        "static void gemm_scalar(const float *A, const float *B, float *C,\n    ",
+        "INLINE_KERNEL void kernel_mr4_full(\n    const float *a0, const float *",
+        "INLINE_KERNEL void kernel_mr4_tail(\n    const float *a0, const float *",
+        "INLINE_KERNEL void kernel_mr1_full(\n    const float *a0, const float *",
+        "INLINE_KERNEL void kernel_mr1_tail(\n    const float *a0, const float *",
+        "static void pack_b_panel(const float *B, float *packed,\n              ",
+        "static int gemm_packed_panelwise(const float *A, const float *B, float",
+        "void gemm_f32(const float *A, const float *B, float *C,\n              "
+      ]
+    ]
+  }
+]

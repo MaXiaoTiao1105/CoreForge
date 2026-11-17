@@ -5,6 +5,7 @@ import numpy as np
 
 KERNEL_ENTRY = "softmax_f32"
 PROTOTYPE = "void softmax_f32(const float* X, float* Y, int rows, int cols)"
+TENSOR_SHAPES = {"X": ("rows", "cols"), "Y": ("rows", "cols")}
 ARGS = [("X", "in"), ("Y", "out"), ("rows", "scalar"), ("cols", "scalar")]
 SHAPE_KEYS = ("rows", "cols")
 DRIVER_SOURCE = "softmax_driver.cpp"
@@ -87,7 +88,7 @@ def BYTES(s):
 
 def export(task_name, label, rows, cols):
     return {"TASK_NAME": task_name, "KERNEL_ENTRY": KERNEL_ENTRY,
-            "PROTOTYPE": PROTOTYPE, "ARGS": ARGS, "SHAPE_KEYS": SHAPE_KEYS,
+            "PROTOTYPE": PROTOTYPE, "ARGS": ARGS, "TENSOR_SHAPES": TENSOR_SHAPES, "SHAPE_KEYS": SHAPE_KEYS,
             "DRIVER_SOURCE": DRIVER_SOURCE, "OPERATOR": OPERATOR,
             "SEMANTICS": SEMANTICS, "REDUCTION_DIM": 1, "LAYOUT": "row_major", "VARIANTS": [{"label": label, "rows": rows, "cols": cols}],
             "SHAPES": {"label": label, "rows": rows, "cols": cols},

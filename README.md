@@ -198,3 +198,5 @@ flowchart LR
 算法路线层、P1/P2/P3 新职责及后续开发顺序见 [09](doc/09_algorithm_routes_and_roadmap.md)。
 
 完整真实模型运行与历史目录组织见 [10](doc/10_run_layout_and_route_validation.md)，统一使用 `bench/run_task.py`。
+
+P1/P2 local context completion and fresh naive GEMM_02/run_05 validation: [report](experiments/planner_context_01/report.md). ARM: 130 tests passed; three real rounds completed, final best 0.926136 ms. Subsequent roadmap stages remain pending.

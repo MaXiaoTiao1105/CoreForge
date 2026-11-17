@@ -13,6 +13,7 @@ PROTOTYPE = (
     "void gemm_f32(const float* A, const float* B, float* C, "
     "int M, int N, int K)"
 )
+TENSOR_SHAPES = {"A": ("M", "K"), "B": ("K", "N"), "C": ("M", "N")}
 ARGS = [("A", "in"), ("B", "in"), ("C", "out"),
         ("M", "scalar"), ("N", "scalar"), ("K", "scalar")]
 

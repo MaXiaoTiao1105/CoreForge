@@ -165,7 +165,7 @@ class RoleContextTests(unittest.TestCase):
                 self.assertNotIn('source', request['output_schema'].get('properties', {}))
         p1 = self.request('P1')['input']['code'][self.start]
         self.assertEqual(len(p1['loop_headers']), 3)
-        self.assertNotIn('inner_fragments', p1)
+        self.assertIn('acc +=', roles.dumps(p1['local_context']))
         p2 = self.request('P2')['input']['code'][self.start]
         self.assertTrue(any('B[' in a for a in p2['array_accesses']))
         self.assertNotIn('inner_fragments', self.request('Supervisor')['input'])

@@ -108,9 +108,11 @@ class SingleCandidateTests(unittest.TestCase):
         card=roles.PLANNER.validate_python(data).strategy()
         self.assertEqual(len(round_loop.sweep.expand_grid(card)),1)
 
-    def test_macro_parser_failure_retains_bounded_code_excerpts(self):
+    def test_macro_parser_failure_retains_complete_recovered_context(self):
         source='#define BODY(x) x ## ??\n' + ('// retained padding\n'*300) + 'void gemm_f32() {for (@invalid) { svmla(); }}'
         view=roles.code_view(source,'P2')
         self.assertEqual(view['status'],'partial')
-        self.assertTrue(view['source_fragments'])
-        self.assertLess(sum(map(len,view['source_fragments'])),len(source))
+        self.assertTrue(view['local_context'])
+        self.assertIn('svmla()',roles.dumps(view['local_context']))
+        self.assertLess(sum(len(row['text']) for row in view['local_context']),len(source))
+        self.assertTrue(view['missing'])
