@@ -58,7 +58,7 @@ class RepairTests(unittest.TestCase):
                 count = sum(r['role'] == 'Coder' for r in requests)
                 return {'status': 'ok', 'language': 'c', 'changes': ['fixed plan'],
                         'source': 'wrong' if count < 3 else runtime_source}
-            return deepcopy(responses[request['role']])
+            return fixtures.fixture_response(request, responses)
         diagnostic = {'stage': 'compile', 'reason': 'bad', 'command': ['gcc']}
         with patch.object(round_loop.sweep, 'preflight_compile', side_effect=[diagnostic, None, None]):
             state = round_loop.execute(self.args, provider=roles.RoleRound(
@@ -97,7 +97,7 @@ class RepairTests(unittest.TestCase):
         requests = []
         def call(request):
             requests.append(request)
-            value = deepcopy(responses[request['role']])
+            value = fixtures.fixture_response(request, responses)
             if request['role'] == 'Coder' and sum(r['role'] == 'Coder' for r in requests) == 2:
                 value['source'] += '\n// confirmation repaired'
             return value

@@ -71,9 +71,38 @@ class Evidence(BaseModel):
     value: JsonValue
 
 
-class Decision(round_loop.Supervisor):
+class Decision(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    parent: Literal["start", "best", "exploration"]
+    action: Literal["continue", "switch"]
+    route_id: Optional[Text] = None
+    planner: Optional[Literal["P1", "P2"]] = None
+    focus: Optional[Text] = None
     diagnosis: Text
     evidence: Annotated[list[Evidence], Field(min_length=1)]
+
+
+class Dispatch(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    planner: Literal["P1", "P2"]
+    focus: Text
+    diagnosis: Text
+    evidence: Annotated[list[Evidence], Field(min_length=1)]
+
+
+def validate_evidence(decision, facts):
+    for evidence in decision.evidence:
+        if evidence.fact not in facts or dumps(evidence.value) != dumps(facts[evidence.fact]):
+            raise ValueError("Supervisor evidence must match an input fact")
+
+
+def parent_versions(admission, directory, parent):
+    versions = {label: row[parent] for label, row in admission["workloads"].items()}
+    for cid in set(versions.values()):
+        path = (directory / admission["versions"][cid]["source"]).resolve()
+        if not path.is_relative_to(directory.resolve()) or round_loop.accept.digest(path) != cid:
+            raise ValueError("parent source snapshot is corrupt")
+    return versions
 
 
 class Code(BaseModel):
@@ -467,7 +496,7 @@ def task_view(task):
 
 
 def build_request(role, state, admission, directory, environment, *, decision=None, card=None,
-                  budget=None, errors=None, single_candidate=True):
+                  budget=None, errors=None, single_candidate=True, stage="before_route"):
     if role not in BUDGETS:
         raise ValueError("role unavailable in single-thread stage")
     task, profile, _, flags, _, context = environment
@@ -489,8 +518,8 @@ def build_request(role, state, admission, directory, environment, *, decision=No
                        {"round": event["round"], "route_id": event["supervisor"]["route_id"],
                         "reason": event.get("route_decision", {}).get("selected", {}).get("reason", "unknown")}
                        for event in state["history"][-3:]]},
-                   "focus": decision["focus"], "parent": decision["parent"],
-                   "parent_versions": {label: row[decision["parent"]] for label, row in admission["workloads"].items()},
+                   "selection_context": decision["diagnosis"], "parent": decision["parent"],
+                   "parent_versions": parent_versions(admission, directory, decision["parent"]),
                    "perf": {label: parent_perf(admission, row[decision["parent"]], label)
                             for label, row in admission["workloads"].items()},
                    "previous_routes": {label: row.get("algorithm_route") for label, row in state["workloads"].items()},
@@ -520,7 +549,21 @@ def build_request(role, state, admission, directory, environment, *, decision=No
         payload["workloads"][label]["version_metadata"] = {
             cid: version_metadata(admission, cid, label) for cid in set(row["versions"].values())}
     if role == "Supervisor":
-        contract = Decision.model_json_schema()
+        if stage not in ("before_route", "after_route"):
+            raise ValueError("unknown Supervisor stage")
+        payload["stage"] = stage
+        payload["route_selection_required"] = any(not row.get("algorithm_route") for row in state["workloads"].values())
+        if stage == "before_route":
+            payload["bound_routes"] = {label: row.get("algorithm_route") for label, row in state["workloads"].items()}
+        else:
+            if not decision or not decision.get("algorithm_route"):
+                raise ValueError("after_route requires a Harness-bound route")
+            payload["parent"] = decision["parent"]
+            payload["parent_versions"] = parent_versions(admission, directory, decision["parent"])
+            payload["selection"] = deepcopy(decision["algorithm_route"])
+            payload["before_route_decision"] = deepcopy(decision["before_route_decision"])
+            payload["route_selection_required"] = False
+        contract = (Dispatch if stage == "after_route" else Decision).model_json_schema()
         evidence_schema = contract["$defs"]["Evidence"]["properties"]
         evidence_schema["fact"] = {"type": "string", "enum": [
             key for key, value in payload["facts"].items()
@@ -532,7 +575,7 @@ def build_request(role, state, admission, directory, environment, *, decision=No
             raise ValueError("only the selected Planner may receive this round")
         payload["focus"] = decision["focus"]
         payload["parent"] = decision["parent"]
-        payload["parent_versions"] = {label: row[decision["parent"]] for label, row in admission["workloads"].items()}
+        payload["parent_versions"] = parent_versions(admission, directory, decision["parent"])
         sources = {}
         for cid in set(payload["parent_versions"].values()):
             path = (directory / admission["versions"][cid]["source"]).resolve()
@@ -621,14 +664,15 @@ class LocalMock:
 
     def __call__(self, request):
         self.calls.append(request["role"])
-        if request["role"] not in self.responses:
+        key = "Supervisor.after_route" if request["role"] == "Supervisor" and request["input"].get("stage") == "after_route" else request["role"]
+        if key not in self.responses:
             raise ValueError(f"mock response missing: {request['role']}")
-        return deepcopy(self.responses[request["role"]])
+        return deepcopy(self.responses[key])
 
 
 def load_mock(path):
     responses = json.loads(path.read_text())
-    if not isinstance(responses, dict) or set(responses) - set(BUDGETS):
+    if not isinstance(responses, dict) or set(responses) - (set(BUDGETS) | {"Supervisor.after_route"}):
         raise ValueError("mock fixture must map supported roles to output JSON")
     code = responses.get("Coder", {})
     if isinstance(code, dict) and "source_file" in code:
@@ -746,33 +790,48 @@ class RoleRound:
         try:
             decision = invoke("Supervisor", TypeAdapter(Decision))
             facts = facts_from(state, admission)
-            for evidence in decision.evidence:
-                if evidence.fact not in facts or dumps(evidence.value) != dumps(facts[evidence.fact]):
-                    raise ValueError("Supervisor evidence must match an input fact")
+            validate_evidence(decision, facts)
             routing = decision.model_dump(include=set(round_loop.Supervisor.model_fields))
-            # P3 selects only at initialization or explicit switch. It never emits a micro plan.
             if any(row.get("must_switch_route") for row in state["workloads"].values()) and routing["action"] != "switch":
                 raise ValueError("Supervisor must request a route switch")
             if routing["action"] == "switch" and routing["parent"] not in ("start", "best"):
                 raise ValueError("switch must restart from start or best")
             needs_route = routing["action"] == "switch" or any(
                 not row.get("algorithm_route") for row in state["workloads"].values())
+            parents = parent_versions(admission, directory, routing["parent"])
+            before = decision.model_dump()
+            dispatch = None
             if needs_route:
+                if any(routing[key] is not None for key in ("planner", "focus", "route_id")):
+                    raise ValueError("before route selection, Planner/focus/route_id must be null")
                 selection = invoke("P3", TypeAdapter(algorithm_routes.Selection),
-                                   decision={**routing, "route_selection_required": True})
+                                   decision={**routing, "diagnosis": decision.diagnosis, "route_selection_required": True})
                 selected = algorithm_routes.validate(environment[0], selection)
-                routing["route_id"] = selected["route_id"]
+                if routing["action"] == "switch" and any(row["route_id"] == selected["route_id"] for row in state["workloads"].values()):
+                    raise ValueError("switch requires a different route_id")
+                routing.update(route_id=selected["route_id"], algorithm_route=selected,
+                               before_route_decision=before)
+                dispatch = invoke("Supervisor", TypeAdapter(Dispatch), artifact_role="Supervisor.after_route",
+                                  stage="after_route", decision=routing)
+                validate_evidence(dispatch, facts)
+                routing.update(planner=dispatch.planner, focus=dispatch.focus)
             else:
                 selected = next(iter(state["workloads"].values()))["algorithm_route"]
                 if routing["route_id"] != selected["route_id"]:
                     raise ValueError("P1/P2 cannot change the fixed algorithm route")
+                round_loop.Supervisor.model_validate(routing)
+            # Fresh attempts never reuse stage outputs; verify the fixed source binding before planning.
+            if parent_versions(admission, directory, routing["parent"]) != parents:
+                raise ValueError("parent binding changed during decision")
             routing["algorithm_route"] = selected
             routing["route_selection_required"] = needs_route
             routing["route_decision"] = {
                 **algorithm_routes.contract(environment[0]), "selected": selected,
-                "parent_versions": {label: row[routing["parent"]] for label, row in admission["workloads"].items()}}
+                "parent_versions": parents, "before_route": before,
+                "p3_called": needs_route, "after_route": dispatch.model_dump() if dispatch else None,
+                "after_route_called": needs_route}
             round_loop.validate_decision(state, routing)
-            card = invoke(decision.planner, PLANNER if self.single_candidate else sweep.CARD, decision=routing)
+            card = invoke(routing["planner"], PLANNER if self.single_candidate else sweep.CARD, decision=routing)
             if isinstance(card, Plan):
                 if card.route_id != selected["route_id"] or card.algorithm_family != selected["family"]:
                     raise ValueError("P1/P2 plan differs from fixed algorithm route")
@@ -780,7 +839,7 @@ class RoleRound:
             task_name = getattr(environment[0], "TASK_NAME", "GEMM_01")
             if card.task != task_name:
                 raise ValueError(f"strategy task {card.task} differs from selected task {task_name}")
-            if card.parent != decision.parent or card.planner != decision.planner:
+            if card.parent != routing["parent"] or card.planner != routing["planner"]:
                 raise ValueError("Supervisor and strategy must use the same parent and Planner")
             template = ""
             if isinstance(card, sweep.Strategy):

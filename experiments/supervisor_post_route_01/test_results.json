@@ -1,0 +1,148 @@
+{
+  "target": "armv8_sve_codex",
+  "baseline": "f3adc4d",
+  "tests": 125,
+  "groups": [
+    {
+      "log": "algorithm_routes.log",
+      "tests": 7,
+      "seconds": 0.698,
+      "result": "passed",
+      "timeout_seconds": 10
+    },
+    {
+      "log": "native_test_both_native_entries_match_python_reference_on_scalar_and_tails.log",
+      "tests": 1,
+      "seconds": 9.429,
+      "result": "passed",
+      "timeout_seconds": 10
+    },
+    {
+      "log": "native_test_candidate_work_is_inside_native_timer_and_thread_env_is_enforced.log",
+      "tests": 1,
+      "seconds": 8.903,
+      "result": "passed",
+      "timeout_seconds": 10
+    },
+    {
+      "log": "native_test_missing_candidate_library_is_a_failure_and_stale_output_is_removed.log",
+      "tests": 1,
+      "seconds": 8.316,
+      "result": "passed",
+      "timeout_seconds": 10
+    },
+    {
+      "log": "native_test_pytorch_native_sample_produces_valid_measurement_and_output.log",
+      "tests": 1,
+      "seconds": 8.588,
+      "result": "passed",
+      "timeout_seconds": 10
+    },
+    {
+      "log": "role_context.log",
+      "tests": 16,
+      "seconds": 1.798,
+      "result": "passed",
+      "timeout_seconds": 10
+    },
+    {
+      "log": "stages.log",
+      "tests": 9,
+      "seconds": 0.697,
+      "result": "passed",
+      "timeout_seconds": 10
+    },
+    {
+      "log": "test_accept.log",
+      "tests": 18,
+      "seconds": 1.239,
+      "result": "passed",
+      "timeout_seconds": 10
+    },
+    {
+      "log": "test_gemm_harness.log",
+      "tests": 7,
+      "seconds": 0.015,
+      "result": "passed",
+      "timeout_seconds": 10
+    },
+    {
+      "log": "test_hw_probe.log",
+      "tests": 6,
+      "seconds": 0.268,
+      "result": "passed",
+      "timeout_seconds": 10
+    },
+    {
+      "log": "test_independent_gemm_tasks.log",
+      "tests": 2,
+      "seconds": 0.068,
+      "result": "passed",
+      "timeout_seconds": 10
+    },
+    {
+      "log": "test_openai_provider.log",
+      "tests": 4,
+      "seconds": 0.002,
+      "result": "passed",
+      "timeout_seconds": 10
+    },
+    {
+      "log": "test_perf_harness.log",
+      "tests": 2,
+      "seconds": 0.0,
+      "result": "passed",
+      "timeout_seconds": 10
+    },
+    {
+      "log": "test_round_loop.log",
+      "tests": 11,
+      "seconds": 0.745,
+      "result": "passed",
+      "timeout_seconds": 10
+    },
+    {
+      "log": "test_route_state.log",
+      "tests": 9,
+      "seconds": 0.008,
+      "result": "passed",
+      "timeout_seconds": 10
+    },
+    {
+      "log": "test_run_layout.log",
+      "tests": 5,
+      "seconds": 0.018,
+      "result": "passed",
+      "timeout_seconds": 10
+    },
+    {
+      "log": "test_single_candidate.log",
+      "tests": 8,
+      "seconds": 0.72,
+      "result": "passed",
+      "timeout_seconds": 10
+    },
+    {
+      "log": "test_softmax_tasks.log",
+      "tests": 3,
+      "seconds": 1.099,
+      "result": "passed",
+      "timeout_seconds": 10
+    },
+    {
+      "log": "test_sweep.log",
+      "tests": 8,
+      "seconds": 0.033,
+      "result": "passed",
+      "timeout_seconds": 10
+    },
+    {
+      "log": "test_validity_repair.log",
+      "tests": 6,
+      "seconds": 2.793,
+      "result": "passed",
+      "timeout_seconds": 10
+    }
+  ],
+  "real_model_run": "pending_credentials"
+}

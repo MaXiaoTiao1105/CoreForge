@@ -36,12 +36,12 @@ class AlgorithmRouteTests(unittest.TestCase):
             responses['P2']['task'] = task.TASK_NAME
             responses['P3'] = self.selection(task)
             responses['Supervisor']['evidence'][0]['value'] = 2
-            call = roles.LocalMock(responses)
+            call = fixtures.FixtureMock(responses)
             output = self.root / task.TASK_NAME; output.mkdir()
             provider = roles.RoleRound(call)
             routing, card, source, _ = provider.prepare(state, admission, self.admission_dir,
                 (task, *self.environment[1:]), output)
-            self.assertEqual(call.calls, ['Supervisor', 'P3', 'P2'])
+            self.assertEqual(call.calls, ['Supervisor', 'P3', 'Supervisor', 'P2'])
             self.assertEqual(source, '')
             updated = round_loop.finish_round(state, routing,
                 {'summary': {'status': 'declined'}, 'configurations': []}, admission)
@@ -51,7 +51,7 @@ class AlgorithmRouteTests(unittest.TestCase):
             updated['history'][-1].update(supervisor=routing, strategy=card.model_dump())
             responses['Supervisor']['route_id'] = 'softmax_rows'
             responses['Supervisor']['evidence'][0]['value'] = 1
-            call = roles.LocalMock(responses)
+            call = fixtures.FixtureMock(responses)
             provider = roles.RoleRound(call)
             provider.prepare(updated, admission, self.admission_dir, (task,*self.environment[1:]),output)
             self.assertEqual(call.calls, ['Supervisor','P2'])
@@ -94,7 +94,7 @@ class AlgorithmRouteTests(unittest.TestCase):
             responses['P2'].update(patch)
             output=self.root/next(iter(patch));output.mkdir()
             with self.assertRaisesRegex(ValueError,'fixed algorithm route'):
-                roles.RoleRound(roles.LocalMock(responses)).prepare(self.state(),self.admission(),self.admission_dir,
+                roles.RoleRound(fixtures.FixtureMock(responses)).prepare(self.state(),self.admission(),self.admission_dir,
                     self.environment,output)
             self.assertEqual(self.measurements,[])
 
@@ -108,13 +108,13 @@ class AlgorithmRouteTests(unittest.TestCase):
         responses['P2']['parent']='start'
         responses['P3']['route_id']='direct'
         output=self.root/'switch';output.mkdir()
-        call=roles.LocalMock(responses)
+        call=fixtures.FixtureMock(responses)
         routing,_,_,_=roles.RoleRound(call).prepare(state,self.admission(),self.admission_dir,self.environment,output)
-        self.assertEqual(call.calls,['Supervisor','P3','P2'])
+        self.assertEqual(call.calls,['Supervisor','P3','Supervisor','P2'])
         self.assertTrue(all(cid==self.start for cid in routing['route_decision']['parent_versions'].values()))
         responses['P3']['route_id']='blocked_ikj'
         with self.assertRaises(ValueError):
-            roles.RoleRound(roles.LocalMock(responses)).prepare(state,self.admission(),self.admission_dir,self.environment,output)
+            roles.RoleRound(fixtures.FixtureMock(responses)).prepare(state,self.admission(),self.admission_dir,self.environment,output)
 
     def test_structurally_incompatible_task_contract_is_rejected(self):
         task=round_loop.accept.harness.load_task(ROOT/'tasks/SOFTMAX_01.py')
@@ -129,7 +129,7 @@ class AlgorithmRouteTests(unittest.TestCase):
         def call(request):
             calls.append(request['role'])
             if request['role']=='Coder':raise RuntimeError('provider timed out')
-            return deepcopy(responses[request['role']])
+            return fixtures.fixture_response(request, responses)
         output=self.root/'coder_cap';output.mkdir()
         for _ in range(3):
             with self.assertRaises(roles.ProviderCallError):

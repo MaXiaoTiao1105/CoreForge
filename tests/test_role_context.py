@@ -14,6 +14,31 @@ import test_round_loop as fixtures
 from test_accept import TASK, FLAGS, result
 
 
+def fixture_response(request, responses):
+    """Adapt historical combined decision fixtures to explicit stage outputs."""
+    value = deepcopy(responses[request['role']])
+    as_text = isinstance(value, str)
+    if as_text:
+        value = json.loads(value)
+    if request['role'] == 'Supervisor':
+        if request['input'].get('stage') == 'after_route':
+            value = {key: value[key] for key in ('planner', 'focus', 'diagnosis', 'evidence')}
+            return roles.dumps(value) if as_text else value
+        if request['input'].get('route_selection_required') or value['action'] == 'switch':
+            value.update(route_id=None, planner=None, focus=None)
+    return roles.dumps(value) if as_text else value
+
+
+class FixtureMock:
+    def __init__(self, responses):
+        self.responses = deepcopy(responses)
+        self.calls = []
+
+    def __call__(self, request):
+        self.calls.append(request['role'])
+        return fixture_response(request, self.responses)
+
+
 class RoleContextTests(unittest.TestCase):
     saved = fixtures.RoundLoopTests.saved
     execute = fixtures.RoundLoopTests.execute
@@ -72,7 +97,7 @@ class RoleContextTests(unittest.TestCase):
             'Coder': {'status': 'ok', 'language': 'c', 'source': self.blocked, 'changes': ['blocked N']}}
 
     def run_roles(self, responses):
-        call = roles.LocalMock(responses)
+        call = FixtureMock(responses)
         state = round_loop.execute(self.args, provider=roles.RoleRound(call, single_candidate=False))
         return state, call
 
@@ -86,13 +111,13 @@ class RoleContextTests(unittest.TestCase):
                 return {'status': 'ok', 'language': 'c',
                         'source': bad if sum(r['role'] == 'Coder' for r in requests) == 1 else self.blocked,
                         'changes': ['repair compiler error']}
-            return deepcopy(responses[request['role']])
+            return fixture_response(request, responses)
         with patch.object(round_loop.sweep, 'preflight_compile', side_effect=[
                 {'status': 'failed', 'stage': 'compile', 'command': ['gcc', 'candidate.c'],
                  'reason': 'svmla_f32: incompatible types'}, None]):
             state = round_loop.execute(self.args, provider=roles.RoleRound(call, enable_preflight=True, single_candidate=False))
         self.assertEqual(state['round'], 1)
-        self.assertEqual([r['role'] for r in requests], ['Supervisor', 'P3', 'P2', 'Coder', 'Coder'])
+        self.assertEqual([r['role'] for r in requests], ['Supervisor', 'P3', 'Supervisor', 'P2', 'Coder', 'Coder'])
         repair = requests[-1]['input']['errors']
         self.assertEqual(repair['stage'], 'compile')
         self.assertNotIn('failed_source', repair)
@@ -108,13 +133,13 @@ class RoleContextTests(unittest.TestCase):
             requests.append(request)
             if request['role'] == 'Coder':
                 return deepcopy(responses['Coder'])
-            return deepcopy(responses[request['role']])
+            return fixture_response(request, responses)
         diagnostic = {'status': 'failed', 'stage': 'compile', 'command': ['gcc'],
                       'reason': 'compiler rejected intrinsic'}
         with patch.object(round_loop.sweep, 'preflight_compile', side_effect=[diagnostic, diagnostic]):
             state = round_loop.execute(self.args, provider=roles.RoleRound(call, enable_preflight=True, single_candidate=False))
         self.assertEqual(state['round'], 1)
-        self.assertEqual([r['role'] for r in requests], ['Supervisor', 'P3', 'P2', 'Coder', 'Coder'])
+        self.assertEqual([r['role'] for r in requests], ['Supervisor', 'P3', 'Supervisor', 'P2', 'Coder', 'Coder'])
         self.assertEqual(state['history'][0]['workloads'][TASK.VARIANTS[0]['label']]['outcome'], 'invalid_candidate')
         self.assertEqual(state['history'][0]['invalid_types'], ['compile_invalid'])
         self.assertEqual(self.measurements, [])
@@ -232,7 +257,7 @@ class RoleContextTests(unittest.TestCase):
 
     def test_r5_invalid_contracts_and_evidence_do_not_mutate_authority(self):
         cases = []
-        for key, value in [('planner', 'P4'), ('extra', 'unexpected'),
+        for key, value in [('action', 'invalid'), ('extra', 'unexpected'),
                            ('evidence', [{'fact': 'made_up', 'value': 100}]),
                            ('evidence', [{'fact': 'remaining_rounds', 'value': 7}])]:
             responses = self.responses()
@@ -268,7 +293,7 @@ class RoleContextTests(unittest.TestCase):
             if blocked:
                 responses['Coder'] = {'status': 'blocked', 'reason': 'requires unsupported ISA'}
             state, call = self.run_roles(responses)
-            self.assertEqual(call.calls, ['Supervisor', 'P3', 'P2'] + (['Coder'] if blocked else []))
+            self.assertEqual(call.calls, ['Supervisor', 'P3', 'Supervisor', 'P2'] + (['Coder'] if blocked else []))
             self.assertEqual(state['round'], 1)
             self.assertTrue(all(w['versions']['best'] == self.start for w in state['workloads'].values()))
             self.assertTrue(all(w['no_improvement_streak'] == 1 for w in state['workloads'].values()))
@@ -279,7 +304,7 @@ class RoleContextTests(unittest.TestCase):
             self.args.run_dir = self.root / role
             # Separate runs must not externally modify a previous run's admission.
             state, call = self.run_roles(self.responses(role))
-            self.assertEqual(call.calls, ['Supervisor', 'P3', role, 'Coder'])
+            self.assertEqual(call.calls, ['Supervisor', 'P3', 'Supervisor', role, 'Coder'])
             self.assertEqual(state['round'], 1)
             event = state['history'][0]
             self.assertTrue((self.args.run_dir / event['role_requests'] / 'Coder.request.json').is_file())
@@ -306,7 +331,7 @@ class RoleContextTests(unittest.TestCase):
         self.assertTrue(before['history'][-1]['failure_summaries'][TASK.VARIANTS[0]['label']])
         response = self.responses(decline=True)
         response['Supervisor']['evidence'][0]['value'] = 6
-        call = roles.LocalMock(response)
+        call = FixtureMock(response)
         with self.assertRaises(ValueError):
             round_loop.execute(self.args, provider=roles.RoleRound(call, single_candidate=False))
         self.assertEqual(call.calls, ['Supervisor'])
@@ -323,7 +348,7 @@ class RoleContextTests(unittest.TestCase):
         response = self.responses(decline=True)
         response['Supervisor']['evidence'][0]['value'] = 1
         self.run_roles(response)
-        call = roles.LocalMock(response)
+        call = FixtureMock(response)
         with self.assertRaisesRegex(ValueError, 'budget exhausted'):
             round_loop.execute(self.args, provider=roles.RoleRound(call, single_candidate=False))
         self.assertEqual(call.calls, [])
@@ -342,7 +367,7 @@ class RoleContextTests(unittest.TestCase):
 
     def test_json_text_boundary_and_missing_mock_response(self):
         responses = self.responses(decline=True)
-        call = roles.LocalMock({k: roles.dumps(v) for k, v in responses.items()})
+        call = FixtureMock({k: roles.dumps(v) for k, v in responses.items()})
         state = round_loop.execute(self.args, provider=roles.RoleRound(call, single_candidate=False))
         self.assertEqual(state['round'], 1)
         with self.assertRaisesRegex(ValueError, 'missing'):

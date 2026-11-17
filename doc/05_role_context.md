@@ -1,8 +1,14 @@
 # 当前角色边界
 
-当前代码调用顺序为 Supervisor →（起点/换路时 P3）→ P1/P2 → Coder：Supervisor 在 P3 之前已经选定 P1/P2。P3 输出独立路线选择，不输出微优化策略卡。
+首次/换路：Supervisor(before_route) → P3 → Harness 校验绑定 → Supervisor(after_route) → P1/P2 → Coder。继续路线：Supervisor(before_route) → P1/P2 → Coder。
 
-2026-11-16 确认的第一步重组**尚未实现**：首次/换路时，P3 选路并经 Harness 绑定后，返回 Supervisor 再决定 P1/P2 和重点；继续当前路线只调用一次 Supervisor。下面的请求、schema 和验收记录不代表该新流程已经通过验证；当前基础与目标差异见 [09](09_algorithm_routes_and_roadmap.md)。
+同一 Supervisor 角色加载 01 的 5.1 Prompt，以 input.stage 和输出 schema 限定阶段。before_route 首次/换路的 planner、focus、route_id 为 null；继续时三个字段必须完整。after_route 只接受 planner、focus、diagnosis、evidence，禁止改变父版本、路线或再次选路。各阶段证据均核对 input.facts。
+
+选路后请求携带绑定路线、理由、适用性、已定父源码 SHA 和原有诊断；只有 Coder 获得全文。两次 Supervisor 请求分别保存在 Supervisor.* 与 Supervisor.after_route.*，calls.jsonl 保持 role=Supervisor，通过 artifact_role 区分；用量分别计入实际成本。
+
+route_decision 增加 before_route、after_route、p3_called、after_route_called；继续时显式记录未调用及 after_route=null。父源码快照在选路前、选路后请求和规划前核验。服务失败保留 attempt，重试从当前权威状态重新进行整轮决策，不跨 attempt 复用阶段；候选开始后仍沿用 pending 阻断与原接纳保护。Coder 上限继续跨 attempt 累计。
+
+本地 mock 使用 `Supervisor` 和 `Supervisor.after_route` 两个响应键，模型角色仍是同一个 Supervisor。历史手写 round-input 保留原接口，旧验收记录仅描述当时行为。新实现与验证见 [本轮报告](../experiments/supervisor_post_route_01/report.md)，流程边界见 [09](09_algorithm_routes_and_roadmap.md)。
 
 # 角色上下文组装与模型调用边界
 

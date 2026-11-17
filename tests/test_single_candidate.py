@@ -29,19 +29,19 @@ class SingleCandidateTests(unittest.TestCase):
         requests = []
         def call(request):
             requests.append(request)
-            return deepcopy(responses[request['role']])
+            return fixtures.fixture_response(request, responses)
         state = round_loop.execute(self.args, provider=roles.RoleRound(call))
-        planner = requests[2]['input']
-        properties=requests[2]['output_schema']['$defs']['Plan']['properties']
+        planner = requests[3]['input']
+        properties=requests[3]['output_schema']['$defs']['Plan']['properties']
         self.assertEqual(properties['task']['enum'],['GEMM_01'])
         self.assertEqual(properties['route_id']['enum'],['blocked_ikj'])
         self.assertEqual(properties['algorithm_family']['enum'],['classical_gemm'])
         for key in ('facts', 'workloads', 'round_budget'):
             self.assertNotIn(key, planner)
-        self.assertEqual([r['role'] for r in requests], ['Supervisor', 'P3', 'P2', 'Coder'])
+        self.assertEqual([r['role'] for r in requests], ['Supervisor', 'P3', 'Supervisor', 'P2', 'Coder'])
         for label, diag in planner['perf'].items():
             self.assertEqual(diag['source_sha256'], planner['parent_versions'][label])
-        self.assertNotIn('parameter_grid', requests[3]['input']['strategy'])
+        self.assertNotIn('parameter_grid', requests[4]['input']['strategy'])
         import json
         rows = [json.loads(line) for line in (self.args.run_dir / 'round_01/results.jsonl').read_text().splitlines()]
         self.assertEqual(sum(row['record_type'] == 'configuration' for row in rows), 1)
@@ -71,7 +71,7 @@ class SingleCandidateTests(unittest.TestCase):
             if request['role'] == 'P2':
                 response.pop('parameter_grid')
                 response['parameters'] = {'CF_BLOCK_N': 128}
-            return response
+            return fixtures.fixture_response(request, {request['role']: response})
         self.args.round_budget = 3
         for _ in range(3):
             state = round_loop.execute(self.args, provider=roles.RoleRound(call))

@@ -44,6 +44,7 @@ def main():
     fixture['P2']['parameter_grid'] = {'CF_BLOCK_N': [32, 128]}
     def response(remaining, route='blocked_ikj', action='continue', parent='best', decline=False, source=None):
         data = deepcopy(fixture)
+        data['Supervisor'].update(data['Supervisor.after_route'])
         data['Supervisor'].update(route_id=route, action=action, parent=parent)
         data['Supervisor']['evidence'] = [{'fact': 'remaining_rounds', 'value': remaining}]
         data['P2']['parent'] = parent
@@ -56,6 +57,9 @@ def main():
         elif source is not None:
             data['P2']['parameter_grid'] = {}
             data['Coder']['source'] = source
+        data['Supervisor.after_route'] = {k: data['Supervisor'][k] for k in ('planner', 'focus', 'diagnosis', 'evidence')}
+        if action == 'switch' or remaining in (8, 1):
+            data['Supervisor'].update(route_id=None, planner=None, focus=None)
         return data
     command('bench/run_gemm.py', ['--candidate', ROOT / 'candidates/gemm_naive.c', '--run-dir', directory / 'start'])
     command('bench/accept.py', ['--results', directory / 'start/results.jsonl', '--state-dir', admission])
@@ -65,7 +69,7 @@ def main():
     event = state['history'][0]
     trace = loop / event['role_requests']
     assert sorted(p.name for p in trace.glob('*.request.json')) == [
-        'Coder.request.json', 'P2.request.json', 'P3.request.json', 'Supervisor.request.json']
+        'Coder.request.json', 'P2.request.json', 'P3.request.json', 'Supervisor.after_route.request.json', 'Supervisor.request.json']
     requests = {role: json.loads((trace / f'{role}.request.json').read_text())
                 for role in ('Supervisor', 'P3', 'P2', 'Coder')}
     for role, request in requests.items():

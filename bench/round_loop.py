@@ -173,7 +173,10 @@ def save(directory, state):
                       "候选算法家族：" + ", ".join(sorted({r["family"] for r in route["candidates"]})),
                       f"选择：{route['selected']['family']} / {route['selected']['route_id']}",
                       "理由：" + route["selected"]["reason"],
-                      "父版本：" + json.dumps(route["parent_versions"], ensure_ascii=False), ""]
+                      "父版本：" + json.dumps(route["parent_versions"], ensure_ascii=False),
+                      "选路前决定：" + json.dumps(route.get("before_route"), ensure_ascii=False),
+                      "P3 调用：" + str(route.get("p3_called", "legacy")),
+                      "选路后调度：" + json.dumps(route.get("after_route"), ensure_ascii=False), ""]
         if event.get("role_requests"):
             path = event["role_requests"]
             lines += [f"角色请求与响应：[{path}]({path}/status.json)；调用记录：[{path}/calls.jsonl]({path}/calls.jsonl)", ""]

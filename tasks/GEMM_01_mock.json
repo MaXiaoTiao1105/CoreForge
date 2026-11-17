@@ -1,10 +1,10 @@
 {
   "Supervisor": {
-    "route_id": "blocked_ikj",
-    "planner": "P2",
+    "route_id": null,
+    "planner": null,
     "parent": "start",
     "action": "continue",
-    "focus": "验证 N 维分块与 i-k-j 访存路线，性能由 Harness 实测",
+    "focus": null,
     "diagnosis": "固定 mock 验证角色交接，优化效果由 Harness 实测",
     "evidence": [
       {
@@ -50,5 +50,16 @@
     "reason": "Stream B and C on contiguous N",
     "applicability": "FP32 row-major no transpose",
     "cross_row_reason": null
+  },
+  "Supervisor.after_route": {
+    "planner": "P2",
+    "focus": "验证 N 维分块与 i-k-j 访存路线，性能由 Harness 实测",
+    "diagnosis": "固定 mock 验证角色交接，优化效果由 Harness 实测",
+    "evidence": [
+      {
+        "fact": "remaining_rounds",
+        "value": 1
+      }
+    ]
   }
 }
