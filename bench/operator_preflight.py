@@ -15,7 +15,8 @@ lib=ctypes.CDLL(sys.argv[1]); f=getattr(lib,sys.argv[5]); p=__import__('pathlib'
 rows,cols=map(int,sys.argv[3:5]); ptr=ctypes.POINTER(ctypes.c_float)
 f.argtypes=[ptr,ptr,ctypes.c_int,ctypes.c_int]; f.restype=None
 x=(ctypes.c_float*(rows*cols)).from_buffer_copy((p/'X.bin').read_bytes())
-y=(ctypes.c_float*(rows*cols))(*([float('nan')]*(rows*cols)))
+y=(ctypes.c_float*(rows*cols))()
+ctypes.memset(ctypes.addressof(y),0xff,ctypes.sizeof(y))
 f(x,y,rows,cols); (p/'Y.bin').write_bytes(bytes(y))
 '''
 
@@ -23,9 +24,9 @@ f(x,y,rows,cols); (p/'Y.bin').write_bytes(bytes(y))
 def check(source_text, environment, directory, timeout):
     task, _, compiler, flags, _, _ = environment
     directory = Path(directory); directory.mkdir(parents=True, exist_ok=False)
-    source = directory / "candidate.c"; library = directory / "candidate.so"
+    source = directory / ("candidate" + harness.source_suffix(flags)); library = directory / "candidate.so"
     source.write_text(source_text); header = directory / "contract.h"
-    header.write_text(task.PROTOTYPE + ";\n")
+    header.write_text(('extern "C" ' if harness.source_suffix(flags) == '.cpp' else '') + task.PROTOTYPE + ';\n')
     records = []; started = time.monotonic(); failure = None
 
     def command(stage, argv):
@@ -42,7 +43,7 @@ def check(source_text, environment, directory, timeout):
 
     try:
         command("compile", [compiler, *harness.candidate_flags(flags), str(source), "-o", str(library), "-lm"])
-        command("abi", [compiler, *flags, "-std=c11", "-fsyntax-only", "-Werror=incompatible-pointer-types", "-include", str(header), str(source)])
+        command("abi", [compiler, *flags, "-std=c++17" if harness.source_suffix(flags) == ".cpp" else "-std=c11", "-fsyntax-only", *([] if harness.source_suffix(flags) == ".cpp" else ["-Werror=incompatible-pointer-types"]), "-include", str(header), str(source)])
         command("symbol", [sys.executable, "-c", "import ctypes,sys;getattr(ctypes.CDLL(sys.argv[1]),sys.argv[2])", str(library), task.KERNEL_ENTRY])
         for index, variant in enumerate(task.VARIANTS):
             data = directory / variant["label"]; data.mkdir()

@@ -20,7 +20,8 @@ ptr=ctypes.POINTER(ctypes.c_float)
 f.argtypes=[ptr,ptr,ptr,ctypes.c_int,ctypes.c_int,ctypes.c_int];f.restype=None
 a=(ctypes.c_float*(m*k)).from_buffer_copy((p/'A.bin').read_bytes())
 b=(ctypes.c_float*(k*n)).from_buffer_copy((p/'B.bin').read_bytes())
-c=(ctypes.c_float*(m*n))(*([float('nan')]*(m*n)))
+c=(ctypes.c_float*(m*n))()
+ctypes.memset(ctypes.addressof(c),0xff,ctypes.sizeof(c))
 f(a,b,c,m,n,k)
 (p/'C.bin').write_bytes(bytes(c))
 '''
@@ -30,11 +31,11 @@ def check(source_text, environment, directory, timeout):
     task, _, compiler, flags, _, _ = environment
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=False)
-    source = directory / 'candidate.c'
+    source = directory / ('candidate' + harness.source_suffix(flags))
     library = directory / 'candidate.so'
     source.write_text(source_text)
     header = directory / 'contract.h'
-    header.write_text(task.PROTOTYPE + ';\n')
+    header.write_text(('extern "C" ' if harness.source_suffix(flags) == '.cpp' else '') + task.PROTOTYPE + ';\n')
     records = []
     started = time.monotonic()
 
@@ -60,8 +61,8 @@ def check(source_text, environment, directory, timeout):
     try:
         command('compile', [compiler, *harness.candidate_flags(flags), str(source),
                             '-o', str(library), '-lm'])
-        command('abi', [compiler, *flags, '-std=c11', '-fsyntax-only',
-                        '-Werror=incompatible-pointer-types', '-include', str(header), str(source)])
+        command('abi', [compiler, *flags, '-std=c++17' if harness.source_suffix(flags) == '.cpp' else '-std=c11', '-fsyntax-only',
+                        *([] if harness.source_suffix(flags) == '.cpp' else ['-Werror=incompatible-pointer-types']), '-include', str(header), str(source)])
         # Resolve the actual, unmodified library before calling it.
         command('symbol', [sys.executable, '-c',
                 'import ctypes,sys;getattr(ctypes.CDLL(sys.argv[1]),"gemm_f32")', str(library)])

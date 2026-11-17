@@ -103,8 +103,10 @@ def load_results(path, task, current_context):
     source_path = (path.parent / source.get("path", "")).resolve()
     if not source_path.is_relative_to(path.parent.resolve()) or not source_path.is_file():
         raise AdmissionError("saved candidate source is missing or outside its run directory")
-    if source_path.suffix != ".c":
-        raise AdmissionError("this CPU harness currently accepts C sources only")
+    if source_path.suffix not in (".c", ".cpp"):
+        raise AdmissionError("this CPU harness accepts .c and .cpp sources")
+    if source_path.suffix != harness.source_suffix(current_context["flags"]):
+        raise AdmissionError("source language differs from evaluation context")
     if digest(source_path) != source.get("sha256"):
         raise AdmissionError("saved candidate source hash differs")
     variants = {}
@@ -151,7 +153,7 @@ def admit(state, run, rows, source, directory, task, evaluate):
     """Pure transition except for immutable source snapshots; commit happens later."""
     updated = deepcopy(state)
     cid = digest(source)
-    saved = directory / "candidates" / f"{cid}.c"
+    saved = directory / "candidates" / f"{cid}{source.suffix}"
     saved.parent.mkdir(exist_ok=True)
     if saved.exists() and digest(saved) != cid:
         raise AdmissionError("stored source snapshot is corrupt")
@@ -264,7 +266,7 @@ def state_lock(directory):
             fcntl.flock(stream, fcntl.LOCK_UN)
 
 
-def prepare_environment(profile_path, cores, task_path=None):
+def prepare_environment(profile_path, cores, task_path=None, language="c"):
     """Shared ARM/profile/resource checks for admission and strategy scans."""
     import torch
     if sys.platform != "linux" or os.uname().machine not in ("aarch64", "arm64"):
@@ -282,7 +284,7 @@ def prepare_environment(profile_path, cores, task_path=None):
     allowed = set(profile["profile"]["cpu"]["available_cpus"])
     if not harness.parse_cores(cores).issubset(allowed):
         raise AdmissionError("CPU resources exceed the hardware profile")
-    compiler, flags = harness.compiler_for(profile)
+    compiler, flags = harness.compiler_for(profile, language)
     torch.set_num_threads(1)
     harness.apply_affinity(cores)
     if set(os.sched_getaffinity(0)) != harness.parse_cores(cores):
@@ -302,7 +304,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         task, profile, compiler, flags, torch, current = prepare_environment(
-            args.hw_profile, args.cores, args.task)
+            args.hw_profile, args.cores, args.task,
+            language=harness.source_language(Path(json.loads(args.results.read_text().splitlines()[0])["source"]["path"])))
         run, rows, source = load_results(args.results.resolve(), task, current)
         directory = args.state_dir.resolve()
         directory.mkdir(parents=True, exist_ok=True)
@@ -318,7 +321,7 @@ def main(argv=None):
             if state["context"] != current:
                 raise AdmissionError("state belongs to another task, environment, or evaluation protocol")
             def evaluate(cid, variant, index):
-                path = directory / "candidates" / f"{cid}.c"
+                path = directory / "candidates" / f"{cid}{harness.source_suffix(flags)}"
                 return measure(task, variant, index, path, profile, compiler, flags,
                                args.cores, args.timeout, torch,
                                harness.build_native_driver(Path(driver_tmp), profile, torch, task))

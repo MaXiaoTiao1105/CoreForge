@@ -143,3 +143,7 @@ The planned context step is implemented: complete relevant local functions and d
 ## Minimal perf and decision-feedback validation (2026-11-17)
 
 Implemented and validated the minimal evidence loop: warmed fixed-call region counts with event quality/context/SHA, actual confirmation magnitudes, concise public hypotheses/alternatives and feedback to the next existing role call. ARM 142 tests passed. GEMM_02/run_06 completed three naive-start rounds with confirmed candidates; final 1.149038 ms, 11.405x versus its naive start and 0.676x versus contemporaneous PyTorch. The third decision used contrary L1 evidence and actively switched route; this does not establish a performance improvement over run_05. Full Top-down metrics, automatic spill proof and causal attribution remain outside this step. [Actual results and limitations](../experiments/perf_decision_feedback_01/report.md).
+
+## C++ candidate support (2026-11-18)
+
+GEMM and Softmax now support C++17 candidates with a fixed extern "C" task ABI, while C11 remains the default for .c starts. The .cpp start selects g++/C++17 for that run; immutable source suffixes, admission/context validation, continuation, preflight/repair and Coder output language stay consistent. Tree-sitter C++ retains relevant namespace/template/linkage context with lexical-analysis limitations. This does not implement Conv2D or Attention. Validation logs and diagnostic scripts are target-local under experiments/local/cpp_candidate_01 and are not committed.

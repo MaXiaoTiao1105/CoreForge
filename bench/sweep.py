@@ -129,7 +129,7 @@ def admit_winners(state, winners, template, run, directory, task, evaluate, temp
     for config in sorted({item["configuration"] for item in winners.values()}):
         selected = {label: item for label, item in winners.items() if item["configuration"] == config}
         sample = next(iter(selected.values()))
-        source = temporary / "selected.c"
+        source = temporary / ("selected" + harness.source_suffix(state["context"]["flags"]))
         source.write_text(materialize(template, sample["parameters"]))
         if accept.digest(source) != sample["source_sha256"]:
             raise accept.AdmissionError("selected configuration source differs")
@@ -138,7 +138,7 @@ def admit_winners(state, winners, template, run, directory, task, evaluate, temp
                     "reason": "another configuration won this workload, or no valid configuration"}
                 for variant in task.VARIANTS}
         candidate_run = {**run, "configuration": config, "parameters": sample["parameters"],
-                         "source": {"path": str(directory / "candidates" / f"{sample['source_sha256']}.c"),
+                         "source": {"path": str(directory / "candidates" / f"{sample['source_sha256']}{source.suffix}"),
                                     "sha256": sample["source_sha256"]}}
         updated = accept.admit(updated, candidate_run, rows, source, directory, task, evaluate)
     return updated
@@ -149,7 +149,7 @@ def write_report(directory, run, configurations, winners, outcomes):
              f"状态：{run['strategy']['status']}；环境：{run['target']}；画像：{run['profile_id']}",
              f"线程：1；CPU：{run['cores']}；容差：{run['tolerance']}",
              f"分支/提交：{run['git_branch']} / {run['git_commit']}",
-             "策略卡：[strategy.json](strategy.json)；模板：[candidates/template.c](candidates/template.c)",
+             f"策略卡：[strategy.json](strategy.json)；模板：[candidate template](candidates/template{harness.source_suffix(run['evaluation_context']['flags'])})",
              f"接纳报告：[{run['state_directory']}/report.md]({run['state_directory']}/report.md)", ""]
     if run["strategy"]["status"] == "decline":
         lines += [f"退卡原因：{run['strategy']['reason']}"]
@@ -174,8 +174,8 @@ def write_report(directory, run, configurations, winners, outcomes):
 
 def validate_template(card, template, suffix):
     if isinstance(card, Strategy):
-        if suffix != ".c":
-            raise ValueError("this sweep accepts C templates only")
+        if suffix not in (".c", ".cpp"):
+            raise ValueError("this sweep accepts .c and .cpp templates")
         # Fixed plans may implement constants directly; only a true grid needs
         # every knob exposed so different configurations can change the source.
         if len(expand_grid(card)) == 1:
@@ -198,9 +198,9 @@ def execute(args, *, environment=None, inputs=None, already_locked=False):
         validate_template(card, template, args.template.suffix)
     else:
         card, template = inputs
-        validate_template(card, template, ".c")
+        validate_template(card, template, harness.source_suffix(environment[3]) if environment else ".c")
     task, profile, compiler, flags, torch, current = (
-        environment if environment is not None else accept.prepare_environment(args.hw_profile, args.cores))
+        environment if environment is not None else accept.prepare_environment(args.hw_profile, args.cores, language="cpp" if harness.source_suffix(json.loads((args.state_dir / "state.json").read_text())["context"]["flags"]) == ".cpp" else "c"))
     task_name = getattr(task, "TASK_NAME", "GEMM_01")
     if card.task != task_name:
         raise ValueError(f"strategy task {card.task} differs from selected task {task_name}")
@@ -221,7 +221,7 @@ def execute(args, *, environment=None, inputs=None, already_locked=False):
         directory = args.run_dir.resolve()
         directory.mkdir(parents=True, exist_ok=False)
         (directory / "candidates").mkdir()
-        (directory / "candidates/template.c").write_text(template)
+        (directory / ("candidates/template" + harness.source_suffix(flags))).write_text(template)
         strategy = card.model_dump()
         (directory / "strategy.json").write_text(json.dumps(strategy, ensure_ascii=False, indent=2) + "\n")
         run = {"record_type": "sweep", "schema_version": 1,
@@ -246,7 +246,7 @@ def execute(args, *, environment=None, inputs=None, already_locked=False):
                 with tempfile.TemporaryDirectory(prefix="coreforge-sweep-") as temporary:
                     temporary = Path(temporary)
                     binary = harness.build_native_driver(temporary, profile, torch, task)
-                    candidate = temporary / "candidate.c"
+                    candidate = temporary / ("candidate" + harness.source_suffix(flags))
                     def measure(source, variant, index):
                         candidate.write_text(source)
                         return accept.measure(task, variant, index, candidate, profile, compiler, flags,
@@ -255,7 +255,7 @@ def execute(args, *, environment=None, inputs=None, already_locked=False):
                     configs, winners = scan(card, template, task, current["flags"], measure, record)
                     def evaluate(cid, variant, index):
                         return accept.measure(task, variant, index,
-                                              state_directory / "candidates" / f"{cid}.c",
+                                              state_directory / "candidates" / f"{cid}{harness.source_suffix(flags)}",
                                               profile, compiler, flags, args.cores, args.timeout, torch, binary)
                     updated = admit_winners(state, winners, template, run, state_directory, task, evaluate, temporary)
                 if winners:

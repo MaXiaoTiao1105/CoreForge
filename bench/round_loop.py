@@ -183,7 +183,7 @@ def save(directory, state):
     lines += ["", "## 历史最优", ""]
     for label, row in state["workloads"].items():
         cid = row["versions"]["best"]
-        lines.append(f"- {label}: [{cid[:12]}]({state['admission_directory']}/candidates/{cid}.c)")
+        lines.append(f"- {label}: [{cid[:12]}]({state['admission_directory']}/candidates/{cid}{accept.harness.source_suffix(state['context']['flags'])})")
     accept.atomic_write(directory / "report.md", "\n".join(lines) + "\n")
 
 
@@ -196,9 +196,11 @@ def execute(args, *, provider=None):
     batch_started_epoch = time.time()
     batch_started_ns = time.monotonic_ns()
     inputs = load_inputs(args.round_input.resolve()) if provider is None else [None]
+    saved_context = json.loads((args.state_dir / "state.json").read_text())["context"]
+    language_options = {"language": "cpp"} if "-std=c++17" in saved_context["flags"] else {}
     environment = accept.prepare_environment(
         args.hw_profile, args.cores,
-        getattr(args, "task", accept.harness.ROOT / "tasks/GEMM_01.py"))
+        getattr(args, "task", accept.harness.ROOT / "tasks/GEMM_01.py"), **language_options)
     admission_directory = args.state_dir.resolve()
     directory = args.run_dir.resolve()
     if directory == admission_directory:

@@ -139,7 +139,19 @@ def git_value(*args: str) -> str | None:
 
 
 def candidate_flags(flags: list[str]) -> list[str]:
-    return [*flags, "-std=c11", "-fPIC", "-shared"]
+    standard = "-std=c++17" if source_suffix(flags) == ".cpp" else "-std=c11"
+    return [*[f for f in flags if not f.startswith("-std=")], standard, "-fPIC", "-shared"]
+
+
+def source_suffix(flags):
+    return ".cpp" if "-std=c++17" in flags else ".c"
+
+
+def source_language(path):
+    suffix = Path(path).suffix
+    if suffix not in (".c", ".cpp"):
+        raise ValueError("candidate source must be .c or .cpp")
+    return "cpp" if suffix == ".cpp" else "c"
 
 
 def native_build_config(profile: dict, torch) -> dict:
@@ -246,12 +258,14 @@ def prepare_variant(task, variant: dict[str, Any], directory: Path, index: int):
     return in_specs, out_specs, groups, timing_dir, timing_reference, timing_inputs
 
 
-def compiler_for(profile: dict[str, Any]) -> tuple[str, list[str]]:
-    compiler = profile.get("profile", {}).get("toolchain", {}).get("c", {}).get("path")
-    compiler = compiler or shutil.which("gcc")
+def compiler_for(profile: dict[str, Any], language="c") -> tuple[str, list[str]]:
+    compiler = profile.get("profile", {}).get("toolchain", {}).get("c++" if language == "cpp" else "c", {}).get("path")
+    compiler = compiler or shutil.which("g++" if language == "cpp" else "gcc")
     if not compiler:
         raise StageError("compile", "gcc was not found")
     flags = list(candidate_bench.FLAGS)
+    if language == "cpp":
+        flags = [f for f in flags if not f.startswith("-std=")] + ["-std=c++17"]
     if profile.get("profile", {}).get("toolchain", {}).get("march_native_ok") is False:
         flags = [flag for flag in flags if flag != "-march=native"]
     return compiler, flags
@@ -507,7 +521,7 @@ def main(argv: list[str] | None = None) -> int:
         task = load_task(task_path)
         run["tolerance"] = task.TOLERANCE
         run["operator"] = getattr(task, "OPERATOR", "gemm")
-        compiler, flags = compiler_for(profile)
+        compiler, flags = compiler_for(profile, source_language(candidate))
         try:
             import torch
         except ImportError as exc:

@@ -23,6 +23,7 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter, model
 import tiktoken
 from tree_sitter import Language, Parser
 import tree_sitter_c
+import tree_sitter_cpp
 
 import round_loop
 import acle_knowledge
@@ -115,7 +116,7 @@ def parent_versions(admission, directory, parent):
 class Code(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     status: Literal["ok"]
-    language: Literal["c"]  # Existing sweep currently compiles C only.
+    language: Literal["c", "cpp"]
     source: Text
     changes: Annotated[list[Text], Field(min_length=1)]
 
@@ -406,10 +407,10 @@ def prompt(role):
     return match[1]
 
 
-def code_view(source, role, entry="gemm_f32"):
+def code_view(source, role, entry="gemm_f32", language="c"):
     """Preserve entry-local logic and lexical dependencies, without alias proofs."""
     data = source.encode()
-    tree = Parser(Language(tree_sitter_c.language())).parse(data)
+    tree = Parser(Language((tree_sitter_cpp if language == "cpp" else tree_sitter_c).language())).parse(data)
     nodes = list(walk(tree.root_node))
     def text(node):
         return data[node.start_byte:node.end_byte].decode()
@@ -421,7 +422,7 @@ def code_view(source, role, entry="gemm_f32"):
         if node.type == "function_definition":
             decl = node.child_by_field_name("declarator")
             while decl is not None and decl.type != "identifier":
-                decl = decl.child_by_field_name("declarator")
+                decl = decl.child_by_field_name("name") if decl.type == "qualified_identifier" else decl.child_by_field_name("declarator")
             if decl is not None:
                 functions[text(decl)] = node
         elif node.type in ("preproc_def", "preproc_function_def"):
@@ -433,7 +434,7 @@ def code_view(source, role, entry="gemm_f32"):
         elif node.type in ("declaration", "type_definition"):
             # Only file-scope declarations (possibly inside preprocessor guards).
             parent = node.parent
-            while parent is not None and parent.type.startswith("preproc_"):
+            while parent is not None and (parent.type.startswith("preproc_") or parent.type in ("declaration_list", "namespace_definition", "linkage_specification", "template_declaration")):
                 parent = parent.parent
             if parent is not None and parent.type == "translation_unit":
                 for child in node.children_by_field_name("declarator"):
@@ -457,6 +458,13 @@ def code_view(source, role, entry="gemm_f32"):
                 selected[name] = node
                 required.update(identifiers(node))
                 changed = True
+    if language == "cpp":
+        for name, node in list(selected.items()):
+            parent = node.parent
+            while parent is not None and parent.type != "translation_unit":
+                if parent.type in ("namespace_definition", "template_declaration", "linkage_specification"):
+                    selected[name] = parent
+                parent = parent.parent
     unique = sorted({(n.start_byte, n.end_byte): n for n in selected.values()}.values(),
                     key=lambda n: n.start_byte)
     calls = sorted({text(n.child_by_field_name("function"))
@@ -676,13 +684,14 @@ def build_request(role, state, admission, directory, environment, *, decision=No
     if role not in BUDGETS:
         raise ValueError("role unavailable in single-thread stage")
     task, profile, _, flags, _, context = environment
+    language = "cpp" if "-std=c++17" in flags else "c"
     hardware = hw_probe.role_view(profile["profile"], role, threads=1, available_cpus=context["cpus"])
     # Full compiler banners/probe stdout are provenance, not useful request input.
     if "toolchain" in hardware:
         original = hardware["toolchain"]
-        hardware["toolchain"] = {"fixed_flags": flags, "language": "c11",
-            "c": {"path": original.get("c", {}).get("path"),
-                  "compile_run": original.get("c", {}).get("compile_run", {}).get("ok")}}
+        hardware["toolchain"] = {"fixed_flags": flags, "language": "c++17" if language == "cpp" else "c11",
+            ("c++" if language == "cpp" else "c"): {"path": original.get("c++" if language == "cpp" else "c", {}).get("path"),
+                  "compile_run": original.get("c++" if language == "cpp" else "c", {}).get("compile_run", {}).get("ok")}}
     payload = {"task": task_view(task), "hardware": hardware,
                "round": state["round"] + 1, "round_budget": state["budget"],
                "facts": facts_from(state, admission), "workloads": {},
@@ -775,13 +784,14 @@ def build_request(role, state, admission, directory, environment, *, decision=No
             else:
                 payload["sources"] = sources
             payload["interface"] = {"prototype": task.PROTOTYPE, "entry": task.KERNEL_ENTRY,
-                "operator": getattr(task, "OPERATOR", "gemm"), "language": "c11",
+                "operator": getattr(task, "OPERATOR", "gemm"), "language": "c++17" if language == "cpp" else "c11",
                 "timing": "native shared driver; internal packing/conversion included; no harness changes"}
             payload["errors"] = errors or {
                 "status": "unknown", "reason": "No compiler/perf diagnostics collected for this parent"}
             contract = CODER.json_schema()
+            contract["$defs"]["Code"]["properties"]["language"]["enum"] = [language]
         else:
-            payload["code"] = {cid: code_view(text, role, task.KERNEL_ENTRY) for cid, text in sources.items()}
+            payload["code"] = {cid: code_view(text, role, task.KERNEL_ENTRY, language) for cid, text in sources.items()}
             if single_candidate:
                 payload.pop("facts")
                 payload.pop("workloads")
@@ -812,7 +822,10 @@ def build_request(role, state, admission, directory, environment, *, decision=No
                         properties["algorithm_family"]["enum"] = [fixed["family"]]
             else:
                 contract = sweep.CARD.json_schema()
-    request = {"role": role, "system": prompt(role), "output_schema": contract, "input": payload}
+    system = prompt(role)
+    if language == "cpp":
+        system += '\nThis run uses C++17 candidates (language="cpp"). Export the exact task entry with extern "C". Preserve the fixed ABI, plan and timing scope; Full source only for Coder.'
+    request = {"role": role, "system": system, "output_schema": contract, "input": payload}
     return fit_budget(request, BUDGETS[role] if budget is None else budget)
 
 
@@ -1094,8 +1107,10 @@ class RoleRound:
                     card = sweep.Decline(schema_version=1, task=getattr(environment[0], "TASK_NAME", "GEMM_01"), planner=card.planner,
                                          parent=card.parent, status="decline", reason="Coder blocked: " + code.reason)
                 else:
+                    if code.language != ("cpp" if "-std=c++17" in environment[3] else "c"):
+                        raise ValueError("Coder language differs from run")
                     template = code.source
-                    sweep.validate_template(card, template, ".c")
+                    sweep.validate_template(card, template, round_loop.accept.harness.source_suffix(environment[3]))
                     if preflight is not None:
                         diagnostic = preflight(card, template)
                         if diagnostic is not None:
@@ -1113,8 +1128,10 @@ class RoleRound:
                                 self.final_failure = diagnostic
                                 template = ""
                             else:
+                                if repaired.language != code.language:
+                                    raise ValueError("repair language differs from run")
                                 template = repaired.source
-                                sweep.validate_template(card, template, ".c")
+                                sweep.validate_template(card, template, round_loop.accept.harness.source_suffix(environment[3]))
                                 final_diagnostic = preflight(card, template)
                                 if final_diagnostic is not None:
                                     self.final_failure = final_diagnostic
@@ -1141,6 +1158,8 @@ class RoleRound:
                     self.final_failure = diagnostic
                     update_status()
                     return None
+                if code.language != ("cpp" if "-std=c++17" in environment[3] else "c"):
+                    raise ValueError("runtime repair language differs from run")
                 failure = preflight(card, code.source) if preflight else None
                 self.final_failure = failure
                 update_status()
