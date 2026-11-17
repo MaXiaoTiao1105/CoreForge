@@ -85,3 +85,7 @@ perf 保持结构化诊断证据，与父源码 SHA 绑定，缺失为 unknown�
 已有路线基础验收见 `experiments/algorithm_route_layer_01/report.md`，两题完整运行见 10；这些结果不作为新 Supervisor 两阶段流程的验收。
 
 Conv2D、Attention 的任务、参考、容差、适用路线及 kernel 后续逐项验收；C++ 支持是第三步，不能据此标记新算子已实现。普通/online Softmax、普通/FlashAttention、直接卷积/im2col/Winograd/FFT 的家族比较属于 P3 职责，目前未实现的 kernel 仍不能选择。
+
+## 两阶段新流程真实验收
+
+GEMM_02/run_04 在 ARM 完成三轮：blocked_ikj/P1 未更快 → 主动换为 packed_gemm/P2 并确认提升 → 继续 packed_gemm/P1 未更快。前两轮均在 P3 绑定后返回同一 Supervisor 安排 Planner，第三轮只有一次 Supervisor。最终 0.663439 ms，对本次起点 1.036957×，对同期 PyTorch 1.045072×；历史最优未被第三轮覆盖。125 项自动测试和真实记录见 [验收报告](../experiments/supervisor_post_route_01/report.md)。

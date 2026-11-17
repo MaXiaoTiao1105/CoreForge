@@ -144,5 +144,13 @@
       "timeout_seconds": 10
     }
   ],
-  "real_model_run": "pending_credentials"
+  "real_model_run": {
+    "status": "completed",
+    "task": "GEMM_02",
+    "run": "runs/armv8_sve_codex/GEMM_02/run_04",
+    "rounds": 3,
+    "budget": 3,
+    "code_commit": "922b836",
+    "evidence": "results.jsonl"
+  }
 }
