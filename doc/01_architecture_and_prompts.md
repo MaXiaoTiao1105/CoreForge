@@ -1,7 +1,7 @@
 # CPU 算子优化工作流：架构与 Prompt
 
 本文件是架构依据；Supervisor/P3 两阶段重组已完成代码与真实验收，简要流程图见 README，当前待办和验收边界见 09 的 2026-11-17 执行计划。
-以下为设计约定，不代表全部已实现。第五节角色 Prompt 供当前代码运行使用；两阶段调度对应 Prompt/schema 已接入，125 项 ARM 测试与 GEMM_02/run_04 真实验证见 supervisor_post_route_01 报告。下一步为 P1/P2 上下文补齐；本次计划更新不修改运行模板。
+Role prompts in section 5 are used by current requests. Two-stage scheduling and P1/P2 context completion are implemented; ARM 130 tests and fresh naive GEMM_02/run_05 validation are recorded in [the current report](../experiments/planner_context_01/report.md). Later roadmap capabilities remain pending.
 
 ## 一、目标与输入
 
@@ -35,7 +35,7 @@ Coder 生成 C/C++，可以选择标准或替代算法、内部布局、目标�
 
 任务准备阶段：生成输入和 PyTorch 参考，建立并测量正确起点；这一阶段不消耗迭代预算。
 
-**当前实现**：Supervisor 先决定出发版本、继续/换路、P1/P2 和重点 → 必要时 P3 选路 → Harness 绑定路线 → 已选定的 P1/P2 → Coder → 评测与记账。P3 返回后没有 Supervisor 再决策，Planner 选择尚未依据最终路线重排。
+**Current implementation**: initial/switch: Supervisor -> P3 -> Harness binding -> same Supervisor -> P1/P2 -> Coder -> Harness; continuation: Supervisor -> P1/P2 -> Coder.
 
 **已接入的两阶段流程**：
 

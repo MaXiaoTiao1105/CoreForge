@@ -1,5 +1,5 @@
 > 当前真实模型入口已改为每轮一个固定计划（parameters 整数映射）、一个候选。
-> 首次/换路时 P3 选路后返回 Supervisor 的重组已实现并完成真实验收；继续当前路线只调用一次 Supervisor。下一小步为 P1/P2 源码与逐张量信息补齐，范围和验收见 09 的 2026-11-17 执行计划；下文约定不代表这些输入已全部交付。
+> Two-stage scheduling and P1/P2 local code / per-tensor context completion are implemented and validated. ARM 130 tests and naive GEMM_02/run_05 results: [validation](../experiments/planner_context_01/report.md). Later roadmap capabilities remain pending.
 > 下文扫参网格描述保留早期实现背景；当前 Planner 不传全局计时/正确性/搜索状态，
 > 只传任务/容差、相关硬件、出发源码片段及绑定的 perf、优化重点和简短尝试摘要。详见 05。
 

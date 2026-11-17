@@ -98,12 +98,14 @@ GEMM_02/run_04 在 ARM 完成三轮：blocked_ikj/P1 未更快 → 主动换为 
 
 | 顺序 | 范围 | 验收边界 |
 |---|---|---|
-| 下一小步 | 补齐 P1/P2 上下文，并从朴素 baseline 开始一次独立真实运行 | 修正张量描述，交付相关函数的完整局部逻辑；检查实际角色请求、源码绑定、解析降级和 token；新 run 不使用旧运行优化源码 |
+| Completed 2026-11-17 | P1/P2 context completion and independent naive-baseline run | ARM 130 tests; GEMM_02/run_05 completed 3/3; [actual validation and limits](../experiments/planner_context_01/report.md) |
 | 随后 | perf 诊断追踪 | 明确采集范围与可比性，按目标 PMU 能力提供少量诊断，记录假设—改动—证据—结果；接纳仍以正确性和端到端确认测量为准 |
 | 再后 | C++ candidate，并逐项接入 Conv2D、Attention | 先验收语言/工具链/固定 ABI/预检及上下文提取，再逐个验收任务语义、参考、容差和评测；不以 C++ 支持代替算子支持 |
 | 之后 | 细化成熟算法路线选择 | 完善结构化路线目录、适用条件、候选筛选和必要参考实现；再议更完整路线预算及回退策略 |
 
-### 下一小步：P1/P2 上下文补齐
+### P1/P2 context completion: original scope (now validated)
+
+> The following gap description records the pre-change state. Current implementation and results are linked above and recorded at the end of this document.
 
 核查依据：`bench/role_context.py` 的 `code_view()` 正常解析成功时 P1 只获得 loop_headers，P2 获得 array_accesses/inner_fragments；`task_view()` 当前把 A/B/C 的 shape 都写成 workload 字段名（如 label/M/N/K），没有表达各张量形状。GEMM_02/run_04 的三个 Planner 请求均为 partial 回退，包含三段源码片段；不能据此断言它们完全看不到计算体，也不能把第三轮退化直接归因于上下文不足。
 
