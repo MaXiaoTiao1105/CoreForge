@@ -10,3 +10,6 @@ profiles/
 
 # Local diagnostics and scratch artifacts; never part of the deliverable.
 experiments/local/
+
+# Target-local context validation logs and derived request artifacts.
+experiments/planner_context_01/artifacts/
