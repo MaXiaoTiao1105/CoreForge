@@ -22,6 +22,19 @@ class SingleCandidateTests(unittest.TestCase):
         data['parameters'] = {'CF_BLOCK_N': [64, 128]}
         with self.assertRaises(ValueError): roles.PLANNER.validate_python(data)
 
+    def test_plan_rejects_strategy_contract_errors_before_conversion(self):
+        data = self.responses()['P2']
+        data['parameters'] = {'CF_BLOCK_N':128}
+        data.pop('parameter_grid')
+        data['changes'] = ['reuse B', 'increase row group']
+        with self.assertRaisesRegex(ValueError, 'coupling_reason'):
+            roles.PLANNER.validate_python(data)
+        data['coupling_reason'] = 'the row group provides the B reuse'
+        self.assertEqual(len(roles.PLANNER.validate_python(data).strategy().changes),2)
+        data['parameters'] = {'not_local':128}
+        with self.assertRaisesRegex(ValueError, 'candidate-local'):
+            roles.PLANNER.validate_python(data)
+
     def test_real_boundary_one_candidate_and_planner_isolation(self):
         responses = self.responses()
         responses['P2']['parameters'] = {'CF_BLOCK_N': 128}
@@ -34,6 +47,7 @@ class SingleCandidateTests(unittest.TestCase):
         planner = requests[3]['input']
         properties=requests[3]['output_schema']['$defs']['Plan']['properties']
         self.assertEqual(properties['task']['enum'],['GEMM_01'])
+        self.assertEqual(properties['coupling_reason'], {'type':'string'})
         self.assertEqual(properties['route_id']['enum'],['blocked_ikj'])
         self.assertEqual(properties['algorithm_family']['enum'],['classical_gemm'])
         for key in ('facts', 'workloads', 'round_budget'):

@@ -130,6 +130,7 @@ Use confirmation_feedback to distinguish effect sizes and sample dispersion from
 固定计划输出 algorithm_family 与 route_id，必须与输入绑定一致；换路需求请退卡交给 Supervisor。
 输出一个 JSON 对象：提出策略或退卡。策略卡包含算法/布局、改动、理由、固定参数、预期影响、风险和验证方式。
 需要布局/分块/指令等耦合改动时可以组合提案，明确为何必须一起验证。
+提案必须填写 coupling_reason 字符串；changes 多于一项时说明为何这些改动需要一起验证，单项改动时说明是单一改动。
 parameters 字段为 CF_ 宏到一个正整数的映射（可为空），不是候选值数组。一次只给一个可执行计划；不展开笛卡尔积搜索。
 无依据时退卡并说明，不输出卡数组或编造收益。
 Provide basis in every successful decision/plan: mode=evidence or exploration; evidence_refs are exact JSON pointers into THIS request starting /input/ (escape ~ as ~0 and / as ~1). Separate observation from hypothesis. State expected_observation, one strongest alternative, selection_reason comparing uncertainty on both sides, previous_assessment of prior relevant attempts, and unknowns. A valid reference proves the fact exists, not that it establishes the proposed cause. Do not request hidden reasoning or write an extended thought process; keep this public rationale concise.
@@ -147,6 +148,7 @@ Choose one principal testable hypothesis. Explain the implementation mechanism a
 检查循环顺序、连续访问、布局转换、packing、分块、对齐和临时空间；未知缓存容量不得硬编码成已知值。
 参数每项选定一个具体值（parameters 字段为整数映射），本轮只生成一个候选。估算收益时包含转换和 packing 成本。
 输出一个策略或退卡的 JSON 对象；允许有理由的跨层组合，说明算法、布局、改动、风险和验证方式。
+提案必须填写 coupling_reason 字符串；changes 多于一项时说明为何这些改动需要一起验证，单项改动时说明是单一改动。
 Provide basis in every successful decision/plan: mode=evidence or exploration; evidence_refs are exact JSON pointers into THIS request starting /input/ (escape ~ as ~0 and / as ~1). Separate observation from hypothesis. State expected_observation, one strongest alternative, selection_reason comparing uncertainty on both sides, previous_assessment of prior relevant attempts, and unknowns. A valid reference proves the fact exists, not that it establishes the proposed cause. Do not request hidden reasoning or write an extended thought process; keep this public rationale concise.
 Choose one principal testable hypothesis. Explain the implementation mechanism and what observable result would weaken it. Counter changes alone cannot prove causality. Use per-call diagnostics only when scope/context/quality match. No global timing/adjudication is provided; assess prior mechanisms only from supplied code and diagnostics.
 

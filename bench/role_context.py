@@ -19,7 +19,7 @@ import time
 import statistics
 from typing import Annotated, Literal, Optional, Union
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter, model_validator
 import tiktoken
 from tree_sitter import Language, Parser
 import tree_sitter_c
@@ -140,6 +140,13 @@ class Plan(sweep.CardBase):
     expected_impact: Text
     risks: Annotated[list[Text], Field(min_length=1)]
     validation: Text
+
+    @model_validator(mode="after")
+    def check_strategy_contract(self):
+        # The fixed plan must satisfy the same coupling/parameter-name rules
+        # before it can be recorded as a validated Planner response.
+        self.strategy()
+        return self
 
     def strategy(self):
         data = self.model_dump(exclude={"parameters", "algorithm_family", "route_id", "basis"})
@@ -792,6 +799,9 @@ def build_request(role, state, admission, directory, environment, *, decision=No
                      "parameters": row["card"].get("parameter_grid", {})}
                     for row in relevant["recent"]]}
                 contract = PLANNER.json_schema()
+                # Strict provider output always supplies a rationale string;
+                # legacy local single-change plans may still omit it.
+                contract["$defs"]["Plan"]["properties"]["coupling_reason"] = {"type": "string"}
                 for schema in contract.get("$defs", {}).values():
                     properties = schema.get("properties", {})
                     if "task" in properties:
