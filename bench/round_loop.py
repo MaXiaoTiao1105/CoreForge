@@ -351,7 +351,8 @@ def execute(args, *, provider=None):
                         for line in path.read_text().splitlines()]
                     current_calls = [json.loads(line) for line in
                         (directory / request_path / "calls.jsonl").read_text().splitlines()]
-                    event["cost"] = {"calls": len(all_calls),
+                    event["cost"] = {"calls": sum(not c.get("reused", False) for c in all_calls),
+                        "reused_stages": sum(c.get("reused", False) for c in all_calls),
                         "role_elapsed_seconds": sum(c["elapsed_seconds"] for c in all_calls),
                         "input_tokens_estimate": sum(c["input"]["input_tokens_estimate"] for c in all_calls),
                         "output_tokens_estimate": sum(c.get("output_tokens_estimate", 0) for c in all_calls),

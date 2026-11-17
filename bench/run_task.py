@@ -87,12 +87,15 @@ def main(argv=None):
     for _ in range(a.round_budget):
         if (base/'loop/state.json').exists() and json.loads((base/'loop/state.json').read_text())['round']>=a.round_budget:break
         # Provider/contract failures are retained; they never silently extend candidate rounds.
+        round_provider = role_context.RoleRound(call, enable_preflight=True,
+            retry_context={"model": provider.model, "reasoning_effort": provider.reasoning_effort,
+                           "base_url": getattr(provider, "base_url", None)})
         for attempt in range(3):
             try:
-                state=round_loop.execute(args,provider=role_context.RoleRound(call,enable_preflight=True));break
+                state=round_loop.execute(args,provider=round_provider);break
             except (ValueError,role_context.ProviderCallError) as exc:
                 print('ATTEMPT_REJECTED',name,type(exc).__name__,str(exc)[:300],flush=True)
-                if attempt==2:raise
+                if attempt==2 or not getattr(exc, "retryable", True):raise
         summarize(base,name,provider.model,provider.reasoning_effort)
         print('ROUND_DONE',name,state['round'],{k:v['outcome'] for k,v in state['history'][-1]['workloads'].items()},flush=True)
     print('COMPLETE',name,str(base),flush=True)

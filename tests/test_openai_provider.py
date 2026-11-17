@@ -36,6 +36,16 @@ def request():
 
 
 class OpenAIProviderTests(unittest.TestCase):
+    def test_permanent_http_errors_are_not_retried(self):
+        for status, expected in ((400, False), (401, False), (404, False),
+                                 (408, True), (429, True), (500, True)):
+            error = RuntimeError('upstream rejected request')
+            error.status_code = status
+            provider = role_context.OpenAIResponses(client=FakeClient(FakeResponses(error=error)))
+            with self.assertRaises(role_context.ProviderCallError) as raised:
+                provider(request())
+            self.assertEqual(raised.exception.retryable, expected)
+
     def test_responses_request_and_usage_are_normalized(self):
         response = SimpleNamespace(output_text='{"ok":true}', usage=SimpleNamespace(
             input_tokens=11, output_tokens=7, total_tokens=18), model="gpt5.6-sol", id="resp_1")

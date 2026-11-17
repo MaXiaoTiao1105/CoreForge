@@ -351,8 +351,12 @@ class OpenAIResponses:
         try:
             response = self.client.responses.create(**kwargs)
         except Exception as exc:
-            raise ProviderCallError(
-                f"OpenAI Responses call failed: {type(exc).__name__}: {str(exc)[:500]}") from exc
+            failure = ProviderCallError(
+                f"OpenAI Responses call failed: {type(exc).__name__}: {str(exc)[:500]}")
+            status = getattr(exc, "status_code", None)
+            failure.retryable = not (isinstance(status, int) and 400 <= status < 500
+                                     and status not in (408, 409, 429))
+            raise failure from exc
         return ProviderResult(
             output=self._response_text(response),
             metadata={"mode": "openai_responses", "provider": "OpenAI",
@@ -875,10 +879,12 @@ def load_mock(path):
 
 class RoleRound:
     """One callable boundary; transcripts are artifacts, never execution authority."""
-    def __init__(self, call, *, enable_preflight=False, single_candidate=True):
+    def __init__(self, call, *, enable_preflight=False, single_candidate=True, retry_context=None):
         self.call = call
         self.enable_preflight = enable_preflight
         self.single_candidate = single_candidate
+        self.retry_context = retry_context
+        self._retry_prefix = []
 
     def prepare(self, state, admission, directory, environment, output, *, preflight=None):
         # Stable attempt numbers allow inspecting/retrying rejected model responses.
@@ -901,7 +907,20 @@ class RoleRound:
         def write_calls():
             (target / "calls.jsonl").write_text("".join(dumps(r) + "\n" for r in records))
 
+        # Only live, validated decision prefixes are reusable. Disk transcripts
+        # remain evidence, never execution authority; Coder/repairs are not cached.
+        scope = dumps({"state": state, "admission": admission,
+                       "context": environment[5], "provider": self.retry_context})
+        cursor = 0
+        pending = None
+
         def invoke(role, validator, *, artifact_role=None, **kwargs):
+            nonlocal cursor, pending
+            # Reaching the next stage means the caller accepted the previous
+            # stage's semantic checks (facts, route, parent, plan bindings).
+            if pending is not None:
+                self._retry_prefix.append(pending)
+                pending = None
             if role == "Coder":
                 prior_calls = sum(
                     json.loads(line).get("role") == "Coder"
@@ -918,7 +937,18 @@ class RoleRound:
             start_ns = time.monotonic_ns()
             elapsed = time.monotonic() - start
             try:
-                result = self.call(deepcopy(request))
+                key = dumps({"scope": scope, "role": artifact_role,
+                             "request": {k: v for k, v in request.items() if k != "budget"}})
+                cached = self._retry_prefix[cursor] if cursor < len(self._retry_prefix) else None
+                if role != "Coder" and cached is not None and cached["key"] == key:
+                    result = ProviderResult(deepcopy(cached["response"]), {
+                        "mode": cached["mode"], "reused": True,
+                        "usage": {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0},
+                        "reused_from": cached["origin"]})
+                else:
+                    del self._retry_prefix[cursor:]
+                    result = self.call(deepcopy(request))
+                cursor += 1
             except Exception as exc:
                 elapsed = time.monotonic() - start
                 records.append({"role": role, "artifact_role": artifact_role, "status": "error", "elapsed_seconds": elapsed,
@@ -928,7 +958,11 @@ class RoleRound:
                     "input": request["budget"], "provider": type(self.call).__name__,
                     "error_type": type(exc).__name__, "error": str(exc)[:500]})
                 write_calls()
-                raise ProviderCallError(f"{role} provider call failed: {str(exc)[:500]}") from exc
+                failure = ProviderCallError(f"{role} provider call failed: {str(exc)[:500]}")
+                failure.retryable = getattr(exc, "retryable", True)
+                records[-1]["retryable"] = failure.retryable
+                write_calls()
+                raise failure from exc
             elapsed = time.monotonic() - start
             if isinstance(result, ProviderResult):
                 response, metadata = result.output, result.metadata
@@ -947,6 +981,7 @@ class RoleRound:
                 "started_monotonic_ns": start_ns, "ended_monotonic_ns": time.monotonic_ns(),
                 "provider_elapsed_seconds": metadata.get("provider_elapsed_seconds", elapsed),
                 "reused": metadata.get("reused", False),
+                "reused_from": metadata.get("reused_from"),
                 "input": request["budget"],
                 "output_tokens_estimate": len(token_encoding().encode(
                     response if isinstance(response, str) else dumps(response), disallowed_special=())),
@@ -975,6 +1010,10 @@ class RoleRound:
                 if metadata.get("mode") == "openai_responses" and role in ("Supervisor", "P3", "P1", "P2") and getattr(validated, "status", None) != "decline" and basis is None:
                     raise ValueError("real decision/plan requires structured basis")
                 records[-1]["validation_status"] = "ok"
+                if role != "Coder" and not metadata.get("reused"):
+                    pending = {"key": key, "response": deepcopy(response),
+                               "mode": metadata.get("mode", "local_call"),
+                               "origin": str((target / f"{artifact_role}.response.json").relative_to(output))}
                 return validated
             except ValueError:
                 records[-1]["validation_status"] = "rejected"
@@ -1015,7 +1054,7 @@ class RoleRound:
                 if routing["route_id"] != selected["route_id"]:
                     raise ValueError("P1/P2 cannot change the fixed algorithm route")
                 round_loop.Supervisor.model_validate(routing)
-            # Fresh attempts never reuse stage outputs; verify the fixed source binding before planning.
+            # Verify live immutable snapshots even when a decision prefix was reused.
             if parent_versions(admission, directory, routing["parent"]) != parents:
                 raise ValueError("parent binding changed during decision")
             routing["algorithm_route"] = selected
