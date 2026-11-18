@@ -61,6 +61,17 @@ class Conv2DTests(unittest.TestCase):
         wrong = self.source.replace("int bias_count)", "long bias_count)")
         self.assertIn(self.check_candidate(shape, inputs, expected, wrong)["stage"], {"abi", "symbol"})
 
+    def test_pointwise_channel_mixing(self):
+        from _conv2d_task import workload
+
+        task = harness.load_task(ROOT / "tasks/CONV2D_02.py")
+        self.assertEqual((task.SHAPES["K"], task.SHAPES["H_out"], task.SHAPES["W_out"]), (1, 16, 16))
+        shape = workload("edge", (1, 2, 1, 2), 1, 1, 1, 0, 1, 1, True)
+        inputs = {"X": np.array([[[[1, 2]], [[3, 4]]]], dtype=np.float32),
+                  "W": np.array([[[[2]], [[-1]]]], dtype=np.float32),
+                  "Bias": np.array([5], dtype=np.float32)}
+        self.assertIsNone(self.check_candidate(shape, inputs, [[[[4, 5]]]]))
+
 
 if __name__ == "__main__":
     unittest.main()
