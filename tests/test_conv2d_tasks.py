@@ -72,6 +72,17 @@ class Conv2DTests(unittest.TestCase):
                   "Bias": np.array([5], dtype=np.float32)}
         self.assertIsNone(self.check_candidate(shape, inputs, [[[[4, 5]]]]))
 
+    def test_stride_and_batch_boundaries(self):
+        from _conv2d_task import workload
+
+        task = harness.load_task(ROOT / "tasks/CONV2D_03.py")
+        self.assertEqual((task.SHAPES["N"], task.SHAPES["stride"], task.SHAPES["H_out"]), (4, 2, 15))
+        shape = workload("edge", (2, 1, 1, 4), 1, 1, 2, 0, 1, 1, True)
+        inputs = {"X": np.array([[[[1, 2, 3, 4]]], [[[5, 6, 7, 8]]]], dtype=np.float32),
+                  "W": np.ones((1, 1, 1, 1), dtype=np.float32),
+                  "Bias": np.array([-1], dtype=np.float32)}
+        self.assertIsNone(self.check_candidate(shape, inputs, [[[[0, 2]]], [[[4, 6]]]]))
+
 
 if __name__ == "__main__":
     unittest.main()
