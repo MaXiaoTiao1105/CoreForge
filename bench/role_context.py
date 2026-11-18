@@ -670,7 +670,8 @@ def task_view(task):
         buffers[name] = {"access": "read" if access == "in" else "write",
                          "shape": list(dims) if dims else "unknown", "workloads": workloads,
                          "stride_unit": "elements", "dtype": "float32", "itemsize_bytes": 4,
-                         "layout": "contiguous row_major", "broadcast": False, "transpose": False,
+                         "layout": "contiguous row_major",
+                         "broadcast": name in getattr(task, "BROADCAST_BUFFERS", ()), "transpose": False,
                          "provenance": "task.TENSOR_SHAPES and workload; external ABI only" if dims else "unknown"}
     return {"name": getattr(task, "TASK_NAME", "GEMM_01"),
             "operator": getattr(task, "OPERATOR", "gemm"),

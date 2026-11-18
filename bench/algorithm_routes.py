@@ -46,6 +46,17 @@ def contract(task):
             {"route_id": "conv2d_im2col", "family": "lowered_conv2d", "available": True,
              "conditions": "Lower patches per group; use hand-written matrix products; measure all workspace and packing",
              "access": "lowered_patches"}]
+    elif operator == "attention":
+        structure = {"operator": operator, "layout": "BHLD",
+                     "reduction_axis": "D for scores; Lkv for softmax and weighted V",
+                     "preferred_access": "contiguous_head_dimension"}
+        routes = [
+            {"route_id": "sdpa_standard", "family": "standard_sdpa", "available": True,
+             "conditions": "Separate score, stable softmax and weighted V stages; respect head mapping and masks",
+             "access": "scores_then_weighted_values"},
+            {"route_id": "sdpa_online", "family": "online_sdpa", "available": True,
+             "conditions": "Maintain running max and normalizer over visible keys; include scratch allocation",
+             "access": "streaming_key_value"}]
     elif operator == "gemm":
         structure = {"operator": operator, "layout": "row_major", "transpose": False,
                      "reduction_axis": "K", "preferred_access": "contiguous_N"}
