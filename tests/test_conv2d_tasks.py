@@ -94,6 +94,20 @@ class Conv2DTests(unittest.TestCase):
                   "Bias": np.empty(0, dtype=np.float32)}
         self.assertIsNone(self.check_candidate(shape, inputs, [[[[3, 3]], [[12, 12]]]]))
 
+    def test_groups_dilation_and_padded_border(self):
+        from _conv2d_task import workload
+
+        task = harness.load_task(ROOT / "tasks/CONV2D_05.py")
+        self.assertEqual((task.SHAPES["groups"], task.SHAPES["dilation"], task.SHAPES["H_out"]), (2, 3, 7))
+        shape = workload("edge", (1, 4, 3, 4), 2, 2, 1, 1, 3, 2, False)
+        inputs = {"X": np.broadcast_to(np.arange(1, 5, dtype=np.float32), (1, 4, 3, 4)).copy(),
+                  "W": np.ones((2, 2, 2, 2), dtype=np.float32),
+                  "Bias": np.empty(0, dtype=np.float32)}
+        inputs["X"][:, 2:] *= 2
+        self.assertIsNone(self.check_candidate(shape, inputs,
+                                              [[[[6, 10, 4], [6, 10, 4]],
+                                                [[12, 20, 8], [12, 20, 8]]]]))
+
 
 if __name__ == "__main__":
     unittest.main()
