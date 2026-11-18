@@ -78,6 +78,18 @@ class AttentionTests(unittest.TestCase):
         inputs["V"][0, 0, :, 0] = [0, 0, 9]
         self.check_candidate(shape, inputs, [[[[3]]]])
 
+    def test_gqa_maps_consecutive_query_heads_to_one_kv_head(self):
+        from _attention_task import workload
+
+        task = harness.load_task(ROOT / "tasks/ATTENTION_04.py")
+        self.assertEqual((task.SHAPES["Hq"], task.SHAPES["Hkv"], task.SHAPES["Lkv"]), (32, 8, 385))
+        self.assertTrue(task.SHAPES["enable_gqa"])
+        shape = workload("edge", (1, 8, 2, 1, 3, 1))
+        inputs = self.task.get_inputs(np.random.default_rng(17), shape)
+        inputs["Q"].fill(0)
+        inputs["V"][0, :, :, 0] = [[0, 0, 9], [0, 0, 45]]
+        self.check_candidate(shape, inputs, np.array([3] * 4 + [15] * 4).reshape(1, 8, 1, 1))
+
 
 if __name__ == "__main__":
     unittest.main()
