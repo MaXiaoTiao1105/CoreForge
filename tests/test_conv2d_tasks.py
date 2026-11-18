@@ -83,6 +83,17 @@ class Conv2DTests(unittest.TestCase):
                   "Bias": np.array([-1], dtype=np.float32)}
         self.assertIsNone(self.check_candidate(shape, inputs, [[[[0, 2]]], [[[4, 6]]]]))
 
+    def test_depthwise_channel_isolation_and_zero_padding(self):
+        from _conv2d_task import workload
+
+        task = harness.load_task(ROOT / "tasks/CONV2D_04.py")
+        self.assertEqual((task.SHAPES["groups"], task.SHAPES["padding"], task.SHAPES["bias_count"]), (32, 1, 0))
+        shape = workload("edge", (1, 2, 1, 2), 2, 3, 1, 1, 1, 2, False)
+        inputs = {"X": np.array([[[[1, 2]], [[5, 7]]]], dtype=np.float32),
+                  "W": np.ones((2, 1, 3, 3), dtype=np.float32),
+                  "Bias": np.empty(0, dtype=np.float32)}
+        self.assertIsNone(self.check_candidate(shape, inputs, [[[[3, 3]], [[12, 12]]]]))
+
 
 if __name__ == "__main__":
     unittest.main()
