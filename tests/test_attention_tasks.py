@@ -90,6 +90,26 @@ class AttentionTests(unittest.TestCase):
         inputs["V"][0, :, :, 0] = [[0, 0, 9], [0, 0, 45]]
         self.check_candidate(shape, inputs, np.array([3] * 4 + [15] * 4).reshape(1, 8, 1, 1))
 
+    def test_padding_mask_hides_last_keys_for_all_heads_and_queries(self):
+        from _attention_task import workload
+
+        task = harness.load_task(ROOT / "tasks/ATTENTION_05.py")
+        shape = task.SHAPES
+        self.assertEqual((shape["Lq"], shape["Lkv"], shape["masked_keys"]), (64, 513, 16))
+        mask = task.get_inputs(np.random.default_rng(17), shape)["Mask"]
+        np.testing.assert_array_equal(mask[..., :497], np.zeros((1, 1, 1, 497)))
+        self.assertTrue(np.isneginf(mask[..., 497:]).all())
+        self.assertTrue(role_context.task_view(task)["buffers"]["Mask"]["broadcast"])
+
+        shape = workload("edge", (1, 2, 2, 2, 5, 1), masked_keys=2)
+        inputs = self.task.get_inputs(np.random.default_rng(17), shape)
+        inputs["Q"].fill(1)
+        inputs["K"].fill(0)
+        inputs["K"][..., -2:, :].fill(1000)
+        inputs["V"][0, 0, :, 0] = [1, 2, 6, 100, 100]
+        inputs["V"][0, 1, :, 0] = [2, 4, 12, -100, -100]
+        self.check_candidate(shape, inputs, [[[[3], [3]], [[6], [6]]]])
+
 
 if __name__ == "__main__":
     unittest.main()
