@@ -416,8 +416,8 @@ def evaluate_variant(task, variant, index, *, work_dir: Path, candidate: Path,
     if built.returncode:
         raise StageError("compile", (built.stderr or built.stdout or "compiler failed")[-2000:])
     symbols = check_candidate_symbols(library, timeout)
-    record["compile"] = {"ok": True, "flags": fixed_flags, "external_symbols": symbols,
-                         "implementation_policy": "handwritten"}
+    record["compile"] = {"ok": True, "flags": fixed_flags}
+    record["implementation"] = {"policy": "handwritten", "external_symbols": symbols}
     binary = native_binary or build_native_driver(work_dir, {}, torch, task)
     errors = {"candidate": 0.0, "pytorch": 0.0}
     for group_dir, reference in groups:

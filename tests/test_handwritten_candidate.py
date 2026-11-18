@@ -1,6 +1,7 @@
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 import sys
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'bench'))
 import candidate_policy as policy
@@ -46,3 +47,17 @@ class HandwrittenPolicyTests(unittest.TestCase):
    with tempfile.TemporaryDirectory() as d:
     failure=(gemm_preflight if name=='gemm' else operator_preflight).check((ROOT/'candidates'/f'{name}_naive.cpp').read_text(),(task,{},compiler,flags,None,{}),Path(d)/'check',2)
     self.assertIsNone(failure)
+
+ def test_real_measurement_record_is_accepted_with_separate_policy_metadata(self):
+  # Keep real source compilation and symbol inspection; replace only native
+  # measurements so the admission-format regression stays under ten seconds.
+  import accept
+  task=harness.load_task(ROOT/'tasks/GEMM_02.py');variant={'label':'tiny','M':3,'N':7,'K':5};task.VARIANTS=[variant]
+  compiler,flags=harness.compiler_for({},'cpp')
+  with tempfile.TemporaryDirectory() as d:
+   work=Path(d);source=ROOT/'candidates/gemm_naive.cpp'
+   with patch.object(harness,'native_run',return_value='fixture'),patch.object(harness,'check_outputs',return_value=0.0),patch.object(harness,'parse_sample',return_value=(10.0,1)),patch.object(harness,'parse_runtime',return_value={'threads':1,'interop_threads':1,'openblas_threads':1}):
+    row=harness.evaluate_variant(task,variant,0,work_dir=work,candidate=source,compiler=compiler,flags=flags,cores=None,timeout=2,torch=None,native_binary=work/'unused',collect_perf=False)
+   self.assertEqual(row['compile'],{'ok':True,'flags':harness.candidate_flags(flags)})
+   self.assertEqual(row['implementation']['policy'],'handwritten')
+   self.assertTrue(accept.valid_result(row,variant,0,harness.candidate_flags(flags),task))
