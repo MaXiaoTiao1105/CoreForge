@@ -106,6 +106,7 @@ flowchart LR
 | [hw_probe.py](scripts/hw_probe.py) | Linux ARM 硬件画像、工具链探测与角色切片 | 在目标服务器采集；用法与验收见 02 |
 | [四轮 naive C++ 实测](experiments/naive_cpp_four_round_01/report.md) | 八题结果、成本、证据与计时漂移；机器数据见同目录 results.json | 查看最新验收 |
 | [11_conv2d_attention_handoff.md](doc/11_conv2d_attention_handoff.md) | 官方场景候选、待确认边界和新会话 prompt | 下一阶段开始前 |
+| [12_benchmark_task_list.md](doc/12_benchmark_task_list.md) | 统一18题：已有GEMM/Softmax八题与待确认Conv2D/Attention各五题，逐题规格、来源、选题理由及改编 | 确认扩展题单与逐题实施前 |
 | [AGENTS.md](AGENTS.md) | 项目协作、测试、版本管理和简洁输出规则 | 每次任务遵循 |
 
 架构以 01 为准；01–04 已同步本次确认的阶段范围。旧架构文档已删除，其内容可从初始 Git 快照追溯。
@@ -194,7 +195,7 @@ flowchart LR
 
 P1/P2 上下文、最小 perf/决策反馈和 GEMM/Softmax C++ 支持已完成；Conv2D、Attention 尚未实现。建议先做一题来源明确的 Conv2D，再做一题边界明确的 Attention；每题先对齐 workload、参考算子、容差、ABI、naive 源码及验收样例，再按“小步实现 → ARM 验证 → 提交”推进。
 
-本次仅整理 [PyTorch/KernelBench 场景候选与新会话 prompt](doc/11_conv2d_attention_handoff.md)，尚未批准其中的新 shape、任务编号、付费轮数或模型运行。角色隔离、显式预算、双次确认、修复限额及 best 保护继续有效；原始 run 和诊断脚本保留在目标环境，不进入本次 Git 归档。
+最新选题建议见 [统一评测题单](doc/12_benchmark_task_list.md)：保留已有 GEMM 四题、Softmax 四题，拟新增 Conv2D 五题、纯 SDPA Attention 五题；逐题列明规格、选择理由、固定来源及 CPU 移植/选项改编。新题均待用户确认后逐项实现，目前未注册任务或启动运行；此前的 [场景调查与新会话入口](doc/11_conv2d_attention_handoff.md) 保留作调查记录。角色隔离、显式预算、双次确认、修复限额及 best 保护继续有效；真实模型 API 与轮数另行确认。
 
 ## Vibe coding 约定
 
