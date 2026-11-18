@@ -11,13 +11,30 @@ import run_gemm as harness
 
 WORKER = r'''import ctypes,sys,resource
 resource.setrlimit(resource.RLIMIT_CORE,(0,0))
-lib=ctypes.CDLL(sys.argv[1]); f=getattr(lib,sys.argv[5]); p=__import__('pathlib').Path(sys.argv[2])
-rows,cols=map(int,sys.argv[3:5]); ptr=ctypes.POINTER(ctypes.c_float)
-f.argtypes=[ptr,ptr,ctypes.c_int,ctypes.c_int]; f.restype=None
-x=(ctypes.c_float*(rows*cols)).from_buffer_copy((p/'X.bin').read_bytes())
-y=(ctypes.c_float*(rows*cols))()
-ctypes.memset(ctypes.addressof(y),0xff,ctypes.sizeof(y))
-f(x,y,rows,cols); (p/'Y.bin').write_bytes(bytes(y))
+import json
+from pathlib import Path
+lib = ctypes.CDLL(sys.argv[1])
+directory = Path(sys.argv[2])
+description = json.loads(sys.argv[3])
+function = getattr(lib, description["entry"])
+function.argtypes = [ctypes.c_int if kind == "scalar" else ctypes.POINTER(ctypes.c_float)
+                     for _, kind, _ in description["args"]]
+function.restype = None
+args = []
+outputs = {}
+for name, kind, value in description["args"]:
+    if kind == "scalar":
+        args.append(value)
+    elif kind == "in":
+        args.append((ctypes.c_float * value).from_buffer_copy((directory / f"{name}.bin").read_bytes()) if value else None)
+    else:
+        output = (ctypes.c_float * value)()
+        ctypes.memset(ctypes.addressof(output), 0xff, ctypes.sizeof(output))
+        outputs[name] = output
+        args.append(output)
+function(*args)
+for name, output in outputs.items():
+    (directory / f"{name}.bin").write_bytes(bytes(output))
 '''
 
 
@@ -53,9 +70,14 @@ def check(source_text, environment, directory, timeout):
             refs = task.get_reference(inputs, variant)
             for name, kind in task.ARGS:
                 if kind == "in": np.ascontiguousarray(inputs[name], dtype=np.float32).tofile(data / f"{name}.bin")
-            command("smoke", [sys.executable, "-c", WORKER, str(library), str(data),
-                              *[str(variant[k]) for k in task.SHAPE_KEYS], task.KERNEL_ENTRY])
-            out_specs = [(name, np.asarray(refs[name]).size) for name, kind in task.ARGS if kind == "out"]
+            in_specs, out_specs = harness.output_specs(task, inputs, refs)
+            sizes = {**dict(in_specs), **dict(out_specs)}
+            description = {
+                "entry": task.KERNEL_ENTRY,
+                "args": [(name, kind, int(variant[name]) if kind == "scalar" else sizes[name])
+                         for name, kind in task.ARGS],
+            }
+            command("smoke", [sys.executable, "-c", WORKER, str(library), str(data), json.dumps(description)])
             harness.check_outputs(task, data, refs, out_specs, stage="correctness", variant=variant)
     except harness.StageError as exc:
         failure = {"status": "failed", "stage": exc.stage, "reason": exc.reason,

@@ -659,7 +659,13 @@ def task_view(task):
         workloads = {}
         for variant in task.VARIANTS:
             shape = [variant[d] for d in dims] if dims else "unknown"
-            strides = [shape[1], 1] if isinstance(shape, list) and len(shape) == 2 else "unknown"
+            strides = "unknown"
+            if isinstance(shape, list):
+                step = 1
+                strides = []
+                for size in reversed(shape):
+                    strides.insert(0, step)
+                    step *= max(size, 1)
             workloads[variant["label"]] = {"shape": shape, "stride": strides}
         buffers[name] = {"access": "read" if access == "in" else "write",
                          "shape": list(dims) if dims else "unknown", "workloads": workloads,

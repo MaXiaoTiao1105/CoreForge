@@ -192,8 +192,16 @@ def native_build_config(profile: dict, torch) -> dict:
 def evaluation_context(task_path, profile, cores, compiler, flags, torch, task=None):
     driver = NATIVE_DRIVER if task is None else Path(__file__).with_name(
         getattr(task, "DRIVER_SOURCE", "gemm_driver.cpp"))
+    contract_source = getattr(task, "CONTRACT_SOURCE", None)
+    driver_headers = getattr(task, "DRIVER_HEADERS", ())
     return {
         "task_sha256": hashlib.sha256(Path(task_path).read_bytes()).hexdigest(),
+        **({"task_contract_sha256": hashlib.sha256(Path(contract_source).read_bytes()).hexdigest()}
+           if contract_source else {}),
+        **({"driver_header_sha256": {name: hashlib.sha256(driver.with_name(name).read_bytes()).hexdigest()
+                                      for name in driver_headers}} if driver_headers else {}),
+        **({"output_allocation": "inside both native calls; output release within each timed iteration"}
+           if getattr(task, "ALLOCATES_OUTPUT", False) else {}),
         "profile_id": profile.get("profile_id"),
         "target": profile.get("target"), "threads": 1,
         "cpus": sorted(parse_cores(cores)),
@@ -498,9 +506,13 @@ def write_report(path: Path, run: dict[str, Any], variants: list[dict[str, Any]]
         lines.append(row)
     lines += ["", f"结果：{'pass' if run['all_ok'] else 'fail'}"]
     lines += ["", f"计时协议：{run.get('timing_protocol', 'not_started')}；同一 C++ 驱动，CLOCK_MONOTONIC，50ms 自适应样本，2 轮预热，9 组交替取中位数。",
-              "基线与候选均通过同一原生 driver；双方预分配输出。",
-              "计入算子调用、内部 packing/布局转换及工作空间；排除 Python、进程启动、数据读写、Tensor 包装、输出分配及 InferenceMode 设置。",
-              "加速比 = PyTorch / candidate；大于 1 才表示超过 PyTorch。"]
+              "基线和候选使用同一原生驱动。"]
+    if run.get("allocates_output"):
+        lines += ["双方在完整调用中分配输出，每次迭代结束释放输出。"]
+    else:
+        lines += ["双方在计时前预分配输出。"]
+    lines += ["计时包含算子调用和内部 packing、布局转换及工作空间。输入准备、文件读写和 InferenceMode 设置在计时前后完成。",
+              "加速比 = PyTorch / candidate，大于 1 表示超过 PyTorch。"]
     backend = run.get("baseline_backend", {})
     lines += [f"PyTorch：{backend.get('torch_version', 'unknown')}；链接后端：" +
               "; ".join(backend.get("linked_libraries", [])),
@@ -545,6 +557,8 @@ def main(argv: list[str] | None = None) -> int:
         task = load_task(task_path)
         run["tolerance"] = task.TOLERANCE
         run["operator"] = getattr(task, "OPERATOR", "gemm")
+        if getattr(task, "ALLOCATES_OUTPUT", False):
+            run["allocates_output"] = True
         compiler, flags = compiler_for(profile, source_language(candidate))
         try:
             import torch
@@ -559,6 +573,13 @@ def main(argv: list[str] | None = None) -> int:
                 task_path, profile, args.cores, compiler, flags, torch, task)
         with tempfile.TemporaryDirectory(prefix="coreforge-gemm-", dir=run_dir) as temp:
             work_dir = Path(temp)
+            if getattr(task, "START_PREFLIGHT", False):
+                import operator_preflight
+                failure = operator_preflight.check(
+                    candidate.read_text(), (task, profile, compiler, flags, torch, {}),
+                    run_dir / "preflight", args.timeout)
+                if failure is not None:
+                    raise StageError(failure["stage"], failure["reason"])
             native_binary = build_native_driver(work_dir, profile, torch, task)
             for index, variant in enumerate(task.VARIANTS):
                 try:

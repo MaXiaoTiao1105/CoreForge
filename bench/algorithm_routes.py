@@ -36,6 +36,16 @@ def contract(task):
              "access": "cross_rows"},
             {"route_id": "softmax_online", "family": "online_softmax", "available": False,
              "conditions": "Deferred; no online kernel in this stage", "access": "contiguous_cols"}]
+    elif operator == "conv2d":
+        structure = {"operator": operator, "layout": "NCHW/OIHW",
+                     "reduction_axis": "Cin_per_group, Kh, Kw", "preferred_access": "contiguous_width"}
+        routes = [
+            {"route_id": "conv2d_direct", "family": "direct_conv2d", "available": True,
+             "conditions": "Direct cross-correlation with the fixed group, stride, padding and dilation",
+             "access": "spatial_window"},
+            {"route_id": "conv2d_im2col", "family": "lowered_conv2d", "available": True,
+             "conditions": "Lower patches per group; use hand-written matrix products; measure all workspace and packing",
+             "access": "lowered_patches"}]
     elif operator == "gemm":
         structure = {"operator": operator, "layout": "row_major", "transpose": False,
                      "reduction_axis": "K", "preferred_access": "contiguous_N"}

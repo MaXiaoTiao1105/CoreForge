@@ -1,0 +1,66 @@
+"""ARM contract and semantic edge checks for Conv2D benchmark tasks."""
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "bench"))
+import operator_preflight
+import role_context
+import run_gemm as harness
+
+
+class Conv2DTests(unittest.TestCase):
+    def setUp(self):
+        self.task = harness.load_task(ROOT / "tasks/CONV2D_01.py")
+        self.source = (ROOT / "candidates/conv2d_naive.cpp").read_text()
+
+    def check_candidate(self, shape, inputs, expected, source=None):
+        reference = self.task.get_reference(inputs, shape)["Y"]
+        np.testing.assert_array_equal(reference, expected)
+        self.task.VARIANTS = [shape]
+        self.task.get_inputs = lambda rng, variant: inputs
+        compiler, flags = harness.compiler_for({}, "cpp")
+        with tempfile.TemporaryDirectory() as directory:
+            return operator_preflight.check(
+                self.source if source is None else source,
+                (self.task, {}, compiler, flags, None, {}),
+                Path(directory) / "preflight", 4)
+
+    def test_registered_conv3x3_contract(self):
+        view = role_context.task_view(self.task)
+        expected = {"X": ([1, 256, 16, 16], [65536, 256, 16, 1]),
+                    "W": ([256, 256, 3, 3], [2304, 9, 3, 1]),
+                    "Bias": ([256], [1]),
+                    "Y": ([1, 256, 14, 14], [50176, 196, 14, 1])}
+        for name, (shape, stride) in expected.items():
+            self.assertEqual(view["buffers"][name]["workloads"]["conv3x3"], {"shape": shape, "stride": stride})
+        self.assertEqual(self.task.TOLERANCE, {"rtol": 1e-4, "atol": 1e-5})
+
+    def test_bias_and_unflipped_kernel(self):
+        from _conv2d_task import workload
+
+        shape = workload("edge", (1, 1, 2, 3), 1, 2, 1, 0, 1, 1, True)
+        inputs = {"X": np.array([[[[1, 2, 3], [4, 5, 6]]]], dtype=np.float32),
+                  "W": np.array([[[[1, 2], [3, 4]]]], dtype=np.float32),
+                  "Bias": np.array([2], dtype=np.float32)}
+        self.assertIsNone(self.check_candidate(shape, inputs, [[[[39, 49]]]]))
+
+    def test_zero_input_and_wrong_abi_rejection(self):
+        from _conv2d_task import workload
+
+        shape = workload("edge", (1, 1, 2, 2), 2, 2, 1, 0, 1, 1, True)
+        inputs = {"X": np.zeros((1, 1, 2, 2), dtype=np.float32),
+                  "W": np.ones((2, 1, 2, 2), dtype=np.float32),
+                  "Bias": np.array([-2, 3], dtype=np.float32)}
+        expected = [[[[-2]], [[3]]]]
+        self.assertIsNone(self.check_candidate(shape, inputs, expected))
+        wrong = self.source.replace("int bias_count)", "long bias_count)")
+        self.assertIn(self.check_candidate(shape, inputs, expected, wrong)["stage"], {"abi", "symbol"})
+
+
+if __name__ == "__main__":
+    unittest.main()
