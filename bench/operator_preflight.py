@@ -42,7 +42,9 @@ def check(source_text, environment, directory, timeout):
             entry["elapsed_seconds"] = time.monotonic() - start
 
     try:
+        harness.check_candidate_source(source_text)
         command("compile", [compiler, *harness.candidate_flags(flags), str(source), "-o", str(library), "-lm"])
+        harness.check_candidate_symbols(library, timeout)
         command("abi", [compiler, *flags, "-std=c++17" if harness.source_suffix(flags) == ".cpp" else "-std=c11", "-fsyntax-only", *([] if harness.source_suffix(flags) == ".cpp" else ["-Werror=incompatible-pointer-types"]), "-include", str(header), str(source)])
         command("symbol", [sys.executable, "-c", "import ctypes,sys;getattr(ctypes.CDLL(sys.argv[1]),sys.argv[2])", str(library), task.KERNEL_ENTRY])
         for index, variant in enumerate(task.VARIANTS):

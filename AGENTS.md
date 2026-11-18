@@ -70,3 +70,9 @@
 - 真实模型每轮一个具体计划、一份候选源码；Planner 的 parameters 每项为一个固定整数，不输出搜索网格。历史扫参工具仅用于旧样例回归。
 - Planner 不接收全局最优计时、正确性结果或换路计数；接收任务/容差、角色硬件、出发源码片段及其绑定的 perf、优化重点、简短尝试摘要，以及明确的总/当前/剩余轮数和超越 PyTorch CPU 的总体目标。Supervisor 与 Harness 保留完整裁决信息。
 - 历史最优源码以不可变快照保留，并可作为后续优化的起点；新候选实测确认更好后才更新最优引用。
+
+## Handwritten naive-start validation (2026-11-18)
+
+- Candidate kernels must be handwritten; no external optimized operator or vector-math libraries, dynamic loading or external execution. Standard scalar C/C++ utilities/math and NEON/SVE intrinsics are allowed; PyTorch remains Harness reference only.
+- The next eight-task C++ batch starts only from candidates/gemm_naive.cpp or candidates/softmax_naive.cpp, never a historical run start/best. Freeze and verify task/source SHA before a paid call.
+- Show naive sources and validation examples to the user for confirmation before starting the paid four-round batch.

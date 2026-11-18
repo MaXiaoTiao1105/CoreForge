@@ -29,6 +29,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import perf_harness
+import candidate_policy
 import bench as candidate_bench  # noqa: E402
 
 N_CORRECT = 5
@@ -136,6 +137,26 @@ def git_value(*args: str) -> str | None:
                               text=True, check=True).stdout.strip()
     except (OSError, subprocess.CalledProcessError):
         return None
+
+
+def check_candidate_source(source):
+    try:
+        candidate_policy.check_source(source)
+    except ValueError as exc:
+        raise StageError("compile", str(exc)) from exc
+
+
+def check_candidate_symbols(library, timeout):
+    result = run_process(["nm", "-D", "--undefined-only", str(library)],
+                         timeout=timeout, stage="compile")
+    Path(library).with_suffix(".external_symbols.log").write_text(result.stdout + result.stderr)
+    if result.returncode:
+        raise StageError("compile", "candidate external-symbol inspection failed: " + result.stderr[-1000:])
+    try:
+        candidate_policy.check_symbols(result.stdout)
+    except ValueError as exc:
+        raise StageError("compile", str(exc)) from exc
+    return result.stdout
 
 
 def candidate_flags(flags: list[str]) -> list[str]:
@@ -386,6 +407,7 @@ def evaluate_variant(task, variant, index, *, work_dir: Path, candidate: Path,
         "timing": {"protocol": TIMING_PROTOCOL, "candidate_ns": [], "pytorch_ns": [],
                    "order": [], "candidate_runtime": [], "pytorch_runtime": []},
     }
+    check_candidate_source(candidate.read_text())
     _, out_specs, groups, timing_dir, timing_ref, _ = prepare_variant(task, variant, work_dir, index)
     library = work_dir / f"kernel_{label}.so"
     fixed_flags = candidate_flags(flags)
@@ -393,7 +415,9 @@ def evaluate_variant(task, variant, index, *, work_dir: Path, candidate: Path,
                         timeout=timeout, stage="compile")
     if built.returncode:
         raise StageError("compile", (built.stderr or built.stdout or "compiler failed")[-2000:])
-    record["compile"] = {"ok": True, "flags": fixed_flags}
+    symbols = check_candidate_symbols(library, timeout)
+    record["compile"] = {"ok": True, "flags": fixed_flags, "external_symbols": symbols,
+                         "implementation_policy": "handwritten"}
     binary = native_binary or build_native_driver(work_dir, {}, torch, task)
     errors = {"candidate": 0.0, "pytorch": 0.0}
     for group_dir, reference in groups:

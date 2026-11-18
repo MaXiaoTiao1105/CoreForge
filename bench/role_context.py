@@ -684,7 +684,7 @@ def optimization_contract(state, role="Supervisor"):
         "budget": {"total_rounds": state["budget"], "current_round": state["round"] + 1,
                    "remaining_rounds_including_current": state["budget"] - state["round"],
                    "remaining_rounds_after_current": state["budget"] - state["round"] - 1},
-        "objective": {"metric": "PyTorch CPU median latency / candidate median latency",
+        "objective": {"implementation_policy": round_loop.accept.harness.candidate_policy.POLICY, "metric": "PyTorch CPU median latency / candidate median latency",
             "target": "Strictly exceed 1.0; maximize the confirmed speedup within this finite budget, not merely match PyTorch CPU.",
             "comparison": "This exact task/workload/tolerance on the same CPU resources and thread count; include internal packing/conversion/allocation costs.",
             "constraints": "One plan and one candidate per round. Harness owns correctness, double confirmation, incremental admission, best protection and the fixed budget; no extra rounds or altered timing/tests.",

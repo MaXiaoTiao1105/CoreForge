@@ -151,3 +151,7 @@ GEMM and Softmax now support C++17 candidates with a fixed extern "C" task ABI, 
 ## Explicit finite-budget optimization objective (2026-11-18)
 
 Every active role receives optimization_contract: total/current/remaining rounds and the objective to strictly exceed matched PyTorch CPU latency and maximize confirmed speedup in the given workload. Supervisor retains global measurements; P3/P1/P2 retain their existing isolation from global timing/adjudication. Coder only implements the chosen plan. This is an optimization objective, not a new admission threshold or a reason to extend the budget. Validation uses eight fresh four-round runs from each task's original run_01 start, converted only for C++ linkage, with gpt-6.1-terra/high.
+
+## Corrected naive C++ validation boundary (2026-11-18)
+
+The prior eight-task C++ batch reused historical run_01 starts. GEMM starts already contained optimization, so that batch does not validate optimization from naive code. Preserve its raw results but do not label it naive-start evidence. The corrected batch must use the explicit repository naive .cpp sources, with recorded SHA and independent state, after the user reviews those sources. All candidate operator/vector kernels are handwritten; standard scalar math and memory utilities plus intrinsics are allowed, external optimized libraries are forbidden. PyTorch is reference only.

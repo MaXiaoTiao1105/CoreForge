@@ -13,7 +13,7 @@ Role prompts in section 5 are used by current requests. Two-stage scheduling, P1
 
 Mac 用于开发，实际编译、测试和性能运行在 `armv8_sve_codex`。
 每个目标环境独立采集硬件画像，由 Harness 按角色注入模型；跨平台重新编译与实测，不能继承其他平台的成绩。
-Coder 生成 C/C++，可以选择标准或替代算法、内部布局、目标机器支持的指令及可用库。
+Coder 生成 C/C++，可以选择标准或替代算法、内部布局、目标机器支持的指令；算子必须手写，禁止外部优化库。
 算法自由不改变任务语义、数值容差或 Harness 掌控的评测条件。
 
 ## 二、分工
@@ -93,7 +93,7 @@ Harness 不是模型角色，不接收角色 Prompt，也不调用 LLM 执行计
 仅处理本次任务和策略，不需要 Supervisor 或其他 Planner 的角色指令；出发版本接口与源码由 Harness 提供。
 输出 JSON：状态、语言（由本次运行固定为 c / C11 或 cpp / C++17）、源码、对应策略卡的改动说明；无法实现时输出受阻原因。
 C++17 候选以 extern "C" 导出任务原型；不得通过重载或命名修饰改变 ABI。
-生成一个可编译的完整候选，遵守 fixed_algorithm_route 和本轮策略卡，不得另行选择算法家族/路线；路线内可使用内部布局转换、NEON/SVE 或可用库。
+生成一个可编译的完整候选，遵守 fixed_algorithm_route 和本轮策略卡，不得另行选择算法家族/路线；路线内可使用内部布局转换、NEON/SVE intrinsic，必须手写核心算法，禁止 BLAS/Eigen/oneDNN/PyTorch 等外部算子库和 SLEEF/SVML 向量数学库及动态加载；标准内存工具与标量 expf 可用，PyTorch 只作 Harness 对照。
 仅使用目标环境已确认的能力，未知信息不得假设支持；需要额外能力时明确提出待确认项。
 严格实现本轮一个计划和固定参数，只输出一份完整源码；不能另行提出参数网格或候选数组。
 不得修改任务语义、接口、参考实现、容差、编译配置或计时协议。

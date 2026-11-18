@@ -59,8 +59,10 @@ def check(source_text, environment, directory, timeout):
 
     failure = None
     try:
+        harness.check_candidate_source(source_text)
         command('compile', [compiler, *harness.candidate_flags(flags), str(source),
                             '-o', str(library), '-lm'])
+        harness.check_candidate_symbols(library, timeout)
         command('abi', [compiler, *flags, '-std=c++17' if harness.source_suffix(flags) == '.cpp' else '-std=c11', '-fsyntax-only',
                         *([] if harness.source_suffix(flags) == '.cpp' else ['-Werror=incompatible-pointer-types']), '-include', str(header), str(source)])
         # Resolve the actual, unmodified library before calling it.

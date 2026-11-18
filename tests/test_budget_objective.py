@@ -19,6 +19,8 @@ class BudgetObjectiveTests(unittest.TestCase):
    contract=request['input']['optimization_contract']
    self.assertEqual(contract['budget'],{'total_rounds':8,'current_round':1,'remaining_rounds_including_current':8,'remaining_rounds_after_current':7})
    self.assertIn('Strictly exceed 1.0',contract['objective']['target'])
+   policy=contract['objective']['implementation_policy']
+   self.assertIn('by hand',policy['required']);self.assertIn('No BLAS/CBLAS',policy['forbidden'])
    self.assertIn('超越 PyTorch CPU',request['system'])
    if request['role'] in ('P1','P2','P3'):
     self.assertNotIn('facts',request['input']);self.assertNotIn('confirmation_feedback',request['input'])
