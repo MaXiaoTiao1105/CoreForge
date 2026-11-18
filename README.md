@@ -1,20 +1,20 @@
 # CPU 算子优化 Agent Workflow
 
-免训练的多 agent 工作流：用 LLM 自动优化 CPU 算子，首版覆盖 Attention、Conv2D、GEMM，
+免训练的多 agent 工作流：用 LLM 自动优化 CPU 算子，当前已实现 GEMM、Softmax，下一阶段拟扩展 Conv2D、Attention，
 以 PyTorch 底层 CPU 实现为参考，报告正确性、耗时和加速比。架构 = 确定性 Harness（纯代码）+ Supervisor（诊断路由）
 + 4 个 Planner（分职责出策略卡）+ Coder（实现）。
 
 代码托管到私有仓库 [MaXiaoTiao1105/CoreForge](https://github.com/MaXiaoTiao1105/CoreForge)，
 本项目的 `origin` 指向该仓库，可使用 HTTPS 或同仓库的 SSH 地址认证。检查通过后推送当前功能分支的完整代码与历史，项目最终完成前不合并 main。
 
-## 整体流程（当前确认的设计，待逐步实现）
+## 整体流程（已实现的单线程闭环）
 
 Mac 负责开发和文档维护；实际编译、样例测试及性能运行全部在远程
 `armv8_sve_codex` 上进行。两端代码以相同开发分支、Git 提交且无未提交代码差异为一致标准；
 远程目录为 `/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge`。
 运行日志、二进制和临时数据不属于两端代码同步范围。
 
-下图的第一步流程已接入代码：首次或换路由 P3 选路，经 Harness 绑定后返回同一个 Supervisor 再安排 P1/P2；继续当前路线只调用一次 Supervisor。验收证据见 `experiments/supervisor_post_route_01/report.md`。
+下图的单线程流程已接入代码：首次或换路由 P3 选路，经 Harness 绑定后返回同一个 Supervisor 再安排 P1/P2；继续当前路线只调用一次 Supervisor。验收证据见 `experiments/supervisor_post_route_01/report.md`。
 
 ```mermaid
 flowchart TD
@@ -27,7 +27,7 @@ flowchart TD
     S2 --> D
     D --> P1["P1：计算优化<br/>输入：固定路线、计算硬件、代码片段与 perf<br/>输出：一个固定计划和参数，或退卡"]
     D --> P2["P2：访存优化<br/>输入：固定路线、缓存、访问模式与 perf<br/>输出：一个固定计划和参数，或退卡"]
-    P1 --> C["Coder：实现计划<br/>输入：计划、完整出发源码、接口与工具链<br/>输出：一份 C11 候选代码，或受阻"]
+    P1 --> C["Coder：实现计划<br/>输入：计划、完整出发源码、接口与工具链<br/>输出：一份 C11/C++17 候选代码，或受阻"]
     P2 --> C
     C --> T["Harness：执行并记账<br/>预检、正确性、计时、限额修复、提升复测<br/>确认提升才更新最优；退卡或失败也计一轮"]
     P1 -->|退卡| T
@@ -104,6 +104,8 @@ flowchart LR
 | [accept.py](bench/accept.py) | GEMM_01 候选接纳、版本状态与提升复测 | 用法与验收见 03 |
 | [route_state.py](bench/route_state.py) | 按 workload 维护路线计数与强制换路状态 | 用法与验收见 03 第九节 |
 | [hw_probe.py](scripts/hw_probe.py) | Linux ARM 硬件画像、工具链探测与角色切片 | 在目标服务器采集；用法与验收见 02 |
+| [四轮 naive C++ 实测](experiments/naive_cpp_four_round_01/report.md) | 八题结果、成本、证据与计时漂移；机器数据见同目录 results.json | 查看最新验收 |
+| [11_conv2d_attention_handoff.md](doc/11_conv2d_attention_handoff.md) | 官方场景候选、待确认边界和新会话 prompt | 下一阶段开始前 |
 | [AGENTS.md](AGENTS.md) | 项目协作、测试、版本管理和简洁输出规则 | 每次任务遵循 |
 
 架构以 01 为准；01–04 已同步本次确认的阶段范围。旧架构文档已删除，其内容可从初始 Git 快照追溯。
@@ -121,7 +123,7 @@ flowchart LR
 7. **框架开发用开源**（LangGraph/Pydantic/Langfuse/KernelBench 格式），
    按当前小功能需要逐步引入依赖；脚本职责清楚、避免多余抽象、禁吞异常，不以行数代替正确性。
 8. **迭代预算每次显式输入**：每轮完整流程（诊断→路由→规划→编码→
-   扫参→评测→记账），不以性能是否达标决定停不停；退卡或失败仍计入预算。
+   单候选评测→记账），不以性能是否达标决定停不停；退卡或失败仍计入预算。
    算法方向选错时允许回退换路，存在合理替代路线时保留比较机会。
 
 ## 当前状态
@@ -149,8 +151,8 @@ flowchart LR
 正式 GEMM 性能比较使用原生计时协议；先前 Python 基线计时的加速比保留作历史记录，需重测后再比较。
 已实现按 workload 的候选接纳与三类版本状态，以及手写策略卡与参数扫描。
 画像切片已接入独立角色请求的本地 mock 链路；已实现路线计数与强制回退状态。
-单轮编排已将扫描、真实接纳、路线状态与记账串联；轮数每次显式传入，支持手写序列与单轮续跑。
-当前已接入 Supervisor →（起点/换路时 P3 → Harness 绑定 → Supervisor）→ P1/P2 → Coder 的独立请求及严格输出校验；继续路线跳过括号内步骤。125 项 ARM 自动测试通过；新流程的 GEMM_02/run_04 三轮真实调用已完成，覆盖 blocked_ikj→packed_gemm 主动换路与继续路线；最终 best 0.663439 ms，相对本次起点耗时降低约 3.56%，对同期 PyTorch 为 1.045×。本轮证据见 [验收报告](experiments/supervisor_post_route_01/report.md)，旧两题结果仍作为旧顺序的历史证据。
+单轮编排已将单候选评测、真实接纳、路线状态与记账串联；轮数每次显式传入，支持手写序列与单轮续跑。
+历史阶段（Supervisor 重组验收）已接入 Supervisor →（起点/换路时 P3 → Harness 绑定 → Supervisor）→ P1/P2 → Coder 的独立请求及严格输出校验；继续路线跳过括号内步骤。125 项 ARM 自动测试通过；新流程的 GEMM_02/run_04 三轮真实调用已完成，覆盖 blocked_ikj→packed_gemm 主动换路与继续路线；最终 best 0.663439 ms，相对本次起点耗时降低约 3.56%，对同期 PyTorch 为 1.045×。本轮证据见 [验收报告](experiments/supervisor_post_route_01/report.md)，旧两题结果仍作为旧顺序的历史证据。
 
 **待办（按序）**
 - [x] 项目规矩落盘到 `AGENTS.md`、同步设计文档、删除旧架构文档并建立初始 Git 快照
@@ -167,16 +169,32 @@ flowchart LR
 - [x] 跑通 `GEMM_02`–`GEMM_05` 及 `SOFTMAX_01`–`SOFTMAX_04` 每题三轮的真实模型闭环，结果见 06、08、10
 - [ ] 后续再讨论复杂候选池、组合收益统计、roofline 诊断与批量任务
 
-## 当前下一步与后续顺序（2026-11-17 确认）
+## 最新验收：naive C++ 八题各四轮（2026-11-18）
 
-已完成 Supervisor/P3 两阶段调度及已有路线的真实验收；成熟算法家族的广泛接入尚未实现。
+生产代码基于 `ab8d8fe`：C11/C++17、有限轮数与超越 PyTorch CPU 的目标、显式 naive 起点、手写候选约束及接纳记录修复均已实现。以下是冻结配置 `gpt-6.1-terra/high` 在 ARM CPU 0 单线程的正式结果，耗时单位 ms；最终 best 来自确认提升，不一定是第四轮源码。
 
-1. **下一小步：补齐 P1/P2 上下文**。修正逐张量 shape/stride 等描述，保留相关计算体、微内核、宏与访存/workspace 逻辑，检查解析降级和实际 token；随后用仓库 `candidates/gemm_naive.c` 在新编号的 GEMM_02 run 中做独立真实验证，不复用旧运行的优化源码。
-2. **perf 诊断追踪**。先明确采集范围、可比性与目标 PMU 能力，再记录“假设 → 改动 → 证据 → 结果”；少量指标按需展开。
-3. **C++ candidate 与后续算子**。先验收语言/ABI/预检和上下文支持，再逐项接入 Conv2D、Attention 的任务、参考、容差与评测。
-4. **成熟算法路线选择细化**。沿用结构化目录、按任务筛选候选并按角色提供必要参考，暂不建数据库或广播全部算法；再讨论更完整的路线预算与回退。
+| 任务 / run | naive ms | best ms | PyTorch ms | naive/best | PyTorch/best | 确认轮数 |
+|---|---:|---:|---:|---:|---:|---:|
+| GEMM_02 / run_10 | 12.698106 | 0.712583 | 0.698145 | 17.820× | 0.980× | 2/4 |
+| GEMM_03 / run_04 | 64.359941 | 2.328061 | 2.133589 | 27.645× | 0.916× | 2/4 |
+| GEMM_04 / run_04 | 51.195612 | 2.706390 | 2.969106 | 18.917× | 1.097× | 1/4 |
+| GEMM_05 / run_04 | 5.930720 | 0.435849 | 0.449931 | 13.607× | 1.032× | 2/4 |
+| SOFTMAX_01 / run_04 | 0.063338 | 0.020238 | 0.037932 | 3.130× | 1.874× | 3/4 |
+| SOFTMAX_02 / run_03 | 0.124234 | 0.034475 | 0.071431 | 3.604× | 2.072× | 4/4 |
+| SOFTMAX_03 / run_03 | 0.949490 | 0.272794 | 0.578843 | 3.481× | 2.122× | 3/4 |
+| SOFTMAX_04† / run_03 | 63.881854 | 35.057405 | 72.310536 | 1.822× | 2.063× | 3/4 |
 
-这些是待实施计划，不代表已有能力。下一小步范围、验收样例及父版本/参考实现边界见 [09：当前执行计划](doc/09_algorithm_routes_and_roadmap.md#当前执行计划2026-11-17-确认均按小步验收)。现有单候选、显式预算、双次确认、历史最优保护和修复额度继续有效。
+† SOFTMAX_04 正式运行中 PyTorch 从约 37 ms 漂移至约 72 ms，故 1.822× 是跨时段记录比值。保持正式状态不变后的九组交替补测：naive 61.751005、best 18.328798、PyTorch 36.876446 ms，即 3.369× naive、2.012× PyTorch；补测独立标注，不替换正式确认。
+
+八题均有确认提升，六题最终测得超过 PyTorch；32 轮为 20 次确认提升、11 次未更快、1 次提升未确认。GEMM 后两轮均未再确认，Softmax 四题末轮仍有确认收益，因此不能预设增加轮数一定继续提升。实际调用 128 次，共 1,117,290 tokens；接口重试、额外 attempt 和重复阶段调用均为 0，包含两次成功的 Coder 预检修复。
+
+参考确实是 PyTorch 2.8.0 CPU：原生驱动中的 `at::mm_out` 与 `at::softmax_out(dim=1)`；双方输出缓冲提前准备，候选内部 packing/分配计入完整调用，排除 Python 调度。候选禁止外部优化库，PyTorch 参考保留其正常 CPU 后端。详细配置、证据边界、各轮失败、调用成本、八份 best 源码及校验值见 [实测归档](experiments/naive_cpp_four_round_01/report.md) 和 [机器结果](experiments/naive_cpp_four_round_01/results.json)。
+
+## 下一步：先确定场景，再逐项扩展
+
+P1/P2 上下文、最小 perf/决策反馈和 GEMM/Softmax C++ 支持已完成；Conv2D、Attention 尚未实现。建议先做一题来源明确的 Conv2D，再做一题边界明确的 Attention；每题先对齐 workload、参考算子、容差、ABI、naive 源码及验收样例，再按“小步实现 → ARM 验证 → 提交”推进。
+
+本次仅整理 [PyTorch/KernelBench 场景候选与新会话 prompt](doc/11_conv2d_attention_handoff.md)，尚未批准其中的新 shape、任务编号、付费轮数或模型运行。角色隔离、显式预算、双次确认、修复限额及 best 保护继续有效；原始 run 和诊断脚本保留在目标环境，不进入本次 Git 归档。
 
 ## Vibe coding 约定
 
@@ -199,6 +217,6 @@ flowchart LR
 
 完整真实模型运行与历史目录组织见 [10](doc/10_run_layout_and_route_validation.md)，统一使用 `bench/run_task.py`。
 
-P1/P2 local context completion and fresh naive GEMM_02/run_05 validation: [report](experiments/planner_context_01/report.md). ARM: 130 tests passed; three real rounds completed, final best 0.926136 ms. Subsequent roadmap stages remain pending.
+P1/P2 local context completion and fresh naive GEMM_02/run_05 validation: [report](experiments/planner_context_01/report.md). ARM: 130 tests passed; three real rounds completed, final best 0.926136 ms. This is a historical stage; the latest accepted state is the naive C++ batch above.
 
 Minimal comparable perf and decision feedback: [validation](experiments/perf_decision_feedback_01/report.md). ARM 142 tests passed; naive GEMM_02/run_06 completed 3/3, final best 1.149038 ms, still slower than PyTorch and run_05. Counter evidence and confirmation magnitudes reached actual decisions, including an active third-round route switch; causal and general performance claims remain unproven.

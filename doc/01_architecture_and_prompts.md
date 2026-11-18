@@ -1,11 +1,11 @@
 # CPU 算子优化工作流：架构与 Prompt
 
-本文件是架构依据；Supervisor/P3 两阶段重组已完成代码与真实验收，简要流程图见 README，当前待办和验收边界见 09 的 2026-11-17 执行计划。
-Role prompts in section 5 are used by current requests. Two-stage scheduling, P1/P2 context completion and minimal region-perf/decision feedback are implemented; ARM 142 tests and naive GEMM_02/run_06 results are recorded in [the current report](../experiments/perf_decision_feedback_01/report.md). Later C++/operator/catalog stages remain pending.
+本文件是架构依据；Supervisor/P3 两阶段重组已完成代码与真实验收，简要流程图见 README，当前进度与验收边界见 09 的最新状态。
+Role prompts in section 5 are used by current requests. Two-stage scheduling, P1/P2 context completion and minimal region-perf/decision feedback are implemented; ARM 142 tests and naive GEMM_02/run_06 results are recorded in [the current report](../experiments/perf_decision_feedback_01/report.md). C11/C++17 GEMM/Softmax and the corrected eight-task naive batch are now complete; see [accepted results](../experiments/naive_cpp_four_round_01/report.md). Conv2D/Attention remain pending.
 
 ## 一、目标与输入
 
-首版覆盖 Attention、Conv2D、GEMM，以 PyTorch CPU 实现为参考。
+当前实现 GEMM、Softmax，以 PyTorch CPU 实现为参考；Conv2D、Attention 为下一阶段。
 用户输入：算子类型、完整 workload、允许误差（rtol/atol）。workload 包括 shape、dtype、
 输入布局及 stride/padding/causal/scale 等定义计算含义的参数。
 固定随机种子、线程配置和每次显式输入的轮数预算（如 8 轮）属于运行配置；测试输入由程序生成。
@@ -25,7 +25,7 @@ Coder 生成 C/C++，可以选择标准或替代算法、内部布局、目标�
 | 历史最优、失败处理、连续无提升计数、预算 | Harness | 确定性维护，模型不能改写成绩或绕过换路条件 |
 | 诊断、路由、选择出发版本 | Supervisor | 引用已有证据，提出继续或回退换路的决策 |
 | 策略规划 | 每轮一个 P1/P2（P3 独立选路） | 一张卡可组合多个耦合改动，说明原因 |
-| 候选实现 | Coder | 一个 C11 候选，参数为固定整数；C++ 支持后续实现 |
+| 候选实现 | Coder | 一个 C11 或 C++17 候选，由 start 后缀固定语言，参数为固定整数 |
 | 记账与报告 | Harness | 结构化 JSON 记录，另产易读摘要 |
 
 模型间通过 JSON 交接。源码作为 Coder 输出 JSON 中的字符串携带，Harness 落盘，避免自然语言转述代码或指标。

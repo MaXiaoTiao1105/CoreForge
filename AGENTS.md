@@ -71,8 +71,11 @@
 - Planner 不接收全局最优计时、正确性结果或换路计数；接收任务/容差、角色硬件、出发源码片段及其绑定的 perf、优化重点、简短尝试摘要，以及明确的总/当前/剩余轮数和超越 PyTorch CPU 的总体目标。Supervisor 与 Harness 保留完整裁决信息。
 - 历史最优源码以不可变快照保留，并可作为后续优化的起点；新候选实测确认更好后才更新最优引用。
 
-## Handwritten naive-start validation (2026-11-18)
+## 最新验收与下一阶段（2026-11-18）
 
-- Candidate kernels must be handwritten; no external optimized operator or vector-math libraries, dynamic loading or external execution. Standard scalar C/C++ utilities/math and NEON/SVE intrinsics are allowed; PyTorch remains Harness reference only.
-- The next eight-task C++ batch starts only from candidates/gemm_naive.cpp or candidates/softmax_naive.cpp, never a historical run start/best. Freeze and verify task/source SHA before a paid call.
-- Show naive sources and validation examples to the user for confirmation before starting the paid four-round batch.
+- 生产代码基于 ab8d8fe，已实现 GEMM/Softmax 的 C11/C++17、有限预算目标、手写候选约束及接纳记录修复。八题各四轮 naive C++ 实测已完成：8/8 相对 naive 确认提升，6/8 最终测得超过 PyTorch CPU。归档见 experiments/naive_cpp_four_round_01/report.md、results.json 与 best/；这是成果，不是待跑计划。
+- GEMM 起点仅 candidates/gemm_naive.cpp，Softmax 起点仅 candidates/softmax_naive.cpp；绝不能把历史 run_01/start 或 best 称作 naive。后续新算子也先展示朴素源码与验收样例，经用户确认后冻结 task/source SHA，再启动付费实验；编译器正常优化不影响源码结构为 naive 的定义。
+- 候选算子和向量数学必须手写；禁止调用 BLAS/oneDNN/ACL/SLEEF/SVML 等外部优化库、动态加载外部实现或外部执行。基础标准内存工具、标量数学函数及 NEON/SVE intrinsics 允许。限制针对候选；PyTorch CPU 参考保留正常优化后端。Harness 自身加载候选共享对象不属于候选调用外部库。
+- 本批实际 128 次调用、1,117,290 tokens，接口重试/重复阶段/额外 attempt 为 0，另有两次限额内成功 Coder 修复。SOFTMAX_04 有时段漂移，正式结果与独立补测必须分列，不能静默替换原结果或修改旧状态。
+- Conv2D、Attention 尚未实现。下一阶段先按 doc/11_conv2d_attention_handoff.md 核验官方/KernelBench 来源，与用户确定语义、shape、布局、容差、参考调用、naive 起点和验收样例后，逐题实现；其中候选不是已批准任务。缩小 KernelBench shape 必须标注 CPU 改编，不能宣称原题原尺寸结果。
+- 诊断脚本及临时产物继续放 experiments/local/<实验名>/，不提交；经用户授权的正式结果摘要和不可变 best 源码可单独归档提交。不得借文档任务启动新付费运行、扩大算子实现范围或合并 main。

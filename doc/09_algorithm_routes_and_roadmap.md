@@ -1,10 +1,18 @@
 # 算法路线层与后续开发计划
 
+## 最新状态（2026-11-18）
+
+已完成 P1/P2 上下文、最小 perf/决策反馈、GEMM/Softmax 的 C11/C++17、有限轮数目标及手写候选检查。基于 ab8d8fe，从用户确认的仓库 naive .cpp 出发完成八题各四轮：8/8 相对 naive 有确认提升，6/8 最终测得超过 PyTorch CPU；GEMM 后两轮均未再确认，不能把增加轮数等同于持续收益。
+
+正式 naive→best 表、SOFTMAX_04 漂移说明、128 次调用/1,117,290 tokens 及源码归档见 [最新实测](../experiments/naive_cpp_four_round_01/report.md)。诊断代码仍单独保存且不提交；归档包含正式结果和最终 best，不覆盖旧 run 或预算。本文旧日期小节是历史计划/验收，以下最新状态优先。
+
+下一步建议先 Conv2D 单题，再 Attention 单题；先核实场景来源并与用户对齐，再实现任务、参考、容差、naive C++、ABI、预检和闭环。官方场景候选与新会话入口见 [11](11_conv2d_attention_handoff.md)。目前两类算子尚未实现，不能将目录中的路线描述当成可执行支持。
+
 ## 当前已有基础与缺口
 
 任务结构与候选算法家族、路线、适用条件由 `bench/algorithm_routes.py` 统一描述，进入 `role_context.task_view()` 任务契约。当前保留 GEMM_01 的历史多 workload 及 GEMM_02–05、SOFTMAX_01–04 的独立任务契约、ABI、容差与评测协议。
 
-当前调用顺序：首次/换路时 Supervisor(before_route) → P3 → Harness 校验绑定 → Supervisor(after_route) → P1/P2 → Coder；继续路线时 Supervisor(before_route) → P1/P2 → Coder。两个 Supervisor 是同一角色。
+当前调用顺序：首次/换路时 Supervisor(before_route，声明先选路) → P3 → Harness 校验绑定 → Supervisor(after_route) → P1/P2 → Coder；继续路线时 Supervisor(before_route) → P1/P2 → Coder。两个 Supervisor 是同一角色。
 
 第一步重组已接入代码，请求/恢复契约见 [05](05_role_context.md)，测试及真实调用状态见 [本轮报告](../experiments/supervisor_post_route_01/report.md)。旧路线实验仅验证旧顺序，不代替新验收。
 
@@ -150,8 +158,8 @@ GEMM and Softmax now support C++17 candidates with a fixed extern "C" task ABI, 
 
 ## Explicit finite-budget optimization objective (2026-11-18)
 
-Every active role receives optimization_contract: total/current/remaining rounds and the objective to strictly exceed matched PyTorch CPU latency and maximize confirmed speedup in the given workload. Supervisor retains global measurements; P3/P1/P2 retain their existing isolation from global timing/adjudication. Coder only implements the chosen plan. This is an optimization objective, not a new admission threshold or a reason to extend the budget. Validation uses eight fresh four-round runs from each task's original run_01 start, converted only for C++ linkage, with gpt-6.1-terra/high.
+Every active role receives optimization_contract: total/current/remaining rounds and the objective to strictly exceed matched PyTorch CPU latency and maximize confirmed speedup in the given workload. Supervisor retains global measurements; P3/P1/P2 retain their existing isolation from global timing/adjudication. Coder only implements the chosen plan. This is an optimization objective, not a new admission threshold or a reason to extend the budget. The first validation used historical run_01 starts and gpt-6.1-terra/high. It is historical evidence only and does not establish naive-start gains; the corrected batch below supersedes that claim.
 
 ## Corrected naive C++ validation boundary (2026-11-18)
 
-The prior eight-task C++ batch reused historical run_01 starts. GEMM starts already contained optimization, so that batch does not validate optimization from naive code. Preserve its raw results but do not label it naive-start evidence. The corrected batch must use the explicit repository naive .cpp sources, with recorded SHA and independent state, after the user reviews those sources. All candidate operator/vector kernels are handwritten; standard scalar math and memory utilities plus intrinsics are allowed, external optimized libraries are forbidden. PyTorch is reference only.
+The prior eight-task C++ batch reused historical run_01 starts. GEMM starts already contained optimization, so that batch does not validate optimization from naive code. Preserve its raw results but do not label it naive-start evidence. The corrected batch is complete: it used explicit repository naive .cpp sources reviewed by the user, recorded SHA and independent state. Its eight four-round runs, immutable best sources and results are archived in [the accepted report](../experiments/naive_cpp_four_round_01/report.md). All candidate operator/vector kernels are handwritten; standard scalar math and memory utilities plus intrinsics are allowed, external optimized libraries are forbidden. PyTorch is reference only.
