@@ -55,6 +55,18 @@ class AttentionTests(unittest.TestCase):
         inputs["V"].fill(0)
         self.check_candidate(shape, inputs, [[[[0], [0]]]])
 
+    def test_causal_prefill_does_not_read_future_positions(self):
+        from _attention_task import workload
+
+        task = harness.load_task(ROOT / "tasks/ATTENTION_02.py")
+        self.assertEqual((task.SHAPES["Lq"], task.SHAPES["Lkv"], task.SHAPES["D"], task.SHAPES["causal"]),
+                         (512, 512, 128, 1))
+        shape = workload("edge", (1, 1, 1, 3, 3, 1), causal=True)
+        inputs = self.task.get_inputs(np.random.default_rng(17), shape)
+        inputs["Q"].fill(0)
+        inputs["V"][0, 0, :, 0] = [4, 8, 120]
+        self.check_candidate(shape, inputs, [[[[4], [6], [44]]]])
+
 
 if __name__ == "__main__":
     unittest.main()
