@@ -77,5 +77,5 @@
 - GEMM 起点仅 candidates/gemm_naive.cpp，Softmax 起点仅 candidates/softmax_naive.cpp；绝不能把历史 run_01/start 或 best 称作 naive。后续新算子也先展示朴素源码与验收样例，经用户确认后冻结 task/source SHA，再启动付费实验；编译器正常优化不影响源码结构为 naive 的定义。
 - 候选算子和向量数学必须手写；禁止调用 BLAS/oneDNN/ACL/SLEEF/SVML 等外部优化库、动态加载外部实现或外部执行。基础标准内存工具、标量数学函数及 NEON/SVE intrinsics 允许。限制针对候选；PyTorch CPU 参考保留正常优化后端。Harness 自身加载候选共享对象不属于候选调用外部库。
 - 本批实际 128 次调用、1,117,290 tokens，接口重试/重复阶段/额外 attempt 为 0，另有两次限额内成功 Coder 修复。SOFTMAX_04 有时段漂移，正式结果与独立补测必须分列，不能静默替换原结果或修改旧状态。
-- Conv2D、Attention 尚未实现。下一阶段先按 doc/11_conv2d_attention_handoff.md 核验官方/KernelBench 来源，与用户确定语义、shape、布局、容差、参考调用、naive 起点和验收样例后，逐题实现；其中候选不是已批准任务。缩小 KernelBench shape 必须标注 CPU 改编，不能宣称原题原尺寸结果。
+- CONV2D_01–05、ATTENTION_01–05 已按 doc/12_benchmark_task_list.md 通过 ARM 原尺寸离线验收。正式付费实验仍需确认 task/source SHA、API 及显式轮数。
 - 诊断脚本及临时产物继续放 experiments/local/<实验名>/，不提交；经用户授权的正式结果摘要和不可变 best 源码可单独归档提交。不得借文档任务启动新付费运行、扩大算子实现范围或合并 main。

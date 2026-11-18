@@ -1,6 +1,6 @@
 # CPU 算子优化 Agent Workflow
 
-免训练的多 agent 工作流：用 LLM 自动优化 CPU 算子，当前已实现 GEMM、Softmax，下一阶段拟扩展 Conv2D、Attention，
+免训练的多 agent 工作流：用 LLM 自动优化 CPU 算子，当前支持 GEMM、Softmax、Conv2D 和纯 SDPA Attention，
 以 PyTorch 底层 CPU 实现为参考，报告正确性、耗时和加速比。架构 = 确定性 Harness（纯代码）+ Supervisor（诊断路由）
 + 4 个 Planner（分职责出策略卡）+ Coder（实现）。
 
@@ -160,7 +160,7 @@ flowchart LR
 - [x] 建立 Mac 与远程 `CoreForge` 代码同步，确认 ARM 编译和运行环境
 - [x] 修订硬件脚本的 ARM/C/C++ 能力检测并验证角色硬件切片（本地 mock 请求组装见 05）
 - [x] GEMM_01 四个固定 workload 的正确性与 PyTorch 单线程对比，补齐可复现样例
-- [ ] 逐步补充常用 workload、Conv2D 与 Attention，每步样例通过后提交
+- [x] 十道 Conv2D 和纯 SDPA Attention 题目通过 ARM 离线验收
 - [x] GEMM_01 候选接纳、历史最优/探索版本维护与同条件提升确认
 - [x] 手写策略卡、单线程 GEMM 参数扫描与获选配置接纳
 - [x] 在 ARM 上验收路线计数与强制回退状态
@@ -191,11 +191,11 @@ flowchart LR
 
 参考确实是 PyTorch 2.8.0 CPU：原生驱动中的 `at::mm_out` 与 `at::softmax_out(dim=1)`；双方输出缓冲提前准备，候选内部 packing/分配计入完整调用，排除 Python 调度。候选禁止外部优化库，PyTorch 参考保留其正常 CPU 后端。详细配置、证据边界、各轮失败、调用成本、八份 best 源码及校验值见 [实测归档](experiments/naive_cpp_four_round_01/report.md) 和 [机器结果](experiments/naive_cpp_four_round_01/results.json)。
 
-## 下一步：先确定场景，再逐项扩展
+## Conv2D 与纯 SDPA Attention 的离线验收
 
-P1/P2 上下文、最小 perf/决策反馈和 GEMM/Softmax C++ 支持已完成；Conv2D、Attention 尚未实现。建议先做一题来源明确的 Conv2D，再做一题边界明确的 Attention；每题先对齐 workload、参考算子、容差、ABI、naive 源码及验收样例，再按“小步实现 → ARM 验证 → 提交”推进。
+十题均通过 ARM 原尺寸预检、五种子正确性和九组完整调用计时。两类首题用本地 mock 跑通正式闭环入口。题目规格、手写 naive 源码、复现命令和实测见 [统一评测题单](doc/12_benchmark_task_list.md#8-arm-离线验收)。
 
-最新选题建议见 [统一评测题单](doc/12_benchmark_task_list.md)：保留已有 GEMM 四题、Softmax 四题，拟新增 Conv2D 五题、纯 SDPA Attention 五题；逐题列明规格、选择理由、固定来源及 CPU 移植/选项改编。新题均待用户确认后逐项实现，目前未注册任务或启动运行；此前的 [场景调查与新会话入口](doc/11_conv2d_attention_handoff.md) 保留作调查记录。角色隔离、显式预算、双次确认、修复限额及 best 保护继续有效；真实模型 API 与轮数另行确认。
+正式模型实验的 API、轮数及 task/source SHA 需要单独确认。
 
 ## Vibe coding 约定
 

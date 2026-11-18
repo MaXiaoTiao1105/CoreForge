@@ -1,8 +1,8 @@
 # CoreForge 统一评测题单
 
-更新日期：2026-11-18。**本版待用户确认新题目；尚未实现或运行 Conv2D / Attention。**
+更新日期：2026-11-18。**Conv2D 和纯 SDPA Attention 各五题已通过 ARM 离线验收。**
 
-本题单统一保存 4 道 GEMM、4 道 Softmax，以及拟新增的 5 道 Conv2D、5 道纯 SDPA Attention，共 18 道独立题目。已有 8 题保留实际任务编号、规格和验收历史；新题编号为拟编号，用户确认后才注册任务。旧 `GEMM_01` 是包含同样四个 GEMM workload 的历史聚合入口，不另算一道题。
+本题单统一保存 4 道 GEMM、4 道 Softmax，以及5 道 Conv2D、5 道纯 SDPA Attention，共 18 道独立题目。已有 8 题保留实际任务编号、规格和验收历史；十道新题均有固定任务编号。旧 `GEMM_01` 是包含同样四个 GEMM workload 的历史聚合入口，不另算一道题。
 
 目标是用少量题目覆盖不同的计算与访存结构，并让每题都有明确出处或明确的工程设计理由。它不是四类算子的完整工业覆盖，也不代表在运行整个 KernelBench、oneDNN 或 PyTorch benchmark 套件。
 
@@ -57,11 +57,11 @@ oneDNN 形状文件不是完整固定的运行配置，dtype、layout、bias/mas
 
 最新八题实测见 [naive C++ 归档](../experiments/naive_cpp_four_round_01/report.md) 和 [results.json](../experiments/naive_cpp_four_round_01/results.json)。这些是已完成成果，SOFTMAX_04 的正式测量与独立漂移补测不得混合替换。
 
-## 4. Conv2D：选定五题，待确认后实现
+## 4. Conv2D：五道评测任务
 
 共同语义是 PyTorch Conv2D 的二维 cross-correlation（不翻转权重），零填充、前向推理；无 BN、激活、残差、转置卷积或反向。X/Y 是连续 NCHW FP32，W 是连续 `[Cout,Cin/G,Kh,Kw]` FP32，bias 若存在则为 `[Cout]` FP32。参数 K/S/P/D/G 分别为 kernel / stride / 对称 padding / PyTorch dilation / groups；表中单个数表示高宽相同。
 
-| 拟任务 | 场景 | X → Y（NCHW） | K / S / P / D / G | bias | 为什么选、来源及变更 |
+| 任务 | 场景 | X → Y（NCHW） | K / S / P / D / G | bias | 为什么选、来源及变更 |
 |---|---|---|---|---|---|
 | CONV2D_01 | 普通 3×3 | `[1,256,16,16] → [1,256,14,14]` | 3 / 1 / 0 / 1 / 1 | 有 | P1 `conv_2d_configs_short` 的 CPU 原配置；覆盖空间滑窗与通道归约，可与 pointwise 区分；尺寸和默认 bias 均保留 |
 | CONV2D_02 | 1×1 pointwise | `[1,256,16,16] → [1,256,16,16]` | 1 / 1 / 0 / 1 / 1 | 有 | P1 `conv_2d_pw_configs_short` 的 CPU 原配置；覆盖通道混合和 GEMM 式复用；不能只用这题代表空间卷积 |
@@ -71,17 +71,17 @@ oneDNN 形状文件不是完整固定的运行配置，dtype、layout、bias/mas
 
 五题都保留来源尺寸，不需要批准缩小 KernelBench 或 ResNet batch。D1/D2 原文件只固定形状与几何参数；本版把完整运行选项固定为 `FWD_I, dt=f32, bias=none, plain NCHW input/output, plain OIHW weight, post-ops=none`，不假称复制了来源的一套完整默认运行。D2 的 `dh2` 是 oneDNN 的空洞计数，对应 PyTorch dilation=3，输出 7×7 与此换算一致。
 
-参考调用：`F.conv2d(X,W,bias,stride=S,padding=P,dilation=D,groups=G)`，原生驱动调用 `at::conv2d`。新题初始容差建议统一为 `rtol=1e-4, atol=1e-5`，为本次待确认规格；实现验收时同时记录最大误差，不因候选失败自动放宽。
+参考调用：`F.conv2d(X,W,bias,stride=S,padding=P,dilation=D,groups=G)`，原生驱动调用 `at::conv2d`。验收容差统一为 `rtol=1e-4, atol=1e-5`；实现验收时同时记录最大误差，不因候选失败自动放宽。
 
 随机输入规则是 CoreForge 提案：X 用 `[0,1)` 均匀 FP32；W 用 `[-1/sqrt(fan_in),1/sqrt(fan_in)]` 均匀 FP32；有 bias 时使用相同区间，`fan_in=(Cin/G)*Kh*Kw`。P1 与默认 nn.Conv2d 的范围一致；D1/D2 不宣称复现 oneDNN 的原始填充器。边界验收另覆盖零输入、非零 bias、padding、stride、group 隔离与 dilation。
 
-## 5. Attention：选定五题，待确认后实现
+## 5. Attention：五道评测任务
 
 范围固定为**纯 SDPA 核心**：`O = softmax(QK^T / sqrt(D) + M) V`，softmax 沿 KV 序列维归约；不包含 QKV/输出投影、可学习 bias、RoPE、ALiBi、softcap、残差、LayerNorm 或反向；dropout_p=0。mask 只是 attention 分数的遮挡，不是投影 bias。
 
 配置记为 `(B,Hq,Hkv,Lq,Lkv,D)`。Q=`[B,Hq,Lq,D]`，K/V=`[B,Hkv,Lkv,D]`，O=`[B,Hq,Lq,D]`；Dq=Dk=Dv；外部全部是独立连续 BHLD FP32。
 
-| 拟任务 | 场景 | `(B,Hq,Hkv,Lq,Lkv,D)` | mask / causal / GQA | 为什么选、来源及变更 |
+| 任务 | 场景 | `(B,Hq,Hkv,Lq,Lkv,D)` | mask / causal / GQA | 为什么选、来源及变更 |
 |---|---|---|---|---|
 | ATTENTION_01 | Encoder 非因果 MHA 核心 | `(1,12,12,384,384,64)` | mask=None；causal=false；GQA=false | D3 encoder 12-head 原形状；覆盖双向、方阵、多头 SDPA。保留尺寸，移植 CPU 与 K 外部布局 |
 | ATTENTION_02 | Causal prefill 核心 | `(1,32,32,512,512,128)` | 左上对齐下三角；causal=true；GQA=false | D3 LLaMA-2-7B prompt 512 原形状；覆盖因果屏蔽、较宽 head 和较大中间矩阵。causal 是本版明确选定的 driver 选项；不含完整 LLaMA 模型 |
@@ -95,7 +95,7 @@ ATTENTION_03/04 不能直接设 `is_causal=True`：当 Lq=1 时，PyTorch 默认
 
 参考为 PyTorch CPU 的正常 `F.scaled_dot_product_attention` / 原生 `at::scaled_dot_product_attention`，`dropout_p=0.0, scale=None`，其余选项严格按上表；GQA 使用 `enable_gqa=True`。PyTorch v2.8.0 [正常 math 路径源码](https://github.com/pytorch/pytorch/blob/v2.8.0/aten/src/ATen/native/transformers/attention.cpp) 含 GQA 的 KV 扩展处理；若正常分派内部使用该路径，其代价计入参考。不得为性能比较人工强制选择慢路径或在计时外替它扩展 KV。目标 ARM 的实际可用性与分派需在实现验收时验证；遇到不支持要报告阻断，不静默改成非 GQA。
 
-新题初始容差建议 `rtol=1e-4, atol=1e-5`；Q/K/V 用独立标准正态 FP32，属于 CoreForge 输入生成规则，不宣称复现 oneDNN 填充器。还需检查输出有限、全零 V、稳定 softmax、大分值、因果未来位置隔离、padding key 隔离及 GQA head 映射；小尺寸 FP64 分解只作正确性交叉检查，不作性能基线。
+验收容差为 `rtol=1e-4, atol=1e-5`；Q/K/V 用独立标准正态 FP32，属于 CoreForge 输入生成规则，不宣称复现 oneDNN 填充器。还需检查输出有限、全零 V、稳定 softmax、大分值、因果未来位置隔离、padding key 隔离及 GQA head 映射；小尺寸 FP64 分解只作正确性交叉检查，不作性能基线。
 
 ## 6. 资源估算与未选 KernelBench 原题的理由
 
@@ -124,13 +124,43 @@ KernelBench 固定版本 **423217d9fda91e0c2d67e4a43bf62f96f6d104f1** 也包含�
 
 这不是因输入大而排除整个 KernelBench，也不是说其题目没有代表性。本版先形成可解释的18题；大尺寸压力题、非方核卷积、channels_last、BF16/FP16、完整 MHA/Transformer 与更长上下文留到独立扩展，不在当前五题限制下混入。
 
-## 7. 确认后的实施与验收边界
+## 7. 实施与验收约定
 
-1. 本次只提交题单和入口链接；用户确认前，不新增 tasks/候选源码、算子驱动或运行状态。新题的拟编号、语义、参数、容差和改编规则一起确认；已有8题不变。
+1. 用户确认了十道新题的编号、语义、参数、容差和 CPU 移植选项。
 2. 确认后按一个边界清楚的小功能推进：先 Conv2D，再 Attention；每类先完成一题端到端任务契约、固定 extern C ABI、真正手写 naive C++、PyTorch CPU 原生参考和必要测试，再逐题补齐其余已确认场景，不一次铺开两类实现。
 3. 验收同时覆盖题目完整 shape 和必要的小尺寸边界；不能只用小尺寸通过就称原题已验收。输出分配、返回值生命周期及完整计时边界须一致，不把人为额外拷贝只加到参考一侧。
 4. 编译、正确性与性能只在 ARM 做。诊断代码独立放 experiments/local/，每条诊断命令最多10秒；若完整 shape 超时，保留阻断证据，与用户重新确认评测超时或尺寸，不静默改题。
 5. 五种子正确性、九组计时、反序双次确认、源码/反馈 SHA 绑定、角色隔离、显式预算、修复限额和不可变 best 继续沿用。不得把历史 start/best 当新算子的 naive。
 6. 真实模型实验前展示 naive 源码与验收样例，确认并冻结 task/source SHA。模型仍拟沿用 gpt-6.1-terra/high；API、正式题数及轮数由用户另行确认。本题单不授权付费运行，不修改旧 run，不合并 main。
 
-本版待确认的新增集合为 **CONV2D_01–05、ATTENTION_01–05，共10题**。所有 CPU 移植、选项补定和自建 mask 规则已在题目对应行明示；没有未说明的尺寸缩小。
+## 8. ARM 离线验收
+
+十题均使用原尺寸、ARM CPU 0 单线程、PyTorch 2.8.0+cpu 和 C++17。每题通过编译、符号、ABI、最小正确性预检和五种子正确性检查。下表为九组交替测量的中位数。双方在调用内分配和释放输出，内部转换及工作空间计入耗时。
+
+| 任务 | naive C++ ms | PyTorch CPU ms | 最大绝对误差 |
+|---|---:|---:|---:|
+| [CONV2D_01](../tasks/CONV2D_01.py) | 283.598454 | 4.104474 | 2.801e-6 |
+| [CONV2D_02](../tasks/CONV2D_02.py) | 124.522912 | 0.726362 | 4.768e-7 |
+| [CONV2D_03](../tasks/CONV2D_03.py) | 654.661372 | 9.268312 | 2.861e-6 |
+| [CONV2D_04](../tasks/CONV2D_04.py) | 7.035756 | 1.841742 | 2.980e-7 |
+| [CONV2D_05](../tasks/CONV2D_05.py) | 24.178131 | 0.611150 | 1.669e-6 |
+| [ATTENTION_01](../tasks/ATTENTION_01.py) | 79.453122 | 14.674786 | 5.960e-7 |
+| [ATTENTION_02](../tasks/ATTENTION_02.py) | 404.013579 | 120.590534 | 1.371e-6 |
+| [ATTENTION_03](../tasks/ATTENTION_03.py) | 1.595705 | 0.540641 | 4.843e-7 |
+| [ATTENTION_04](../tasks/ATTENTION_04.py) | 1.189944 | 2.641152 | 3.874e-7 |
+| [ATTENTION_05](../tasks/ATTENTION_05.py) | 2.929862 | 0.590120 | 4.768e-7 |
+
+手写起点见 [直接卷积](../candidates/conv2d_naive.cpp) 和 [SDPA 点积、稳定 softmax 与加权求和](../candidates/attention_naive.cpp)。分派探测观察到 GQA 使用 PyTorch CPU math 路径，其余四道 SDPA 使用 CPU flash attention 路径。CONV2D_03 候选 PMU 采集超时，记录为 `unknown`，该题的正确性和九组计时均通过。
+
+每类首题通过 `bench/run_task.py` 的本地 mock，覆盖起点接纳、角色请求、P3 绑定、限额内编译修复及 best 快照核验。Conv2D 首题还覆盖预算内换路。ARM 共通过 177 项自动测试，包含反序双次确认、修复限额及 GEMM/Softmax 回归。已有任务、原生驱动、naive 源码和八题结果归档与 `aa61ab9` 一致。
+
+ARM 原始记录在 `experiments/local/operator_acceptance_01/`，包含 `results.jsonl`、预检、mock 记录和十题 SHA 校验 `audit.json`。下方命令复现单题评测，`--run-dir` 使用新目录。
+
+```sh
+python3 bench/run_gemm.py --task tasks/CONV2D_01.py \
+  --candidate candidates/conv2d_naive.cpp \
+  --hw-profile profiles/armv8_sve_codex/hw_profile.json --cores 0 --timeout 8 \
+  --run-dir experiments/local/conv2d_01_reproduction
+```
+
+正式模型实验的 API、显式轮数和 task/source SHA 冻结待用户确认。
