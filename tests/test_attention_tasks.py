@@ -67,6 +67,17 @@ class AttentionTests(unittest.TestCase):
         inputs["V"][0, 0, :, 0] = [4, 8, 120]
         self.check_candidate(shape, inputs, [[[[4], [6], [44]]]])
 
+    def test_mha_decode_reads_odd_kv_tail(self):
+        from _attention_task import workload
+
+        task = harness.load_task(ROOT / "tasks/ATTENTION_03.py")
+        self.assertEqual((task.SHAPES["Lq"], task.SHAPES["Lkv"], task.SHAPES["causal"]), (1, 513, 0))
+        shape = workload("edge", (1, 1, 1, 1, 3, 1))
+        inputs = self.task.get_inputs(np.random.default_rng(17), shape)
+        inputs["Q"].fill(0)
+        inputs["V"][0, 0, :, 0] = [0, 0, 9]
+        self.check_candidate(shape, inputs, [[[[3]]]])
+
 
 if __name__ == "__main__":
     unittest.main()
