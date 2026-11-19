@@ -107,6 +107,7 @@ flowchart LR
 | [四轮 naive C++ 实测](experiments/naive_cpp_four_round_01/report.md) | 八题结果、成本、证据与计时漂移；机器数据见同目录 results.json | 查看最新验收 |
 | [Conv2D 与 SDPA 四轮结果](experiments/conv2d_attention_four_round_01/report.md) | 十题的正确性、耗时、成本、best 源码与完整运行入口 | 查看本批结果 |
 | [13_conv2d_attention_results_and_search_review.md](doc/13_conv2d_attention_results_and_search_review.md) | 四十轮选路、online 实现、算法覆盖与测量波动评估 | 讨论下一阶段搜索优化前 |
+| [KernelBench L1 题单与试点](doc/14_kernelbench_l1_inventory_and_pilots.md) | 固定版本100题的语义、兼容性和静态资源清单；机器数据见 [JSON](doc/kernelbench_l1_inventory.json) | 选择 CPU 适配试点前；尚未运行原题 |
 | [11_conv2d_attention_handoff.md](doc/11_conv2d_attention_handoff.md) | 官方场景候选、待确认边界和新会话 prompt | 下一阶段开始前 |
 | [12_benchmark_task_list.md](doc/12_benchmark_task_list.md) | 统一18题：GEMM/Softmax八题与已验收Conv2D/Attention各五题，逐题规格、来源、选题理由及改编 | 确认扩展题单与逐题实施前 |
 | [AGENTS.md](AGENTS.md) | 项目协作、测试、版本管理和简洁输出规则 | 每次任务遵循 |
