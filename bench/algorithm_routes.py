@@ -22,7 +22,11 @@ def contract(task):
     operator = getattr(task, "OPERATOR", "gemm")
     if getattr(task, "LAYOUT", "row_major") != "row_major":
         raise ValueError("algorithm routes require row-major layout")
-    if operator == "softmax":
+    if getattr(task, "OPEN_ALGORITHM_ROUTES", False):
+        structure = {"operator": operator, "layout": "row_major", "route_policy": "open",
+                     "requirements": "Describe the computation and applicability; preserve ABI, semantics and tolerance."}
+        routes = []
+    elif operator == "softmax":
         if getattr(task, "REDUCTION_DIM", 1) != 1:
             raise ValueError("Softmax routes require dim=1")
         structure = {"operator": operator, "layout": "row_major", "dim": 1,
@@ -92,6 +96,11 @@ def validate(task, selection):
     if data["task"] != getattr(task, "TASK_NAME", "GEMM_01"):
         raise ValueError("route task identity mismatch")
     view = contract(task)
+    if getattr(task, "OPEN_ALGORITHM_ROUTES", False):
+        for key in ("family", "route_id", "reason", "applicability"):
+            if not data[key].strip():
+                raise ValueError(f"empty algorithm {key}")
+        return deepcopy({**data, "access": "model_described", "conditions": data["applicability"]})
     route = next((r for r in view["candidates"] if r["route_id"] == data["route_id"]), None)
     if route is None or not route["available"] or data["family"] != route["family"]:
         raise ValueError("unknown, unavailable or mismatched algorithm route")

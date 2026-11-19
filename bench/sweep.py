@@ -48,7 +48,7 @@ def preflight_compile(card, template, environment, timeout=5.0, artifact_dir=Non
 class CardBase(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     schema_version: Literal[1]
-    task: Annotated[str, Field(pattern=r"^(?:GEMM|SOFTMAX|CONV2D|ATTENTION)_[0-9]{2}$")]
+    task: Annotated[str, Field(pattern=r"^(?:GEMM|SOFTMAX|CONV2D|ATTENTION|ROW_SCALE)_[0-9]{2}$")]
     planner: Literal["P1", "P2", "P3"]
     parent: Literal["start", "best", "exploration"]
 

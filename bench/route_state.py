@@ -67,13 +67,16 @@ def initialize(admission_state, *, round_budget):
         versions = _versions(row, label)
         workloads[label] = {
             "versions": versions,
-            "route_id": None,
+            "route_id": admission_state.get("initial_algorithm_route", {}).get("route_id"),
             "parent": None,
             "parent_version": None,
             "no_improvement_streak": 0,
             "must_switch_route": False,
             "history": [],
         }
+    if admission_state.get("initial_algorithm_route"):
+        for row in workloads.values():
+            row["algorithm_route"] = deepcopy(admission_state["initial_algorithm_route"])
     return {
         "schema_version": SCHEMA_VERSION,
         "task": admission_state.get("task", "GEMM_01"),

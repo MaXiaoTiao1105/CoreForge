@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import accept
 import role_context
 import round_loop
+import architector
 
 ROOT=Path(__file__).resolve().parents[1]
 
@@ -47,16 +48,38 @@ def summarize(base,task_name,model,reasoning):
 
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--task',type=Path,required=True);p.add_argument('--start-source',type=Path,required=True)
+    p.add_argument('--task',type=Path,required=True)
+    origin=p.add_mutually_exclusive_group(required=True)
+    origin.add_argument('--start-source',type=Path)
+    origin.add_argument('--architector',action='store_true')
+    p.add_argument('--start-only',action='store_true')
+    p.add_argument('--start-evaluation-seconds',type=float)
+    p.add_argument('--start-memory-limit-mib',type=int)
+    p.add_argument('--start-slowdown-allowance',type=float,default=50.)
+    p.add_argument('--start-execution-floor-seconds',type=float,default=.25)
+    p.add_argument('--start-process-overhead-seconds',type=float,default=2.)
     p.add_argument('--runs-root',type=Path,default=ROOT/'runs/armv8_sve_codex')
     p.add_argument('--round-budget',type=int,required=True);p.add_argument('--hw-profile',type=Path,required=True)
     p.add_argument('--cores',required=True);p.add_argument('--timeout',type=float,default=8)
     p.add_argument('--resume',type=Path);a=p.parse_args(argv)
     if a.round_budget<1:p.error('positive explicit round budget required')
     task=accept.harness.load_task(a.task.resolve());name=getattr(task,'TASK_NAME',a.task.stem)
+    if a.architector:
+        if name != 'ROW_SCALE_01':p.error('Architector pilot supports ROW_SCALE_01 only')
+        if a.start_evaluation_seconds is None or a.start_memory_limit_mib is None:
+            p.error('Architector requires explicit start evaluation seconds and memory limit')
+        architector.Budget(a.start_evaluation_seconds,a.timeout,a.start_slowdown_allowance,
+                          a.start_execution_floor_seconds,a.start_process_overhead_seconds)
+        if a.start_memory_limit_mib <= 0:p.error('positive start memory limit required')
     provider=role_context.OpenAIResponses()
     if a.resume:
         base=a.resume.resolve()
+        if a.architector:
+            architector.verify_frozen(base)
+            config=json.loads((base/'run_config.json').read_text())
+            if config['task']!=name or config['round_budget']!=a.round_budget:
+                raise ValueError('resume task/budget mismatch')
+        if a.start_only:return base
         state_path=base/'loop/state.json'
         if state_path.exists():
             state=json.loads(state_path.read_text())
@@ -64,18 +87,27 @@ def main(argv=None):
         else:
             admission=json.loads((base/'admission/state.json').read_text())
             requests=list((base/'loop').glob('requests_round_01/attempt_*/Supervisor.request.json'))
-            if admission['task']!=name or not requests or any(
+            if admission['task']!=name or (not requests and not a.architector) or any(
                     json.loads(path.read_text())['input']['round_budget']!=a.round_budget for path in requests):
                 raise ValueError('resume task/budget mismatch before first completed round')
     else:
-        if not a.start_source.is_file():raise ValueError('start source missing')
+        if not a.architector and not a.start_source.is_file():raise ValueError('start source missing')
         base=reserve_run(a.runs_root.resolve(),name)
         print('RUN_DIRECTORY',base,flush=True)
-        common=['--task',str(a.task.resolve()),'--hw-profile',str(a.hw_profile.resolve()),'--cores',a.cores,'--timeout',str(a.timeout)]
-        if accept.harness.main([*common,'--candidate',str(a.start_source.resolve()),'--run-dir',str(base/'start')]):
-            raise ValueError('start evaluation failed')
-        if accept.main([*common,'--results',str(base/'start/results.jsonl'),'--state-dir',str(base/'admission')]):
-            raise ValueError('start admission failed')
+        if a.architector:
+            accept.atomic_write(base/'run_config.json',json.dumps(dict(task=name,round_budget=a.round_budget,origin='Architector')))
+            architector.run(base,a.task,a.hw_profile,a.cores,provider,
+                total_seconds=a.start_evaluation_seconds,command_seconds=a.timeout,
+                memory_bytes=a.start_memory_limit_mib*2**20,slowdown=a.start_slowdown_allowance,
+                floor_seconds=a.start_execution_floor_seconds,overhead_seconds=a.start_process_overhead_seconds)
+            architector.verify_frozen(base)
+        else:
+            common=['--task',str(a.task.resolve()),'--hw-profile',str(a.hw_profile.resolve()),'--cores',a.cores,'--timeout',str(a.timeout)]
+            if accept.harness.main([*common,'--candidate',str(a.start_source.resolve()),'--run-dir',str(base/'start')]):
+                raise ValueError('start evaluation failed')
+            if accept.main([*common,'--results',str(base/'start/results.jsonl'),'--state-dir',str(base/'admission')]):
+                raise ValueError('start admission failed')
+    if a.start_only:return base
     print('BASELINE_READY',name,flush=True)
     def call(request):
         print('ROLE_START',name,request['role'],flush=True)

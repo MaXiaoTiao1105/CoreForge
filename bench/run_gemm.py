@@ -196,6 +196,9 @@ def evaluation_context(task_path, profile, cores, compiler, flags, torch, task=N
     driver_headers = getattr(task, "DRIVER_HEADERS", ())
     return {
         "task_sha256": hashlib.sha256(Path(task_path).read_bytes()).hexdigest(),
+        **({"upstream_source_sha256": task.UPSTREAM["sha256"],
+            "task_inventory_sha256": hashlib.sha256((ROOT / "doc/kernelbench_l1_inventory.json").read_bytes()).hexdigest()}
+           if task is not None and hasattr(task, "UPSTREAM") else {}),
         **({"task_contract_sha256": hashlib.sha256(Path(contract_source).read_bytes()).hexdigest()}
            if contract_source else {}),
         **({"driver_header_sha256": {name: hashlib.sha256(driver.with_name(name).read_bytes()).hexdigest()
@@ -230,7 +233,7 @@ def backend_info(torch, task=None) -> dict:
             "kernel_dispatch": "PyTorch selects its CPU kernel; linked libraries do not prove a specific microkernel"}
 
 
-def build_native_driver(directory: Path, profile: dict, torch, task=None) -> Path:
+def build_native_driver(directory: Path, profile: dict, torch, task=None, timeout=120.0) -> Path:
     """Compile once per run/admission call in a caller-owned temporary directory."""
     driver_source = NATIVE_DRIVER if task is None else Path(__file__).with_name(
         getattr(task, "DRIVER_SOURCE", "gemm_driver.cpp"))
@@ -245,7 +248,9 @@ def build_native_driver(directory: Path, profile: dict, torch, task=None) -> Pat
                *[f"-Wl,-rpath-link,{path}" for path in config["library_dirs"]],
                *["-l" + name for name in config["libraries"]],
                "-o", str(binary)]
-    built = run_process(command, timeout=120.0, stage="driver_compile")
+    built = run_process(command, timeout=timeout, stage="driver_compile")
+    (directory / "driver_compile.stderr.log").write_text(built.stderr)
+    (directory / "driver_compile.command.json").write_text(json.dumps(command))
     if built.returncode:
         raise StageError("driver_compile", (built.stderr or built.stdout or "driver build failed")[-2000:])
     return binary
@@ -405,7 +410,8 @@ def check_outputs(task, output_dir: Path, refs: dict[str, np.ndarray], out_specs
 def evaluate_variant(task, variant, index, *, work_dir: Path, candidate: Path,
                      compiler: str, flags: list[str], cores: str | None,
                      timeout: float, torch, native_binary: Path | None = None,
-                     collect_perf: bool = True) -> dict[str, Any]:
+                     collect_perf: bool = True, timeout_for=None) -> dict[str, Any]:
+    limit = lambda stage: timeout_for(stage) if timeout_for else timeout
     label = variant.get("label", f"v{index}")
     record: dict[str, Any] = {
         "label": label, "shape": shape_of(task, variant),
@@ -420,10 +426,12 @@ def evaluate_variant(task, variant, index, *, work_dir: Path, candidate: Path,
     library = work_dir / f"kernel_{label}.so"
     fixed_flags = candidate_flags(flags)
     built = run_process([compiler, *fixed_flags, str(candidate), "-o", str(library), "-lm"],
-                        timeout=timeout, stage="compile")
+                        timeout=limit("compile"), stage="compile")
+    (work_dir / "compile.stderr.log").write_text(built.stderr)
+    (work_dir / "compile.stdout.log").write_text(built.stdout)
     if built.returncode:
         raise StageError("compile", (built.stderr or built.stdout or "compiler failed")[-2000:])
-    symbols = check_candidate_symbols(library, timeout)
+    symbols = check_candidate_symbols(library, limit("compile"))
     record["compile"] = {"ok": True, "flags": fixed_flags}
     record["implementation"] = {"policy": "handwritten", "external_symbols": symbols}
     binary = native_binary or build_native_driver(work_dir, {}, torch, task)
@@ -431,7 +439,7 @@ def evaluate_variant(task, variant, index, *, work_dir: Path, candidate: Path,
     for group_dir, reference in groups:
         for side, stage in (("candidate", "correctness"), ("pytorch", "baseline_correctness")):
             native_run(binary, side, "correct", group_dir, group_dir, variant,
-                       library, cores, timeout, stage, task)
+                       library, cores, limit(stage), stage, task)
             errors[side] = max(errors[side], check_outputs(task, group_dir, reference,
                                                          out_specs, stage=stage, variant=variant))
     record.update(correct=True, baseline_correct=True, max_abs_err=errors["candidate"],
@@ -441,7 +449,7 @@ def evaluate_variant(task, variant, index, *, work_dir: Path, candidate: Path,
         for side in order:
             stage = "candidate_timing" if side == "candidate" else "baseline_timing"
             stdout = native_run(binary, side, "sample", timing_dir, timing_dir,
-                                variant, library, cores, timeout, stage, task)
+                                variant, library, cores, limit(stage), stage, task)
             ns, iters = parse_sample(stdout, stage=stage)
             check_outputs(task, timing_dir, timing_ref, out_specs, stage=stage, variant=variant)
             record["timing"][side + "_ns"].append(ns)

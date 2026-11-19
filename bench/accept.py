@@ -232,7 +232,9 @@ def save(directory, state):
              f"评测代码：{state['history'][-1]['evaluator']['git_branch']} / "
              f"{state['history'][-1]['evaluator']['git_commit']}", "",
              f"计时协议：{state['context'].get('timing_protocol', 'unknown')}；基线/候选入口由任务契约定义。",
-             "双方在原生循环计时、预分配输出；包含内部 packing，排除 Python、文件读写与进程启动。", "",
+             ("双方在原生循环计时；输出分配/释放计入完整调用，包含内部 packing，排除 Python、文件读写与进程启动。"
+              if state['context'].get('output_allocation') else
+              "双方在原生循环计时、预分配输出；包含内部 packing，排除 Python、文件读写与进程启动。"), "",
              "| workload | start | exploration | best source | PyTorch ms | best ms | speedup |",
              "|---|---|---|---|---:|---:|---:|"]
     for label, row in state["workloads"].items():

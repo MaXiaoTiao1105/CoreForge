@@ -21,7 +21,7 @@ class KernelBenchTasks(unittest.TestCase):
                  ("LAYERNORM_01", 40, [16, 64, 256, 256], 570425344)]
         for name, number, shape, payload in cases:
             task = load(name)
-            self.assertTrue(task.REFERENCE_ONLY)
+            self.assertEqual(task.REFERENCE_ONLY, number != 12)
             self.assertFalse(task.STATE_MUTATES)
             self.assertEqual(task.OUTPUT_SPEC["shape"], shape)
             self.assertEqual(task.TOLERANCE, {"rtol": 1e-4, "atol": 1e-4})

@@ -79,3 +79,9 @@
 - 本批实际 128 次调用、1,117,290 tokens，接口重试/重复阶段/额外 attempt 为 0，另有两次限额内成功 Coder 修复。SOFTMAX_04 有时段漂移，正式结果与独立补测必须分列，不能静默替换原结果或修改旧状态。
 - CONV2D_01–05、ATTENTION_01–05 已按 doc/12_benchmark_task_list.md 通过 ARM 原尺寸离线验收。本批 Conv2D run_01、Attention run_02 已在冻结 task/source SHA 后完成各四轮正式运行；结果见 experiments/conv2d_attention_four_round_01/report.md，选路评估见 doc/13_conv2d_attention_results_and_search_review.md。下一批付费运行仍需确认 task/source SHA、API 及显式轮数。
 - 诊断脚本及临时产物继续放 experiments/local/<实验名>/，不提交；经用户授权的正式结果摘要和不可变 best 源码可单独归档提交。不得借文档任务启动新付费运行、扩大算子实现范围或合并 main。
+
+## ROW_SCALE_01 起点试点（2026-11-19）
+
+- L1/12 已接入 Architector 起点构造接口；无需 naive 源码，角色自主选路并生成一份 C++17 源码，冻结后交给 Supervisor；算法名不采用有限白名单。
+- 本次完成接口与 mock 验收、原尺寸参考预测量，未生成真实起点或启动付费调用；真实运行的模型/API、预算及配置仍需单独确认。
+- 只对 ROW_SCALE_01 启用新起点流程，详细输入、有限修复、资源/时间预算、冻结与成本记账见 doc/16_architector_row_scale_start.md；其他任务保留既有流程。

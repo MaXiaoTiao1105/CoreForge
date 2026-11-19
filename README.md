@@ -91,7 +91,7 @@ flowchart LR
 
 ## KernelBench 三道原题参考适配
 
-已新增 `ROW_SCALE_01`（L1/12）、`CONV2D_06`（L1/82）、`LAYERNORM_01`（L1/40）的固定原尺寸任务与官方 PyTorch 参考，均通过 ARM 单线程参考可行性检查。当前为参考层适配，尚未接入正式候选评测/搜索；未创建候选或 start。规格、资源、复现和接口缺口见 [适配说明](doc/15_kernelbench_pilot_task_adaptation.md)。
+已新增 `ROW_SCALE_01`（L1/12）、`CONV2D_06`（L1/82）、`LAYERNORM_01`（L1/40）的固定原尺寸任务与官方 PyTorch 参考，均通过 ARM 单线程参考可行性检查。L1/12 已进一步实现 Architector 起点构造接口及 mock 验收，见 [起点构造试点](doc/16_architector_row_scale_start.md)；其余两题仍为参考层适配。尚未生成真实模型起点；规格与参考资源见 [适配说明](doc/15_kernelbench_pilot_task_adaptation.md)。
 
 ## 文档地图
 

@@ -71,7 +71,13 @@ inline double now_seconds() {
 template <class Call>
 void run(const std::string& mode, const std::string& directory, const char* name, Call call) {
     check_threads();
-    if (mode == "sample") {
+    if (mode == "probe") {
+        const double start = now_seconds();
+        { auto output = call(); } // Include destruction, as in the sample loop.
+        const double ns = (now_seconds() - start) * 1e9;
+        if (!std::isfinite(ns) || ns <= 0) throw std::runtime_error("invalid probe sample");
+        std::cout << std::setprecision(17) << "BENCH_SAMPLE ns_per_iter=" << ns << " iters=1\n";
+    } else if (mode == "sample") {
         call();
         double start = now_seconds();
         call();

@@ -733,9 +733,10 @@ def build_request(role, state, admission, directory, environment, *, decision=No
         payload["optimization_contract"] = optimization_contract(state, role)
         contract = algorithm_routes.Selection.model_json_schema()
         contract["properties"]["task"]["enum"] = [getattr(task, "TASK_NAME", "GEMM_01")]
-        contract["properties"]["route_id"]["enum"] = [
-            row["route_id"] for row in payload["task"]["algorithm_routes"]["candidates"]
-            if row["available"] and row["route_id"] not in payload["excluded_routes"]]
+        if not getattr(task, "OPEN_ALGORITHM_ROUTES", False):
+            contract["properties"]["route_id"]["enum"] = [
+                row["route_id"] for row in payload["task"]["algorithm_routes"]["candidates"]
+                if row["available"] and row["route_id"] not in payload["excluded_routes"]]
         return fit_budget({"role": role, "system": prompt(role), "input": payload,
                            "output_schema": contract},
                           BUDGETS[role] if budget is None else budget)
@@ -744,6 +745,8 @@ def build_request(role, state, admission, directory, environment, *, decision=No
     knowledge = acle_knowledge.role_view(role)
     if knowledge:
         payload["acle_intrinsics"] = knowledge
+    if role == "Supervisor" and admission.get("start_construction"):
+        payload["start_construction"] = deepcopy(admission["start_construction"])
     if role == "Supervisor":
         payload["evidence_contract"] = {
             "fact": "copy one exact key from input.facts; do not rename or paraphrase it",
@@ -880,7 +883,7 @@ def fit_budget(request, budget):
     before = count()
     actions = []
     if before > budget:
-        for row in request["input"]["history"]["recent"]:
+        for row in request["input"].get("history", {}).get("recent", []):
             if "card" not in row:
                 continue
             card = row["card"]

@@ -38,7 +38,7 @@ for name, output in outputs.items():
 '''
 
 
-def check(source_text, environment, directory, timeout):
+def check(source_text, environment, directory, timeout, timeout_for=None):
     task, _, compiler, flags, _, _ = environment
     directory = Path(directory); directory.mkdir(parents=True, exist_ok=False)
     source = directory / ("candidate" + harness.source_suffix(flags)); library = directory / "candidate.so"
@@ -49,7 +49,7 @@ def check(source_text, environment, directory, timeout):
     def command(stage, argv):
         start = time.monotonic(); entry = {"stage": stage, "command": argv}; records.append(entry)
         try:
-            result = harness.run_process(argv, timeout=timeout, stage=stage, env=harness.THREAD_ENV)
+            result = harness.run_process(argv, timeout=timeout_for(stage) if timeout_for else timeout, stage=stage, env=harness.THREAD_ENV)
             entry.update(returncode=result.returncode)
             (directory / (stage + ".stdout.log")).write_text(result.stdout)
             (directory / (stage + ".stderr.log")).write_text(result.stderr)

@@ -1,3 +1,5 @@
+> ROW_SCALE_01 新起点试点：Architector 自主设计起点、开放算法名、参考实测预算、冻结后绑定路线交给 Supervisor；角色模板和已实现边界见 [16](16_architector_row_scale_start.md)。其他任务沿用本页既有流程。
+
 > 当前真实模型入口已改为每轮一个固定计划（parameters 整数映射）、一个候选。
 > Two-stage scheduling, P1/P2 context and minimal comparable perf / decision feedback are implemented. ARM 142 tests and GEMM_02/run_06 results: [validation](../experiments/perf_decision_feedback_01/report.md). Full causal diagnosis and later roadmap capabilities remain pending.
 > 下文扫参网格描述保留早期实现背景；当前 Planner 不传全局计时/正确性/搜索状态，

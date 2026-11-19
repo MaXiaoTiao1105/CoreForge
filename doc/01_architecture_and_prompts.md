@@ -1,3 +1,5 @@
+> ROW_SCALE_01 新起点试点：Architector 自主设计起点、开放算法名、参考实测预算、冻结后绑定路线交给 Supervisor；角色模板和已实现边界见 [16](16_architector_row_scale_start.md)。其他任务沿用本页既有流程。
+
 # CPU 算子优化工作流：架构与 Prompt
 
 本文件是架构依据；Supervisor/P3 两阶段重组已完成代码与真实验收，简要流程图见 README，当前进度与验收边界见 09 的最新状态。

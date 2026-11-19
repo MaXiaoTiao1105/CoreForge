@@ -1,5 +1,7 @@
 # KernelBench 三道试点：任务与 ARM CPU 参考适配
 
+后续进展：L1/12 已补充候选 ABI、native driver 与 Architector 起点接口的离线 mock 验收，见 [16](16_architector_row_scale_start.md)；本页保留上一阶段参考验收记录。
+
 2026-11-19；基于 CoreForge `5c0f7f44c8562370cbe6cb75cffca8d155c9617e`。
 上游固定为 `423217d9fda91e0c2d67e4a43bf62f96f6d104f1`。
 
