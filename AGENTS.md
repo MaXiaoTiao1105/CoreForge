@@ -85,3 +85,9 @@
 - L1/12 已接入 Architector 起点构造接口；无需 naive 源码，角色自主选路并生成一份 C++17 源码，冻结后交给 Supervisor；算法名不采用有限白名单。
 - 本次完成接口与 mock 验收、原尺寸参考预测量，未生成真实起点或启动付费调用；真实运行的模型/API、预算及配置仍需单独确认。
 - 只对 ROW_SCALE_01 启用新起点流程，详细输入、有限修复、资源/时间预算、冻结与成本记账见 doc/16_architector_row_scale_start.md；其他任务保留既有流程。
+
+## KernelBench L1 全题 CPU 评测（2026-11-19）
+
+- 固定提交的 100 道 L1 已保存原题、清单 SHA 和统一 CPU typed ABI；可用 `bench/run_task.py --kernelbench-problem N --stage ...` 分阶段执行。
+- semantic smoke 与 original 原尺寸严格分开；smoke 不能产生正式成绩。原尺寸超时/资源不足记录 blocked，不缩题、不写入性能分母。
+- 参考与候选共享 native driver、线程/affinity、状态 reset、输出分配和比较协议；完整边界与 ARM 验收见 doc/17_kernelbench_l1_cpu_evaluation.md。

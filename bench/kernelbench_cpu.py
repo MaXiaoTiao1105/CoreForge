@@ -1,0 +1,345 @@
+"""All frozen KernelBench L1 CPU tasks through one typed native evaluation ABI.
+
+Public entry: bench/run_task.py --kernelbench-problem N --stage ...
+Staged commands allow bounded ARM validation without resizing production inputs.
+"""
+import argparse
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import re
+import resource
+import shutil
+import signal
+import statistics
+import subprocess
+import sys
+import time
+
+import kernelbench_tasks as tasks
+import run_gemm as harness
+
+ROOT=tasks.ROOT
+PROTOCOL='kernelbench_cpu_native_v1'
+NATIVE_FILES=('kernelbench_driver.cpp','kernelbench_reference.cpp','kernelbench_reference.h','kernelbench_abi.h')
+
+
+def save(path,value):
+    path=Path(path);tmp=path.with_suffix(path.suffix+'.tmp')
+    tmp.write_text(json.dumps(value,indent=2,allow_nan=False)+'\n');tmp.replace(path)
+
+
+def profile(path,cores):
+    data=harness.load_profile(Path(path).resolve())
+    raw=data.get('profile',{});snapshot=dict(raw);identity=snapshot.pop('profile_id',None)
+    if (sys.platform!='linux' or os.uname().machine not in ('aarch64','arm64') or
+        raw.get('target')!='armv8_sve_codex' or raw.get('hostname')!=os.uname().nodename or
+        hashlib.sha256(json.dumps(snapshot,sort_keys=True,separators=(',',':')).encode()).hexdigest()!=identity):
+        raise ValueError('a measured local armv8_sve_codex profile is required')
+    selected=harness.parse_cores(cores)
+    if len(selected)!=1 or not selected.issubset(raw['cpu']['available_cpus']):
+        raise ValueError('this protocol requires one profiled CPU and one thread')
+    return data
+
+
+def spawn(command,directory,timeout,memory_bytes,cores=None):
+    directory=Path(directory);directory.mkdir(parents=True,exist_ok=False)
+    if not math.isfinite(timeout) or timeout<=0:raise ValueError('positive finite timeout required')
+    def limits():
+        resource.setrlimit(resource.RLIMIT_CORE,(0,0))
+        if memory_bytes:
+            hard=resource.getrlimit(resource.RLIMIT_AS)[1]
+            if hard!=resource.RLIM_INFINITY and memory_bytes>hard:raise ValueError('memory cap exceeds existing hard limit')
+            resource.setrlimit(resource.RLIMIT_AS,(memory_bytes,hard))
+        if cores:os.sched_setaffinity(0,harness.parse_cores(cores))
+    env=os.environ.copy();env.update(harness.THREAD_ENV);env['LC_ALL']='C'
+    start=time.monotonic();record=dict(command=list(map(str,command)),timeout_seconds=timeout,memory_limit_bytes=memory_bytes,cpus=sorted(harness.parse_cores(cores)) if cores else None,thread_env=harness.THREAD_ENV)
+    child=subprocess.Popen(record['command'],stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,
+                           env=env,preexec_fn=limits,start_new_session=True,cwd=ROOT)
+    try:
+        stdout,stderr=child.communicate(timeout=timeout)
+        record.update(status='passed' if child.returncode==0 else 'process_failed',returncode=child.returncode)
+    except subprocess.TimeoutExpired:
+        os.killpg(child.pid,signal.SIGKILL);stdout,stderr=child.communicate()
+        record.update(status='timeout',returncode=child.returncode)
+    record['seconds']=time.monotonic()-start
+    (directory/'stdout.log').write_text(stdout);(directory/'stderr.log').write_text(stderr)
+    save(directory/'process.json',record)
+    if record['status']!='passed':
+        raise harness.StageError(record['status'],f"{command[0]}: "+((stderr[-1800:] or f"process_exit={child.returncode}") if record['status']!='timeout' else f"exceeded {timeout:g}s"))
+    return stdout,record
+
+
+def build_sources():
+    return {name:tasks.digest(ROOT/'bench'/name) for name in NATIVE_FILES}
+
+
+def build_plan(directory,hardware):
+    import torch
+    directory=Path(directory);directory.mkdir(parents=True,exist_ok=False)
+    config=harness.native_build_config(hardware,torch);root=Path(config['torch_root'])
+    commands={};objects=[]
+    for part in ('driver','reference'):
+        obj=directory/f'{part}.o';objects.append(str(obj))
+        commands[part]=[config['compiler'],*config['flags'],'-I',str(root/'include'),'-c',
+            str(ROOT/'bench'/f'kernelbench_{part}.cpp'),'-o',str(obj)]
+    binary=directory/'kernelbench_driver'
+    commands['link']=[config['compiler'],*objects,'-L',str(root/'lib'),
+        *[f'-Wl,-rpath,{p}' for p in config['library_dirs']],
+        *[f'-Wl,-rpath-link,{p}' for p in config['library_dirs']],'-ltorch_cpu','-lc10','-ldl','-o',str(binary)]
+    plan=dict(protocol=PROTOCOL,sources=build_sources(),torch_version=torch.__version__,native_build=config,
+              profile_id=hardware['profile_id'],commands=commands,binary=str(binary))
+    save(directory/'build_plan.json',plan);return plan
+
+
+def build_part(directory,part,timeout,memory_bytes):
+    directory=Path(directory);plan=json.loads((directory/'build_plan.json').read_text())
+    if plan['sources']!=build_sources():raise ValueError('driver source changed since build plan')
+    spawn(plan['commands'][part],directory/f'{part}_log',timeout,memory_bytes)
+    if part=='link':
+        save(directory/'driver.json',dict(plan,binary_sha256=tasks.digest(plan['binary'])))
+    return plan
+
+
+def verify_driver(binary,case=None):
+    binary=Path(binary).resolve();record=json.loads((binary.parent/'driver.json').read_text())
+    if (record['protocol']!=PROTOCOL or record['sources']!=build_sources() or
+        record['binary_sha256']!=tasks.digest(binary) or Path(record['binary']).resolve()!=binary):
+        raise ValueError('native driver identity changed; rebuild')
+    if case and case['torch_version']!=record['torch_version']:raise ValueError('case and native PyTorch versions differ')
+    return record
+
+
+def compile_candidate(problem,source,directory,hardware,timeout,memory_bytes,timeout_for=None):
+    source=Path(source).resolve();directory=Path(directory);directory.mkdir(parents=True,exist_ok=False)
+    language=harness.source_language(source);text=source.read_text();harness.check_candidate_source(text)
+    saved=directory/('candidate'+source.suffix);saved.write_bytes(source.read_bytes())
+    compiler,flags=harness.compiler_for(hardware,language)
+    library=directory/'candidate.so'
+    command=[compiler,*harness.candidate_flags(flags),'-include',str(tasks.ABI),str(saved),'-o',str(library),'-lm']
+    limit=lambda:timeout_for() if timeout_for else timeout
+    spawn(command,directory/'compile',limit(),memory_bytes)
+    stdout,_=spawn(['nm','-D','--undefined-only',str(library)],directory/'undefined_symbols',limit(),memory_bytes)
+    harness.candidate_policy.check_symbols(stdout)
+    stdout,_=spawn(['nm','-D','--defined-only',str(library)],directory/'entry_symbol',limit(),memory_bytes)
+    if not any(line.split()[-1:] == ['coreforge_kernel'] for line in stdout.splitlines()):
+        raise ValueError('missing exported coreforge_kernel')
+    record=dict(problem=problem,source_sha256=tasks.digest(saved),library_sha256=tasks.digest(library),
+        abi_sha256=tasks.digest(tasks.ABI),compiler=compiler,flags=harness.candidate_flags(flags),language=language)
+    save(directory/'candidate.json',record);return library
+
+
+def verify_library(library,case):
+    library=Path(library).resolve();record=json.loads((library.parent/'candidate.json').read_text())
+    if (record['problem']!=case['problem'] or record['abi_sha256']!=case['abi_sha256'] or
+        tasks.digest(library)!=record['library_sha256']):raise ValueError('candidate identity differs from prepared task')
+    return record
+
+
+def native(side,mode,case_dir,output_dir,driver,library,cores,timeout,memory_bytes,target_seconds=.05):
+    case_dir=Path(case_dir).resolve();output_dir=Path(output_dir).resolve()
+    if case_dir==output_dir or case_dir in output_dir.parents:raise ValueError('native output must be outside prepared case')
+    case=tasks.load_case(case_dir);verify_driver(driver,case)
+    if side=='candidate':verify_library(library,case)
+    stdout,process=spawn([str(Path(driver).resolve()),side,mode,str(case_dir),str(output_dir),
+                         str(Path(library).resolve()) if library else 'unused',str(target_seconds)],
+                        output_dir,timeout,memory_bytes,cores)
+    match=re.search(r'KB_RUNTIME threads=1 interop=1 blas=(-?\d+) readonly=mmap_protected state_reset=outside_timing',stdout)
+    if not match or int(match[1]) not in (-1,1):raise ValueError('missing/mismatched native thread and state-reset evidence')
+    sample=re.search(r'KB_SAMPLE ns=([0-9.eE+-]+) iters=(\d+)',stdout)
+    result=dict(side=side,mode=mode,problem=case['problem'],case_kind=case['kind'],process=process,
+        threads=1,interop_threads=1,blas_threads=None if int(match[1])==-1 else 1,
+        ns=float(sample[1]) if sample else None,iterations=int(sample[2]) if sample else None)
+    if mode!='correct' and (not sample or not math.isfinite(result['ns']) or result['ns']<=0 or result['iterations']<1):
+        raise ValueError('invalid timing evidence')
+    save(output_dir/'native.json',result);return result
+
+
+def compare_arrays(actual,expected,spec,*,exact=False):
+    import numpy as np
+    actual,expected=Path(actual),Path(expected)
+    for p in (actual,expected):
+        if not p.is_file() or p.stat().st_size!=spec['nbytes']:raise ValueError('missing or incorrectly sized tensor output')
+    dtype={'float32':np.float32,'int64':np.int64,'bool':np.uint8}[spec['dtype']]
+    left=np.memmap(actual,mode='r',dtype=dtype);right=np.memmap(expected,mode='r',dtype=dtype)
+    max_error=0.
+    for first in range(0,left.size,2**20):
+        a,b=left[first:first+2**20],right[first:first+2**20]
+        if spec['dtype']=='bool' and (np.any(a>1) or np.any(b>1)):raise ValueError('invalid boolean representation')
+        if exact or spec['dtype']!='float32':valid=np.array_equal(a,b)
+        else:
+            valid=np.allclose(a,b,rtol=1e-4,atol=1e-4,equal_nan=False)
+            finite=np.isfinite(a)&np.isfinite(b)
+            if finite.any():max_error=max(max_error,float(np.max(np.abs(a[finite]-b[finite]))))
+        if not valid:raise ValueError(f"{spec['name']} differs from official eager reference (max_abs_err={max_error:g})")
+    return max_error
+
+
+def compare(case_dir,output_dir,*,clean=False):
+    case_dir,output_dir=Path(case_dir),Path(output_dir);case=tasks.load_case(case_dir)
+    error=compare_arrays(output_dir/'output.bin',case_dir/'expected_output.bin',case['output'])
+    for index,spec in enumerate(case['state']):
+        compare_arrays(output_dir/f'state_{index}.bin',case_dir/f'expected_state_{index}.bin',spec,exact=spec['flags']!=2)
+    result=dict(status='passed',problem=case['problem'],case_kind=case['kind'],max_abs_err=error,
+                output_dtype=case['output']['dtype'],state_checked=[t['name'] for t in case['state']],integer_comparison='exact')
+    save(output_dir/'comparison.json',result)
+    if clean:
+        for name in ['output.bin']+[f'state_{i}.bin' for i in range(len(case['state']))]:(output_dir/name).unlink()
+    return result
+
+
+def worker(phase,args):
+    if phase=='prepare':
+        result=tasks.prepare(args.kernelbench_problem,args.work_dir,args.seed,variant=args.variant)
+        print(json.dumps(dict(problem=result['problem'],kind=result['kind'],seed=result['seed'],eager_forward_seconds=result['eager_forward_seconds'])))
+    elif phase=='compare':print(json.dumps(compare(args.work_dir,args.output_dir,clean=args.clean_outputs)))
+    else:raise ValueError('unknown worker phase')
+
+
+def worker_command(phase,args):
+    return [sys.executable,str(Path(__file__).resolve()),'--kernelbench-problem',str(args.kernelbench_problem),
+            '--worker',phase,'--work-dir',str(args.work_dir),'--output-dir',str(args.output_dir),
+            '--seed',str(args.seed),'--variant',getattr(args,'variant','original'),*(['--clean-outputs'] if args.clean_outputs else [])]
+
+
+def execute(args,hardware,reserve_run):
+    if reserve_run is None:raise ValueError('use bench/run_task.py for complete evaluations')
+    if args.candidate is None or args.evaluation_seconds is None:raise ValueError('candidate and explicit total evaluation seconds required')
+    task=tasks.contract(args.kernelbench_problem)
+    base=reserve_run(args.runs_root.resolve(),task['task'])
+    for part in ('start','admission','loop'):(base/part).mkdir()
+    (base/'loop/report.md').write_text('Candidate evaluation only; no model/search rounds executed.\n')
+    record=dict(protocol=PROTOCOL,task=task['task'],problem=args.kernelbench_problem,source=task['source'],
+        inventory_sha256=task['inventory_sha256'],abi_sha256=task['abi_sha256'],profile_id=hardware['profile_id'],
+        cpus=sorted(harness.parse_cores(args.cores)),threads=1,memory_limit_bytes=args.memory_limit_mib*2**20,
+        budget=dict(total_seconds=args.evaluation_seconds,command_seconds=args.timeout,samples=args.samples,target_seconds=args.target_seconds,slowdown_allowance=args.slowdown_allowance,execution_floor_seconds=args.execution_floor_seconds,process_overhead_seconds=args.process_overhead_seconds),
+        status='pending',cases=[],timing={'candidate_ns':[],'reference_ns':[],'order':[]},
+        python_protocol_sha256=tasks.digest(__file__),reference_adapter_sha256=tasks.digest(tasks.__file__),
+        native_reference='official scripted unfused forward, checked against eager output/state',paid_calls=0)
+    start=time.monotonic();deadline=start+args.evaluation_seconds
+    def limit():
+        remaining=deadline-time.monotonic()
+        if remaining<=0:raise harness.StageError('evaluation_budget','total evaluation budget exhausted')
+        return min(args.timeout,remaining)
+    def child(phase,case,out,tag,seed,variant='original'):
+        local=argparse.Namespace(**vars(args));local.work_dir=case;local.output_dir=out;local.seed=seed;local.clean_outputs=True;local.variant=variant
+        return spawn(worker_command(phase,local),base/'start'/tag,limit(),record['memory_limit_bytes'],args.cores)
+    try:
+        if 3*task['resources']['single_case_tensor_payload_bytes']+2**30>record['memory_limit_bytes']:
+            raise harness.StageError('resource_blocked','conservative case preparation scenario exceeds memory budget')
+        driver=verify_driver(args.driver);record['native_driver']=driver
+        library=compile_candidate(args.kernelbench_problem,args.candidate,base/'start/candidate',hardware,
+                                  limit(),record['memory_limit_bytes'],timeout_for=limit)
+        record['candidate']=json.loads((library.parent/'candidate.json').read_text())
+        cases=[('original',1000+7*i) for i in range(5)]+[('robustness',1000),('original',42)]
+        for index,(variant,seed) in enumerate(cases):
+            case=base/'start'/f'case_{index:02d}'
+            child('prepare',case,base/'start'/f'unused_{index}',f'prepare_{index:02d}',seed,variant)
+            metadata=tasks.load_case(case,formal=variant=='original')
+            if metadata['kind']!=variant:raise ValueError('correctness variant or original geometry changed')
+            record['cases'].append(dict(index=index,kind=variant,seed=seed,model_sha256=metadata['model_sha256'],
+                manifest_sha256=metadata['native_manifest_sha256'],inputs=metadata['inputs'],state=metadata['state']))
+            for side in ('reference','candidate'):
+                out=base/'start'/f'correct_{index:02d}_{side}'
+                native(side,'correct',case,out,args.driver,library,args.cores,limit(),record['memory_limit_bytes'],args.target_seconds)
+                child('compare',case,out,f'compare_{index:02d}_{side}',seed)
+            if variant=='original' and seed==42:
+                reference_probe=native('reference','probe',case,base/'start/reference_probe',args.driver,library,args.cores,limit(),record['memory_limit_bytes'],args.target_seconds)
+                child('compare',case,base/'start/reference_probe','compare_reference_probe',seed)
+                overhead=max(args.process_overhead_seconds,reference_probe['process']['seconds']-3*reference_probe['ns']/1e9)
+                probe_allowance=2*overhead+max(args.execution_floor_seconds,args.slowdown_allowance*reference_probe['ns']/1e9)
+                candidate_probe=native('candidate','probe',case,base/'start/candidate_probe',args.driver,library,args.cores,min(limit(),probe_allowance),record['memory_limit_bytes'],args.target_seconds)
+                child('compare',case,base/'start/candidate_probe','compare_candidate_probe',seed)
+                record['timing']['probe']={'reference':reference_probe,'candidate':candidate_probe}
+                for sample in range(args.samples):
+                    order=('candidate','reference') if sample%2==0 else ('reference','candidate')
+                    record['timing']['order'].append(list(order))
+                    for side in order:
+                        measured=(candidate_probe if side=='candidate' else reference_probe)['ns']/1e9
+                        allowance=2*overhead+max(args.execution_floor_seconds,args.slowdown_allowance*reference_probe['ns']/1e9,5*measured+args.target_seconds)
+                        out=base/'start'/f'sample_{sample:02d}_{side}'
+                        value=native(side,'sample',case,out,args.driver,library,args.cores,min(limit(),allowance),record['memory_limit_bytes'],args.target_seconds)
+                        child('compare',case,out,f'check_sample_{sample:02d}_{side}',seed)
+                        record['timing'][side+'_ns'].append(value['ns'])
+            # Keep contract/seed/script evidence; release large, reproducible raw tensors.
+            for file in case.glob('*.bin'):file.unlink()
+        limit()
+        candidate=statistics.median(record['timing']['candidate_ns']);reference=statistics.median(record['timing']['reference_ns'])
+        record['timing'].update(candidate_median_ns=candidate,reference_median_ns=reference,speedup=reference/candidate)
+        record['status']='passed'
+        save(base/'admission/state.json',dict(kind='kernelbench_candidate_evaluation',task=task['task'],
+             source_sha256=record['candidate']['source_sha256'],result='valid',search_rounds=0))
+        save(base/'start/frozen.json',dict(source_sha256=record['candidate']['source_sha256'],problem=args.kernelbench_problem,protocol=PROTOCOL))
+    except Exception as exc:
+        record.update(status='failed',failure=dict(stage=getattr(exc,'stage',type(exc).__name__),reason=str(exc)))
+        raise
+    finally:
+        record['seconds']=time.monotonic()-start
+        save(base/'results.json',record)
+        (base/'results.jsonl').write_text(json.dumps(record,allow_nan=False)+'\n')
+        (base/'report.md').write_text(f"# {task['task']} CPU evaluation\n\nStatus: {record['status']}.\n\n"
+            "Reference: official unfused ScriptModule, checked against eager output and state. Candidate: shared typed native ABI.\n"
+            "Both include output allocation/release and internal scratch; buffer reset, I/O and process setup are outside kernel ns.\n\n"
+            + (f"Native median: reference {reference/1e6:.6f} ms; candidate {candidate/1e6:.6f} ms; speedup {reference/candidate:.4f}.\n" if record['status']=='passed' else json.dumps(record.get('failure'))+'\n'))
+        print(str(base),flush=True)
+    return base
+
+
+def main(argv=None,*,reserve_run=None):
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--kernelbench-problem',type=int,required=True)
+    parser.add_argument('--stage',choices=['inspect','build','compile','prepare','reference','candidate','compare','evaluate'],default='inspect')
+    parser.add_argument('--worker',choices=['prepare','compare'],help=argparse.SUPPRESS)
+    parser.add_argument('--work-dir',type=Path);parser.add_argument('--output-dir',type=Path)
+    parser.add_argument('--part',choices=['plan','reference','driver','link'])
+    parser.add_argument('--candidate',type=Path);parser.add_argument('--library',type=Path);parser.add_argument('--driver',type=Path)
+    parser.add_argument('--hw-profile',type=Path,default=ROOT/'profiles/armv8_sve_codex/hw_profile.json')
+    parser.add_argument('--cores',default='0');parser.add_argument('--timeout',type=float,default=8.)
+    parser.add_argument('--memory-limit-mib',type=int,default=65536)
+    parser.add_argument('--variant',choices=['original','robustness'],default='original')
+    parser.add_argument('--seed',type=int,default=1000);parser.add_argument('--mode',choices=['correct','probe','sample'],default='correct')
+    parser.add_argument('--target-seconds',type=float,default=.05);parser.add_argument('--samples',type=int,default=9)
+    parser.add_argument('--evaluation-seconds',type=float)
+    parser.add_argument('--slowdown-allowance',type=float,default=50.)
+    parser.add_argument('--execution-floor-seconds',type=float,default=.25)
+    parser.add_argument('--process-overhead-seconds',type=float,default=2.)
+    parser.add_argument('--clean-outputs',action='store_true')
+    parser.add_argument('--runs-root',type=Path,default=ROOT/'runs/armv8_sve_codex')
+    args=parser.parse_args(argv);tasks.entry(args.kernelbench_problem)
+    if args.worker:return worker(args.worker,args)
+    for value in (args.timeout,args.target_seconds,args.slowdown_allowance,args.execution_floor_seconds,args.process_overhead_seconds):
+        if not math.isfinite(value) or value<=0:parser.error('time policies must be positive and finite')
+    if args.memory_limit_mib<=0 or args.samples<3 or args.samples%2==0:parser.error('positive memory limit and odd samples >=3 required')
+    if args.evaluation_seconds is not None and (not math.isfinite(args.evaluation_seconds) or args.evaluation_seconds<=0):parser.error('positive finite evaluation seconds required')
+    if args.stage=='inspect':print(json.dumps(tasks.contract(args.kernelbench_problem),indent=2));return
+    hardware=profile(args.hw_profile,args.cores);memory=args.memory_limit_mib*2**20
+    if args.stage=='build':
+        if args.work_dir is None or args.part is None:parser.error('build requires work-dir and part')
+        if args.part=='plan':return build_plan(args.work_dir.resolve(),hardware)
+        return build_part(args.work_dir.resolve(),args.part,args.timeout,memory)
+    if args.stage=='compile':return compile_candidate(args.kernelbench_problem,args.candidate,args.output_dir.resolve(),hardware,args.timeout,memory)
+    if args.stage=='prepare':
+        needed=3* tasks.entry(args.kernelbench_problem)['resources']['single_case_tensor_payload_bytes']+2**30
+        if needed>memory:raise ValueError('conservative case preparation scenario exceeds memory budget')
+        if args.work_dir is None:parser.error('prepare requires work-dir')
+        args.work_dir=args.work_dir.resolve();args.output_dir=(args.output_dir or args.work_dir.parent/(args.work_dir.name+'_prepare_log')).resolve()
+        return spawn(worker_command('prepare',args),args.output_dir,args.timeout,memory,args.cores)
+    if args.stage in ('reference','candidate'):
+        if args.work_dir is None or args.output_dir is None or args.driver is None:parser.error('native stage requires case, output and driver')
+        case=tasks.load_case(args.work_dir)
+        if case['problem']!=args.kernelbench_problem:raise ValueError('prepared task differs from requested problem')
+        return native(args.stage,args.mode,args.work_dir,args.output_dir,args.driver,args.library,args.cores,args.timeout,memory,args.target_seconds)
+    if args.stage=='compare':
+        if args.work_dir is None or args.output_dir is None:parser.error('compare requires case and output')
+        log=args.output_dir.resolve().parent/(args.output_dir.name+'_compare_log')
+        return spawn(worker_command('compare',args),log,args.timeout,memory,args.cores)
+    if args.stage=='evaluate':return execute(args,hardware,reserve_run)
+
+
+if __name__=='__main__':
+    try:main()
+    except Exception as exc:
+        print(f"KernelBench CPU stage failed: {type(exc).__name__}: {exc}",file=sys.stderr)
+        raise SystemExit(1)

@@ -93,6 +93,10 @@ flowchart LR
 
 已新增 `ROW_SCALE_01`（L1/12）、`CONV2D_06`（L1/82）、`LAYERNORM_01`（L1/40）的固定原尺寸任务与官方 PyTorch 参考，均通过 ARM 单线程参考可行性检查。L1/12 已进一步实现 Architector 起点构造接口及 mock 验收，见 [起点构造试点](doc/16_architector_row_scale_start.md)；其余两题仍为参考层适配。尚未生成真实模型起点；规格与参考资源见 [适配说明](doc/15_kernelbench_pilot_task_adaptation.md)。
 
+## KernelBench L1 全题 CPU 评测接入
+
+固定版本 L1 的 100 道题已接入统一 typed CPU ABI、官方参考准备、原生 driver、精确比较、资源/时间边界和分阶段验收入口；尚未生成候选或完成 100 题正式性能运行。详见 [全题评测说明](doc/17_kernelbench_l1_cpu_evaluation.md)。
+
 ## 文档地图
 
 | 文件 | 内容 | 什么时候看 |
