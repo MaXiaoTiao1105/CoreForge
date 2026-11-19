@@ -90,5 +90,31 @@ class ContinuousWorkflowTests(unittest.TestCase):
         self.assertEqual(state["best_candidate_ns"], 10)
         self.assertIsInstance(evaluate.call_args.args[1], dict)
 
+    def test_switch_uses_independent_p3_then_post_route_supervisor(self):
+        args = SimpleNamespace(evaluation_seconds=30, memory_limit_mib=2048, cores="0", round_budget=1,
+                               hw_profile=Path("profile.json"), timeout=2, driver=Path("driver"),
+                               samples=3, target_seconds=.01, slowdown_allowance=50.,
+                               execution_floor_seconds=.25, process_overhead_seconds=2., candidate=None,
+                               runs_root=self.root / "runs")
+        calls=[]
+        def provider(request):
+            calls.append(request["role"])
+            if request["role"] == "Supervisor" and "bound_route" not in request["input"]:
+                return {"parent":"best","action":"switch","planner":None,"focus":None,"route":None,"diagnosis":"switch"}
+            if request["role"] == "P3":
+                return {"family":"new_family","route_id":"new_route","reason":"new route","applicability":"fixture"}
+            if request["role"] == "Supervisor":
+                return {"planner":"P1","focus":"compute","diagnosis":"dispatch"}
+            return {"status":"decline","task":"KERNELBENCH_L1_082","planner":"P1",
+                    "route":{"family":"new_family","route_id":"new_route","reason":"new route","applicability":"fixture"},
+                    "focus":"compute","changes":[],"reason":"decline"}
+        with patch.object(workflow.architector, "environment", return_value=self.env), \
+             patch.object(workflow.architector, "_hardware", return_value={"role":"Architector"}), \
+             patch.object(workflow.architector, "construct", return_value=self.base):
+            result=workflow.run(82,args,provider,self.reserve)
+        state=json.loads((result/"loop/state.json").read_text())
+        self.assertEqual(calls,["Supervisor","P3","Supervisor","P1"])
+        self.assertEqual(state["history"][0]["supervisor"]["route"]["route_id"],"new_route")
+
 
 if __name__ == "__main__": unittest.main()

@@ -82,4 +82,4 @@ python3 bench/run_task.py --kernelbench-problem 82 \\
 
 泛化验收覆盖 100/100 请求任务绑定和开放路线，mock handoff 验证候选只经统一 evaluator、路线记录随 admission 保存；ARM 上对 L1/82、L1/99 的真实请求构造也通过。原尺寸性能是否完成仍由 `architector-evaluate` 的资源和时间结果决定。
 
-连续 workflow 入口为 `--stage workflow`：它在同一 run 目录先执行 Architector，再初始化 `loop/state.json`，随后按显式 `--round-budget` 调用 Supervisor、选定的 P1/P2、Coder，并把候选重新送入 KernelBench Harness。每轮的 decision、plan、coder 调用和结果写入同一个 loop state；mock 验收覆盖 start 与一轮 Supervisor/P2 decline，以及 Coder 候选返回 best 状态。该入口需要真实 provider/API 才会进行真实模型搜索，本阶段没有调用模型。
+连续 workflow 入口为 `--stage workflow`：它在同一 run 目录先执行 Architector，再初始化 `loop/state.json`，随后按显式 `--round-budget` 调用 Supervisor；若 Supervisor 要求换路，则独立调用 P3，再回到 Supervisor 安排 P1/P2；随后调用 Coder 并把候选重新送入 KernelBench Harness。继续当前路线时保留旧流程的单次 Supervisor 决策，不额外调用 P3。每轮的 decision、P3 route、plan、coder 调用和结果写入同一个 loop state；mock 验收覆盖 start 与一轮 Supervisor/P2 decline、Coder 候选返回 best，以及 Supervisor→P3→Supervisor 换路路径。该入口需要真实 provider/API 才会进行真实模型搜索，本阶段没有调用模型。

@@ -20,9 +20,16 @@ class SupervisorDecision(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     parent: Literal["start", "best"]
     action: Literal["continue", "switch"]
+    planner: Optional[Literal["P1", "P2"]] = None
+    focus: Optional[str] = None
+    route: Optional[architector.Route] = None
+    diagnosis: str = Field(min_length=1)
+
+
+class SupervisorDispatch(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
     planner: Literal["P1", "P2"]
     focus: str = Field(min_length=1)
-    route: architector.Route
     diagnosis: str = Field(min_length=1)
 
 
@@ -64,14 +71,34 @@ def _request(role, system, payload, model):
 
 
 def supervisor_request(contract, hardware, state):
-    return _request("Supervisor", """You are Supervisor for a fixed KernelBench CPU task.
-Read the current start/best evidence and choose one existing parent, continue or
-switch the described algorithm route, and select P1 or P2. Keep the task contract,
-dtype, state and evaluation conditions fixed. A route is descriptive and open; cite
-the measured evidence in your diagnosis. Do not write code.""", {
+    return _request("Supervisor", """You are Supervisor in the first decision stage for
+a fixed KernelBench CPU task. Choose the parent and whether to continue the bound
+route or switch. When continuing, also select P1/P2 and focus; when switching, leave
+planner/focus/route empty so the separate P3 can choose a new open route. Do not write
+code. Keep task, dtype, state and evaluation conditions fixed.""", {
         "task": contract, "hardware": hardware, "workflow_state": state,
         "bound_start": state["start_construction"],
     }, SupervisorDecision)
+
+
+def p3_request(contract, hardware, state, decision):
+    return _request("P3", """You are P3, the independent algorithm-route selector.
+Choose one suitable route for this fixed KernelBench task from your own knowledge and
+the supplied hardware/evidence. There is no route allow-list. Return a route name,
+applicability and reason; do not write code or change the task contract.""", {
+        "task": contract, "hardware": hardware, "workflow_state": state,
+        "supervisor_decision": decision.model_dump(), "excluded_route": state.get("route"),
+    }, architector.Route)
+
+
+def dispatch_request(contract, hardware, state, decision, route):
+    return _request("Supervisor", """You are Supervisor in the post-route stage.
+The Harness has bound the route selected by P3. Select P1 or P2 and one optimization
+focus for this round. Keep the bound route fixed and cite the supplied evidence; do
+not write code.""", {
+        "task": contract, "hardware": hardware, "workflow_state": state,
+        "supervisor_decision": decision.model_dump(), "bound_route": route.model_dump(),
+    }, SupervisorDispatch)
 
 
 def planner_request(contract, hardware, state, decision):
@@ -123,10 +150,26 @@ def run(problem, args, provider, reserve_run):
         decision, dmeta, draw = _call(provider, supervisor_request(contract, architector._hardware(environment), state), SupervisorDecision)
         if decision.parent not in ("start", "best"):
             raise ValueError("Supervisor parent must be start or best")
-        plan, pmeta, praw = _call(provider, planner_request(contract, architector._hardware(environment), state, decision), Plan)
-        if plan.task != contract["task"] or plan.planner != decision.planner:
+        route = decision.route or architector.Route.model_validate(state["route"])
+        route_meta = None
+        if decision.action == "switch":
+            if decision.planner is not None or decision.focus is not None or decision.route is not None:
+                raise ValueError("switch Supervisor decision must defer planner and route to P3")
+            route, route_meta, _ = _call(provider, p3_request(contract, architector._hardware(environment), state, decision), architector.Route)
+            if route.route_id == state["route"]["route_id"]:
+                raise ValueError("P3 switch must select a different route")
+            dispatch, dispatch_meta, _ = _call(provider, dispatch_request(contract, architector._hardware(environment), state, decision, route), SupervisorDispatch)
+            planner, focus = dispatch.planner, dispatch.focus
+        else:
+            if decision.planner is None or not decision.focus or decision.route is None:
+                raise ValueError("continue Supervisor decision must include planner, focus and route")
+            planner, focus = decision.planner, decision.focus
+            dispatch_meta = None
+        round_decision = decision.model_copy(update={"planner": planner, "focus": focus, "route": route})
+        plan, pmeta, praw = _call(provider, planner_request(contract, architector._hardware(environment), state, round_decision), Plan)
+        if plan.task != contract["task"] or plan.planner != planner:
             raise ValueError("Planner task or role differs from Supervisor")
-        if plan.route.route_id != decision.route.route_id:
+        if plan.route.route_id != route.route_id:
             raise ValueError("Planner changed Supervisor route")
         if plan.status == "decline":
             outcome = "declined"
@@ -151,9 +194,10 @@ def run(problem, args, provider, reserve_run):
                         state["best_source_sha256"] = result["candidate"]["source_sha256"]
                         state["best_source_text"] = coder.source
         state["history"].append({"round": state["round"] + 1,
-                                 "supervisor": decision.model_dump(), "planner": plan.model_dump(),
+                                 "supervisor": round_decision.model_dump(), "planner": plan.model_dump(),
                                  "outcome": outcome,
-                                 "calls": {"Supervisor": dmeta, "Planner": pmeta, "Coder": cmeta}})
+                                 "calls": {"Supervisor": dmeta, "P3": route_meta, "SupervisorDispatch": dispatch_meta,
+                                           "Planner": pmeta, "Coder": cmeta}})
         state["round"] += 1
         (base / "loop/state.json").write_text(json.dumps(state, indent=2) + "\n")
     (base / "loop/report.md").write_text(json.dumps(state, indent=2) + "\n")
