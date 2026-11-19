@@ -337,6 +337,7 @@ def main(argv=None,*,reserve_run=None):
         if args.evaluation_seconds is None or args.round_budget < 1:
             parser.error('workflow requires positive --evaluation-seconds and --round-budget')
         import kernelbench_workflow as workflow
+        import role_context
         provider = role_context.OpenAIResponses()
         return workflow.run(args.kernelbench_problem, args, provider, reserve_run)
     hardware=profile(args.hw_profile,args.cores);memory=args.memory_limit_mib*2**20
