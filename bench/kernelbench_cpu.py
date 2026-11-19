@@ -291,7 +291,7 @@ def execute(args,hardware,reserve_run,candidate_override=None):
 def main(argv=None,*,reserve_run=None):
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--kernelbench-problem',type=int,required=True)
-    parser.add_argument('--stage',choices=['inspect','build','compile','prepare','reference','candidate','compare','evaluate','architector-request','architector-evaluate'],default='inspect')
+    parser.add_argument('--stage',choices=['inspect','build','compile','prepare','reference','candidate','compare','evaluate','architector-request','architector-evaluate','workflow'],default='inspect')
     parser.add_argument('--worker',choices=['prepare','compare'],help=argparse.SUPPRESS)
     parser.add_argument('--work-dir',type=Path);parser.add_argument('--output-dir',type=Path)
     parser.add_argument('--part',choices=['plan','reference','driver','link'])
@@ -303,6 +303,7 @@ def main(argv=None,*,reserve_run=None):
     parser.add_argument('--seed',type=int,default=1000);parser.add_argument('--mode',choices=['correct','probe','sample'],default='correct')
     parser.add_argument('--target-seconds',type=float,default=.05);parser.add_argument('--samples',type=int,default=9)
     parser.add_argument('--evaluation-seconds',type=float)
+    parser.add_argument('--round-budget',type=int,default=1)
     parser.add_argument('--slowdown-allowance',type=float,default=50.)
     parser.add_argument('--execution-floor-seconds',type=float,default=.25)
     parser.add_argument('--process-overhead-seconds',type=float,default=2.)
@@ -330,6 +331,14 @@ def main(argv=None,*,reserve_run=None):
             parser.error('architector-evaluate requires --evaluation-seconds')
         provider = role_context.OpenAIResponses()
         return architector.construct(args.kernelbench_problem, env, provider, args, reserve_run)
+    if args.stage == 'workflow':
+        if reserve_run is None:
+            raise ValueError('workflow requires the run_task.py entry point')
+        if args.evaluation_seconds is None or args.round_budget < 1:
+            parser.error('workflow requires positive --evaluation-seconds and --round-budget')
+        import kernelbench_workflow as workflow
+        provider = role_context.OpenAIResponses()
+        return workflow.run(args.kernelbench_problem, args, provider, reserve_run)
     hardware=profile(args.hw_profile,args.cores);memory=args.memory_limit_mib*2**20
     if args.stage=='build':
         if args.work_dir is None or args.part is None:parser.error('build requires work-dir and part')

@@ -99,6 +99,8 @@ flowchart LR
 
 Architector 起点请求也已泛化到全部 100 题：可用 `--stage architector-request` 查看单题请求，`--stage architector-evaluate` 将模型返回的唯一候选交给统一评测并在通过后冻结 start；真实模型入口尚未启动。
 
+连续入口使用 `--stage workflow`：Architector 冻结 start 后，在同一 run 中继续 Supervisor、P1/P2、Coder 和 Harness，轮数由 `--round-budget` 显式控制。
+
 ## 文档地图
 
 | 文件 | 内容 | 什么时候看 |

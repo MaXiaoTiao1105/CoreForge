@@ -1,0 +1,94 @@
+"""Continuous Architector/Supervisor workflow tests with evaluator and provider mocked."""
+import json
+from pathlib import Path
+import sys
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "bench"))
+import kernelbench_workflow as workflow
+import kernelbench_tasks as tasks
+
+
+class ContinuousWorkflowTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.base = self.root / "run_01"
+        (self.base / "start/candidate").mkdir(parents=True)
+        (self.base / "start/candidate/candidate.cpp").write_text("start")
+        (self.base / "start/construction.json").write_text(json.dumps({
+            "algorithm": {"family": "arch_family", "route_id": "arch_route", "reason": "fixture", "applicability": "fixture"}}))
+        self.env = (tasks.contract(82), {"profile": {}}, "g++", [], None,
+                    {"target": "fixture", "profile_id": "fixture", "cpus": [0], "flags": []})
+        self.calls = []
+
+    def provider(self, request):
+        self.calls.append(request["role"])
+        if request["role"] == "Supervisor":
+            return {"parent": "best", "action": "continue", "planner": "P2", "focus": "fixture focus",
+                    "route": {"family": "arch_family", "route_id": "arch_route", "reason": "continue", "applicability": "fixture"},
+                    "diagnosis": "fixture"}
+        if request["role"] == "P2":
+            return {"status": "decline", "task": "KERNELBENCH_L1_082", "planner": "P2",
+                    "route": {"family": "arch_family", "route_id": "arch_route", "reason": "continue", "applicability": "fixture"},
+                    "focus": "fixture", "changes": [], "reason": "fixture decline"}
+        raise AssertionError("Coder should not be called after planner decline")
+
+    def reserve(self, root, name):
+        path = Path(root) / name / "run_01"; path.mkdir(parents=True); return path
+
+    def test_architector_start_and_supervisor_round_share_one_run(self):
+        args = SimpleNamespace(evaluation_seconds=30, memory_limit_mib=2048, cores="0", round_budget=1,
+                               hw_profile=Path("profile.json"), timeout=2, driver=Path("driver"),
+                               samples=3, target_seconds=.01, slowdown_allowance=50.,
+                               execution_floor_seconds=.25, process_overhead_seconds=2., candidate=None,
+                               runs_root=self.root / "runs")
+        with patch.object(workflow.architector, "environment", return_value=self.env), \
+             patch.object(workflow.architector, "_hardware", return_value={"role": "Architector"}), \
+             patch.object(workflow.architector, "construct", return_value=self.base):
+            result = workflow.run(82, args, self.provider, self.reserve)
+        state = json.loads((result / "loop/state.json").read_text())
+        self.assertEqual(state["round"], 1)
+        self.assertEqual(state["history"][0]["outcome"], "declined")
+        self.assertEqual(self.calls, ["Supervisor", "P2"])
+        self.assertEqual(state["start_construction"]["algorithm"]["route_id"], "arch_route")
+
+    def test_coder_candidate_returns_to_same_workflow_state(self):
+        args = SimpleNamespace(evaluation_seconds=30, memory_limit_mib=2048, cores="0", round_budget=1,
+                               hw_profile=Path("profile.json"), timeout=2, driver=Path("driver"),
+                               samples=3, target_seconds=.01, slowdown_allowance=50.,
+                               execution_floor_seconds=.25, process_overhead_seconds=2., candidate=None,
+                               runs_root=self.root / "runs")
+        responses = []
+        def provider(request):
+            responses.append(request["role"])
+            if request["role"] == "Supervisor":
+                return {"parent": "best", "action": "continue", "planner": "P2", "focus": "fixture",
+                        "route": {"family": "arch_family", "route_id": "arch_route", "reason": "continue", "applicability": "fixture"},
+                        "diagnosis": "fixture"}
+            if request["role"] == "P2":
+                return {"status": "propose", "task": "KERNELBENCH_L1_082", "planner": "P2",
+                        "route": {"family": "arch_family", "route_id": "arch_route", "reason": "continue", "applicability": "fixture"},
+                        "focus": "fixture", "changes": ["fixture"], "reason": "fixture"}
+            return {"status": "propose", "task": "KERNELBENCH_L1_082", "language": "cpp", "source": "candidate",
+                    "reason": "fixture"}
+        child = self.root / "runs/KERNELBENCH_L1_082/run_01"; (child / "results.json").parent.mkdir(parents=True)
+        (child / "results.json").write_text(json.dumps({"status": "passed", "candidate": {"source_sha256": "x"},
+                                                          "timing": {"candidate_median_ns": 10}}))
+        with patch.object(workflow.architector, "environment", return_value=self.env), \
+             patch.object(workflow.architector, "_hardware", return_value={"role": "Architector"}), \
+             patch.object(workflow.architector, "construct", return_value=self.base), \
+             patch.object(workflow.kernelbench_cpu, "execute", return_value=child) as evaluate:
+            result = workflow.run(82, args, provider, self.reserve)
+        state = json.loads((result / "loop/state.json").read_text())
+        self.assertEqual(responses, ["Supervisor", "P2", "Coder"])
+        self.assertEqual(state["history"][0]["outcome"], "confirmed_candidate")
+        self.assertEqual(state["best_candidate_ns"], 10)
+        self.assertIsInstance(evaluate.call_args.args[1], dict)
+
+
+if __name__ == "__main__": unittest.main()

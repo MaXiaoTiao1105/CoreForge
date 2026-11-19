@@ -81,3 +81,5 @@ python3 bench/run_task.py --kernelbench-problem 82 \\
 真实起点入口使用 `architector-evaluate`。它调用 Architector provider，校验任务身份、C11/C++17 源码、开放路线说明和 workspace 声明，然后把唯一候选交给同一套原尺寸正确性/资源/计时 Harness；通过后写入 `start/construction.json`、`Architector.request.json`、`Architector.response.json`、`start/frozen.json` 和 `admission/state.json` 的路线记录。模型失败、资源阻断或候选无效都不会冻结 start。真实入口需要显式 `--evaluation-seconds`、`--timeout`、`--memory-limit-mib`、`--driver`、硬件画像和目标 CPU；本阶段只做 mock/契约验收，没有启动真实模型调用。
 
 泛化验收覆盖 100/100 请求任务绑定和开放路线，mock handoff 验证候选只经统一 evaluator、路线记录随 admission 保存；ARM 上对 L1/82、L1/99 的真实请求构造也通过。原尺寸性能是否完成仍由 `architector-evaluate` 的资源和时间结果决定。
+
+连续 workflow 入口为 `--stage workflow`：它在同一 run 目录先执行 Architector，再初始化 `loop/state.json`，随后按显式 `--round-budget` 调用 Supervisor、选定的 P1/P2、Coder，并把候选重新送入 KernelBench Harness。每轮的 decision、plan、coder 调用和结果写入同一个 loop state；mock 验收覆盖 start 与一轮 Supervisor/P2 decline，以及 Coder 候选返回 best 状态。该入口需要真实 provider/API 才会进行真实模型搜索，本阶段没有调用模型。

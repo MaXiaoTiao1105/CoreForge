@@ -90,5 +90,6 @@
 
 - 固定提交的 100 道 L1 已保存原题、清单 SHA 和统一 CPU typed ABI；可用 `bench/run_task.py --kernelbench-problem N --stage ...` 分阶段执行。
 - Architector 请求与候选 handoff 已泛化到 100 道 L1；算法路线采用开放描述，不维护有限白名单。`architector-request` 只构造请求，`architector-evaluate` 才调用 provider 并交给统一 Harness。
+- `workflow` 入口把 Architector、Supervisor、P1/P2、Coder 和 Harness 放在同一 run 状态中；真实模型调用前必须使用显式 `round-budget` 与目标资源配置。
 - semantic smoke 与 original 原尺寸严格分开；smoke 不能产生正式成绩。原尺寸超时/资源不足记录 blocked，不缩题、不写入性能分母。
 - 参考与候选共享 native driver、线程/affinity、状态 reset、输出分配和比较协议；完整边界与 ARM 验收见 doc/17_kernelbench_l1_cpu_evaluation.md。

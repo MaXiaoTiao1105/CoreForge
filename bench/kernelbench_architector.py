@@ -142,7 +142,7 @@ def construct(problem: int, environment, provider, args, reserve_run):
         source = Path(directory) / ("candidate.cpp" if output.language == "cpp" else "candidate.c")
         source.write_text(output.source)
         kernelbench_cpu.kernelbench_tasks = tasks
-        base = kernelbench_cpu.execute(args, environment, reserve_run, candidate_override=source)
+        base = kernelbench_cpu.execute(args, environment[1], reserve_run, candidate_override=source)
     construction = {
         "role": "Architector", "problem": problem, "task": output.task,
         "algorithm": output.algorithm.model_dump(), "workspace_bytes": output.workspace_bytes,
