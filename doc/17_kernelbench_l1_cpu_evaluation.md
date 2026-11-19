@@ -67,3 +67,17 @@ python3 bench/run_task.py --kernelbench-problem 12 --stage evaluate \
 现在已有 **100 道题的可审计任务契约和统一候选评测入口**，不是 100 道题都已经获得原尺寸性能结果。正式性能测试必须逐题提供候选源码；原尺寸参考还应按资源/时间预算分批完成。
 
 受阻题按 `blocked` 保留：它们仍在题单覆盖范围内，不能静默删掉或缩小 shape。后续选题可从原尺寸参考已通过且候选 ABI 适配稳定的题开始；Architector 生成某题 start 后，直接使用 `stage evaluate`，结果与任务/硬件/source SHA 绑定。
+
+## 全题 Architector 入口
+
+现在 100 道题都可以构造独立 Architector 请求，任务契约、输入/状态、硬件、PyTorch 参考证据和开放算法策略会按题目重新组装；没有有限路线白名单。先查看模型请求而不调用模型：
+
+```bash
+python3 bench/run_task.py --kernelbench-problem 82 \\
+  --stage architector-request --hw-profile profiles/armv8_sve_codex/hw_profile.json \\
+  --cores 0 --evaluation-seconds 120 --memory-limit-mib 65536
+```
+
+真实起点入口使用 `architector-evaluate`。它调用 Architector provider，校验任务身份、C11/C++17 源码、开放路线说明和 workspace 声明，然后把唯一候选交给同一套原尺寸正确性/资源/计时 Harness；通过后写入 `start/construction.json`、`Architector.request.json`、`Architector.response.json`、`start/frozen.json` 和 `admission/state.json` 的路线记录。模型失败、资源阻断或候选无效都不会冻结 start。真实入口需要显式 `--evaluation-seconds`、`--timeout`、`--memory-limit-mib`、`--driver`、硬件画像和目标 CPU；本阶段只做 mock/契约验收，没有启动真实模型调用。
+
+泛化验收覆盖 100/100 请求任务绑定和开放路线，mock handoff 验证候选只经统一 evaluator、路线记录随 admission 保存；ARM 上对 L1/82、L1/99 的真实请求构造也通过。原尺寸性能是否完成仍由 `architector-evaluate` 的资源和时间结果决定。

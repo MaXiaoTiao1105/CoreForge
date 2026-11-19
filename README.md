@@ -97,6 +97,8 @@ flowchart LR
 
 固定版本 L1 的 100 道题已接入统一 typed CPU ABI、官方参考准备、原生 driver、精确比较、资源/时间边界和分阶段验收入口；尚未生成候选或完成 100 题正式性能运行。详见 [全题评测说明](doc/17_kernelbench_l1_cpu_evaluation.md)。
 
+Architector 起点请求也已泛化到全部 100 题：可用 `--stage architector-request` 查看单题请求，`--stage architector-evaluate` 将模型返回的唯一候选交给统一评测并在通过后冻结 start；真实模型入口尚未启动。
+
 ## 文档地图
 
 | 文件 | 内容 | 什么时候看 |

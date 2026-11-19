@@ -204,9 +204,10 @@ def worker_command(phase,args):
             '--seed',str(args.seed),'--variant',getattr(args,'variant','original'),*(['--clean-outputs'] if args.clean_outputs else [])]
 
 
-def execute(args,hardware,reserve_run):
+def execute(args,hardware,reserve_run,candidate_override=None):
     if reserve_run is None:raise ValueError('use bench/run_task.py for complete evaluations')
-    if args.candidate is None or args.evaluation_seconds is None:raise ValueError('candidate and explicit total evaluation seconds required')
+    if (args.candidate is None and candidate_override is None) or args.evaluation_seconds is None:
+        raise ValueError('candidate and explicit total evaluation seconds required')
     task=tasks.contract(args.kernelbench_problem)
     base=reserve_run(args.runs_root.resolve(),task['task'])
     for part in ('start','admission','loop'):(base/part).mkdir()
@@ -230,7 +231,7 @@ def execute(args,hardware,reserve_run):
         if 3*task['resources']['single_case_tensor_payload_bytes']+2**30>record['memory_limit_bytes']:
             raise harness.StageError('resource_blocked','conservative case preparation scenario exceeds memory budget')
         driver=verify_driver(args.driver);record['native_driver']=driver
-        library=compile_candidate(args.kernelbench_problem,args.candidate,base/'start/candidate',hardware,
+        library=compile_candidate(args.kernelbench_problem,candidate_override or args.candidate,base/'start/candidate',hardware,
                                   limit(),record['memory_limit_bytes'],timeout_for=limit)
         record['candidate']=json.loads((library.parent/'candidate.json').read_text())
         cases=[('original',1000+7*i) for i in range(5)]+[('robustness',1000),('original',42)]
@@ -290,7 +291,7 @@ def execute(args,hardware,reserve_run):
 def main(argv=None,*,reserve_run=None):
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--kernelbench-problem',type=int,required=True)
-    parser.add_argument('--stage',choices=['inspect','build','compile','prepare','reference','candidate','compare','evaluate'],default='inspect')
+    parser.add_argument('--stage',choices=['inspect','build','compile','prepare','reference','candidate','compare','evaluate','architector-request','architector-evaluate'],default='inspect')
     parser.add_argument('--worker',choices=['prepare','compare'],help=argparse.SUPPRESS)
     parser.add_argument('--work-dir',type=Path);parser.add_argument('--output-dir',type=Path)
     parser.add_argument('--part',choices=['plan','reference','driver','link'])
@@ -314,6 +315,21 @@ def main(argv=None,*,reserve_run=None):
     if args.memory_limit_mib<=0 or args.samples<3 or args.samples%2==0:parser.error('positive memory limit and odd samples >=3 required')
     if args.evaluation_seconds is not None and (not math.isfinite(args.evaluation_seconds) or args.evaluation_seconds<=0):parser.error('positive finite evaluation seconds required')
     if args.stage=='inspect':print(json.dumps(tasks.contract(args.kernelbench_problem),indent=2));return
+    if args.stage in ('architector-request','architector-evaluate'):
+        import kernelbench_architector as architector
+        import role_context
+        env = architector.environment(args.kernelbench_problem, args.hw_profile, args.cores)
+        if args.stage == 'architector-request':
+            print(json.dumps(architector.request(args.kernelbench_problem, env,
+                evaluation_seconds=args.evaluation_seconds,
+                memory_limit_bytes=args.memory_limit_mib*2**20, cores=args.cores), indent=2))
+            return
+        if reserve_run is None:
+            raise ValueError('architector-evaluate requires the run_task.py entry point')
+        if args.evaluation_seconds is None:
+            parser.error('architector-evaluate requires --evaluation-seconds')
+        provider = role_context.OpenAIResponses()
+        return architector.construct(args.kernelbench_problem, env, provider, args, reserve_run)
     hardware=profile(args.hw_profile,args.cores);memory=args.memory_limit_mib*2**20
     if args.stage=='build':
         if args.work_dir is None or args.part is None:parser.error('build requires work-dir and part')
