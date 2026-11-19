@@ -89,6 +89,10 @@ flowchart LR
 每个功能先开 `codex/<功能名>` 分支，包含前序已验收的完整代码；不直接在 main 提交，
 小功能完成也不合并 main。整个项目完成并由用户最终确认后才做最后合并，具体规矩见 AGENTS.md。
 
+## KernelBench 三道原题参考适配
+
+已新增 `ROW_SCALE_01`（L1/12）、`CONV2D_06`（L1/82）、`LAYERNORM_01`（L1/40）的固定原尺寸任务与官方 PyTorch 参考，均通过 ARM 单线程参考可行性检查。当前为参考层适配，尚未接入正式候选评测/搜索；未创建候选或 start。规格、资源、复现和接口缺口见 [适配说明](doc/15_kernelbench_pilot_task_adaptation.md)。
+
 ## 文档地图
 
 | 文件 | 内容 | 什么时候看 |
@@ -107,7 +111,7 @@ flowchart LR
 | [四轮 naive C++ 实测](experiments/naive_cpp_four_round_01/report.md) | 八题结果、成本、证据与计时漂移；机器数据见同目录 results.json | 查看最新验收 |
 | [Conv2D 与 SDPA 四轮结果](experiments/conv2d_attention_four_round_01/report.md) | 十题的正确性、耗时、成本、best 源码与完整运行入口 | 查看本批结果 |
 | [13_conv2d_attention_results_and_search_review.md](doc/13_conv2d_attention_results_and_search_review.md) | 四十轮选路、online 实现、算法覆盖与测量波动评估 | 讨论下一阶段搜索优化前 |
-| [KernelBench L1 题单与试点](doc/14_kernelbench_l1_inventory_and_pilots.md) | 固定版本100题的语义、兼容性和静态资源清单；机器数据见 [JSON](doc/kernelbench_l1_inventory.json) | 选择 CPU 适配试点前；尚未运行原题 |
+| [KernelBench L1 题单与试点](doc/14_kernelbench_l1_inventory_and_pilots.md) | 固定版本100题的语义、兼容性和静态资源清单；机器数据见 [JSON](doc/kernelbench_l1_inventory.json) | 查看固定静态清单；三题参考验收见适配说明 |
 | [11_conv2d_attention_handoff.md](doc/11_conv2d_attention_handoff.md) | 官方场景候选、待确认边界和新会话 prompt | 下一阶段开始前 |
 | [12_benchmark_task_list.md](doc/12_benchmark_task_list.md) | 统一18题：GEMM/Softmax八题与已验收Conv2D/Attention各五题，逐题规格、来源、选题理由及改编 | 确认扩展题单与逐题实施前 |
 | [AGENTS.md](AGENTS.md) | 项目协作、测试、版本管理和简洁输出规则 | 每次任务遵循 |
