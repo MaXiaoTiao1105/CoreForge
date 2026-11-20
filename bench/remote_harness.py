@@ -38,8 +38,13 @@ class RemoteHarness:
                    self.ssh_host, "python3",
                    str(self.remote_root / "bench" / "remote_harness_worker.py"),
                    "--request"]
-        completed = subprocess.run(command, input=json.dumps(request), text=True,
-                                   capture_output=True, timeout=max(30.0, args.timeout + 30.0))
+        outer_timeout = max(60.0, float(args.evaluation_seconds) + 90.0)
+        try:
+            completed = subprocess.run(command, input=json.dumps(request), text=True,
+                                       capture_output=True, timeout=outer_timeout)
+        except subprocess.TimeoutExpired as exc:
+            raise RemoteHarnessError(
+                f"remote worker exceeded coordinator timeout {outer_timeout:g}s") from exc
         if completed.returncode:
             raise RemoteHarnessError(f"remote worker failed: {completed.stderr[-2000:]}")
         try:
