@@ -339,7 +339,8 @@ class OpenAIResponses:
 
     def __call__(self, request):
         schema = _responses_schema(request["output_schema"])
-        if request["role"] in ("P1", "P2"):
+        if (request["role"] in ("P1", "P2") and
+                ("parameters" in schema["properties"] or "parameter_grid" in schema["properties"])):
             parameter_key = "parameters" if "parameters" in schema["properties"] else "parameter_grid"
             schema["properties"][parameter_key] = {"type": "string"}
         kwargs = {
