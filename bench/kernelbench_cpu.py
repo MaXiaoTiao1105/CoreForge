@@ -304,6 +304,9 @@ def main(argv=None,*,reserve_run=None):
     parser.add_argument('--target-seconds',type=float,default=.05);parser.add_argument('--samples',type=int,default=9)
     parser.add_argument('--evaluation-seconds',type=float)
     parser.add_argument('--round-budget',type=int,default=1)
+    parser.add_argument('--remote-harness',action='store_true')
+    parser.add_argument('--ssh-host',default='lab317_cnndev@172.16.42.4')
+    parser.add_argument('--remote-root',default='/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge')
     parser.add_argument('--slowdown-allowance',type=float,default=50.)
     parser.add_argument('--execution-floor-seconds',type=float,default=.25)
     parser.add_argument('--process-overhead-seconds',type=float,default=2.)
@@ -338,6 +341,10 @@ def main(argv=None,*,reserve_run=None):
             parser.error('workflow requires positive --evaluation-seconds and --round-budget')
         import kernelbench_workflow as workflow
         import role_context
+        if args.remote_harness:
+            from remote_harness import RemoteHarness
+            args.remote_evaluator = RemoteHarness(ssh_host=args.ssh_host,
+                                                  remote_root=args.remote_root)
         provider = role_context.OpenAIResponses()
         return workflow.run(args.kernelbench_problem, args, provider, reserve_run)
     hardware=profile(args.hw_profile,args.cores);memory=args.memory_limit_mib*2**20

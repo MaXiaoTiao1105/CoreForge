@@ -88,6 +88,18 @@ def environment(problem, profile_path, cores):
     return (tasks.contract(problem), profile, compiler, flags, torch, context)
 
 
+def remote_environment(problem, profile_path, cores):
+    """Build model context from a measured ARM profile on a coordinator host."""
+    profile = harness.load_profile(Path(profile_path).resolve())
+    raw = profile.get("profile", {})
+    if profile.get("status") != "loaded" or raw.get("target") != "armv8_sve_codex":
+        raise ValueError("a measured armv8_sve_codex hardware profile is required")
+    compiler, flags = harness.compiler_for(profile, "cpp")
+    context = {"target": raw["target"], "profile_id": raw["profile_id"],
+               "cpus": sorted(harness.parse_cores(cores)), "flags": flags}
+    return (tasks.contract(problem), profile, compiler, flags, None, context)
+
+
 def request(problem: int, environment, *, baseline=None, evaluation_seconds=None,
             memory_limit_bytes=None, cores=None):
     contract = tasks.contract(problem)
@@ -122,7 +134,7 @@ def validate(value, problem: int) -> Output:
     return output
 
 
-def construct(problem: int, environment, provider, args, reserve_run):
+def construct(problem: int, environment, provider, args, reserve_run, evaluator=None):
     """Call Architector once, validate its source, and hand it to the evaluator.
 
     Provider failures are preserved in the run directory. The evaluator alone decides
@@ -142,7 +154,10 @@ def construct(problem: int, environment, provider, args, reserve_run):
         source = Path(directory) / ("candidate.cpp" if output.language == "cpp" else "candidate.c")
         source.write_text(output.source)
         kernelbench_cpu.kernelbench_tasks = tasks
-        base = kernelbench_cpu.execute(args, environment[1], reserve_run, candidate_override=source)
+        if evaluator is None:
+            base = kernelbench_cpu.execute(args, environment[1], reserve_run, candidate_override=source)
+        else:
+            base = evaluator.start(problem, args, reserve_run, output.source, output.language)
     construction = {
         "role": "Architector", "problem": problem, "task": output.task,
         "algorithm": output.algorithm.model_dump(), "workspace_bytes": output.workspace_bytes,

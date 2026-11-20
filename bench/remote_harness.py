@@ -1,0 +1,87 @@
+#!/usr/bin/env python3
+"""Coordinator-side SSH client for the ARM KernelBench Harness."""
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+
+
+class RemoteHarnessError(RuntimeError):
+    pass
+
+
+class RemoteHarness:
+    def __init__(self, *, ssh_host="lab317_cnndev@172.16.42.4", remote_root,
+                 driver_cache=None):
+        self.ssh_host = ssh_host
+        self.remote_root = Path(remote_root)
+        self.driver_cache = driver_cache or str(self.remote_root / "runs" / "armv8_sve_codex" / "kernelbench_driver_cache")
+
+    def _invoke(self, problem, args, source, language):
+        task_name = f"KERNELBENCH_L1_{problem:03d}"
+        request = {
+            "problem": problem, "source": source, "language": language,
+            "profile": str(self.remote_root / "profiles" / "armv8_sve_codex" / "hw_profile.json"),
+            "cores": str(args.cores), "driver_cache": self.driver_cache,
+            "evaluation_seconds": args.evaluation_seconds,
+            "memory_limit_mib": args.memory_limit_mib, "timeout": args.timeout,
+            "samples": args.samples, "target_seconds": args.target_seconds,
+            "slowdown_allowance": args.slowdown_allowance,
+            "execution_floor_seconds": args.execution_floor_seconds,
+            "process_overhead_seconds": args.process_overhead_seconds,
+            "runs_root": str(self.remote_root / "runs" / "armv8_sve_codex"),
+            "task": task_name,
+        }
+        command = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
+                   self.ssh_host, "python3",
+                   str(self.remote_root / "bench" / "remote_harness_worker.py"),
+                   "--request"]
+        completed = subprocess.run(command, input=json.dumps(request), text=True,
+                                   capture_output=True, timeout=max(30.0, args.timeout + 30.0))
+        if completed.returncode:
+            raise RemoteHarnessError(f"remote worker failed: {completed.stderr[-2000:]}")
+        try:
+            response = json.loads(completed.stdout.strip().splitlines()[-1])
+        except (IndexError, json.JSONDecodeError) as exc:
+            raise RemoteHarnessError("remote worker returned invalid JSON") from exc
+        if response.get("status") not in ("passed", "failed"):
+            raise RemoteHarnessError("remote worker returned an unknown status")
+        return response
+
+    def _write_start(self, base, source, language, response):
+        candidate_dir = base / "start" / "candidate"
+        candidate_dir.mkdir(parents=True, exist_ok=True)
+        candidate = candidate_dir / ("candidate.cpp" if language == "cpp" else "candidate.c")
+        candidate.write_text(source)
+        (base / "start" / "results.json").write_text(json.dumps(response, indent=2) + "\n")
+        (base / "start" / "report.md").write_text(
+            f"# Remote ARM start evaluation\n\nStatus: {response['status']}.\n")
+        (base / "admission").mkdir(exist_ok=True)
+        result = response.get("results", {})
+        state = {"kind": "remote_kernelbench_candidate_evaluation",
+                 "task": result.get("task"),
+                 "source_sha256": hashlib.sha256(source.encode()).hexdigest(),
+                 "result": "valid" if response["status"] == "passed" else "invalid",
+                 "remote_run_dir": response.get("remote_run_dir")}
+        (base / "admission" / "state.json").write_text(json.dumps(state, indent=2) + "\n")
+        (base / "start" / "frozen.json").write_text(json.dumps(state, indent=2) + "\n")
+        if response["status"] != "passed":
+            raise RemoteHarnessError(response.get("error", {}).get("reason", "remote start evaluation failed"))
+        return base
+
+    def start(self, problem, args, reserve_run, source, language):
+        base = reserve_run(args.runs_root.resolve(), f"KERNELBENCH_L1_{problem:03d}")
+        for name in ("start", "loop"):
+            (base / name).mkdir()
+        response = self._invoke(problem, args, source, language)
+        return self._write_start(base, source, language, response)
+
+    def evaluate(self, problem, args, base, source, language, round_number):
+        response = self._invoke(problem, args, source, language)
+        output = base / "loop" / f"remote_evaluation_round_{round_number:02d}.json"
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(json.dumps(response, indent=2) + "\n")
+        return response.get("results", {}) if response["status"] == "passed" else {
+            "status": "failed", "failure": response.get("error", {})}

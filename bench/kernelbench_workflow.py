@@ -132,9 +132,13 @@ def _reserve(root, name):
 
 
 def run(problem, args, provider, reserve_run):
-    environment = architector.environment(problem, args.hw_profile, args.cores)
+    environment = (architector.remote_environment(problem, args.hw_profile, args.cores)
+                   if getattr(args, "remote_harness", False)
+                   else architector.environment(problem, args.hw_profile, args.cores))
     contract = tasks.contract(problem)
-    base = architector.construct(problem, environment, provider, args, reserve_run)
+    evaluator = getattr(args, "remote_evaluator", None)
+    base = architector.construct(problem, environment, provider, args, reserve_run,
+                                 evaluator=evaluator)
     construction = json.loads((base / "start/construction.json").read_text())
     candidate_dir = base / "start/candidate"
     source_path = next(candidate_dir.glob("candidate.*"))
@@ -179,12 +183,16 @@ def run(problem, args, provider, reserve_run):
             if coder.task != contract["task"] or coder.status == "blocked":
                 outcome = "coder_blocked"
             else:
-                with tempfile.TemporaryDirectory(prefix="coreforge-kb-round-") as directory:
-                    candidate = Path(directory) / ("candidate.cpp" if coder.language == "cpp" else "candidate.c")
-                    candidate.write_text(coder.source)
-                    child_args = deepcopy(args); child_args.candidate = candidate; child_args.runs_root = base / "candidate_runs"
-                    child_base = kernelbench_cpu.execute(child_args, environment[1], reserve_run)
-                result = json.loads((child_base / "results.json").read_text())
+                if evaluator is None:
+                    with tempfile.TemporaryDirectory(prefix="coreforge-kb-round-") as directory:
+                        candidate = Path(directory) / ("candidate.cpp" if coder.language == "cpp" else "candidate.c")
+                        candidate.write_text(coder.source)
+                        child_args = deepcopy(args); child_args.candidate = candidate; child_args.runs_root = base / "candidate_runs"
+                        child_base = kernelbench_cpu.execute(child_args, environment[1], reserve_run)
+                    result = json.loads((child_base / "results.json").read_text())
+                else:
+                    result = evaluator.evaluate(problem, args, base, coder.source,
+                                                coder.language, state["round"] + 1)
                 outcome = "confirmed_candidate" if result.get("status") == "passed" else "invalid_candidate"
                 if outcome == "confirmed_candidate" and result["timing"].get("candidate_median_ns") is not None:
                     current = state.get("best_candidate_ns")
