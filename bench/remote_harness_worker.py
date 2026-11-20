@@ -65,10 +65,15 @@ def evaluate(request):
             process_overhead_seconds=float(request["process_overhead_seconds"]),
             driver=driver, cores=cores, runs_root=Path(request["runs_root"]),
         )
+        evaluation_dir = Path(request["evaluation_dir"])
+        if evaluation_dir.exists():
+            raise ValueError(f"evaluation directory already exists: {evaluation_dir}")
         created = []
 
         def reserve(root, name):
-            base = reserve_run(root, name)
+            evaluation_dir.parent.mkdir(parents=True, exist_ok=True)
+            evaluation_dir.mkdir()
+            base = evaluation_dir
             created.append(base)
             return base
 
@@ -82,7 +87,8 @@ def evaluate(request):
         result = {}
         if base is not None and (base / "results.json").is_file():
             result = json.loads((base / "results.json").read_text())
-        response = {"status": status, "remote_run_dir": str(base) if base else None,
+        response = {"status": status, "remote_run_dir": request["run_dir"],
+                    "evaluation_dir": str(base) if base else str(evaluation_dir),
                     "results": result}
         if status == "failed":
             response["error"] = error

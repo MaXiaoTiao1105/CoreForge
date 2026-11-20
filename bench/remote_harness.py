@@ -19,7 +19,7 @@ class RemoteHarness:
         self.remote_root = Path(remote_root)
         self.driver_cache = driver_cache or str(self.remote_root / "runs" / "armv8_sve_codex" / "kernelbench_driver_cache")
 
-    def _invoke(self, problem, args, source, language):
+    def _invoke(self, problem, args, source, language, run_dir, evaluation_dir):
         task_name = f"KERNELBENCH_L1_{problem:03d}"
         request = {
             "problem": problem, "source": source, "language": language,
@@ -32,6 +32,7 @@ class RemoteHarness:
             "execution_floor_seconds": args.execution_floor_seconds,
             "process_overhead_seconds": args.process_overhead_seconds,
             "runs_root": str(self.remote_root / "runs" / "armv8_sve_codex"),
+            "run_dir": str(run_dir), "evaluation_dir": str(evaluation_dir),
             "task": task_name,
         }
         command = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
@@ -77,15 +78,22 @@ class RemoteHarness:
         return base
 
     def start(self, problem, args, reserve_run, source, language):
-        base = reserve_run(args.runs_root.resolve(), f"KERNELBENCH_L1_{problem:03d}")
+        task_name = f"KERNELBENCH_L1_{problem:03d}"
+        base = reserve_run(args.runs_root.resolve(), task_name)
         for name in ("start", "loop"):
             (base / name).mkdir()
-        response = self._invoke(problem, args, source, language)
+        remote_base = self.remote_root / "runs" / "armv8_sve_codex" / task_name / base.name
+        response = self._invoke(problem, args, source, language, remote_base,
+                                remote_base / "start" / "harness")
         return self._write_start(base, source, language, response)
 
     def evaluate(self, problem, args, base, source, language, round_number):
-        response = self._invoke(problem, args, source, language)
-        output = base / "loop" / f"remote_evaluation_round_{round_number:02d}.json"
+        task_name = f"KERNELBENCH_L1_{problem:03d}"
+        remote_base = self.remote_root / "runs" / "armv8_sve_codex" / task_name / base.name
+        round_dir = base / "loop" / f"round_{round_number:02d}"
+        response = self._invoke(problem, args, source, language, remote_base,
+                                remote_base / "loop" / f"round_{round_number:02d}" / "harness")
+        output = round_dir / "remote_evaluation.json"
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(json.dumps(response, indent=2) + "\n")
         return response.get("results", {}) if response["status"] == "passed" else {
