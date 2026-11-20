@@ -72,9 +72,9 @@ class RemoteHarness:
                  "result": "valid" if response["status"] == "passed" else "invalid",
                  "remote_run_dir": response.get("remote_run_dir")}
         (base / "admission" / "state.json").write_text(json.dumps(state, indent=2) + "\n")
-        (base / "start" / "frozen.json").write_text(json.dumps(state, indent=2) + "\n")
         if response["status"] != "passed":
             raise RemoteHarnessError(response.get("error", {}).get("reason", "remote start evaluation failed"))
+        (base / "start" / "frozen.json").write_text(json.dumps(state, indent=2) + "\n")
         return base
 
     def start(self, problem, args, reserve_run, source, language):
