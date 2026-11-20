@@ -204,7 +204,7 @@ def worker_command(phase,args):
             '--seed',str(args.seed),'--variant',getattr(args,'variant','original'),*(['--clean-outputs'] if args.clean_outputs else [])]
 
 
-def execute(args,hardware,reserve_run,candidate_override=None):
+def execute(args,hardware,reserve_run,candidate_override=None,allow_slow_candidate=False):
     if reserve_run is None:raise ValueError('use bench/run_task.py for complete evaluations')
     if (args.candidate is None and candidate_override is None) or args.evaluation_seconds is None:
         raise ValueError('candidate and explicit total evaluation seconds required')
@@ -251,7 +251,8 @@ def execute(args,hardware,reserve_run,candidate_override=None):
                 child('compare',case,base/'start/reference_probe','compare_reference_probe',seed)
                 overhead=max(args.process_overhead_seconds,reference_probe['process']['seconds']-3*reference_probe['ns']/1e9)
                 probe_allowance=2*overhead+max(args.execution_floor_seconds,args.slowdown_allowance*reference_probe['ns']/1e9)
-                candidate_probe=native('candidate','probe',case,base/'start/candidate_probe',args.driver,library,args.cores,min(limit(),probe_allowance),record['memory_limit_bytes'],args.target_seconds)
+                candidate_probe_timeout = limit() if allow_slow_candidate else min(limit(), probe_allowance)
+                candidate_probe=native('candidate','probe',case,base/'start/candidate_probe',args.driver,library,args.cores,candidate_probe_timeout,record['memory_limit_bytes'],args.target_seconds)
                 child('compare',case,base/'start/candidate_probe','compare_candidate_probe',seed)
                 record['timing']['probe']={'reference':reference_probe,'candidate':candidate_probe}
                 for sample in range(args.samples):
@@ -261,7 +262,8 @@ def execute(args,hardware,reserve_run,candidate_override=None):
                         measured=(candidate_probe if side=='candidate' else reference_probe)['ns']/1e9
                         allowance=2*overhead+max(args.execution_floor_seconds,args.slowdown_allowance*reference_probe['ns']/1e9,5*measured+args.target_seconds)
                         out=base/'start'/f'sample_{sample:02d}_{side}'
-                        value=native(side,'sample',case,out,args.driver,library,args.cores,min(limit(),allowance),record['memory_limit_bytes'],args.target_seconds)
+                        sample_timeout = limit() if (allow_slow_candidate and side == 'candidate') else min(limit(), allowance)
+                        value=native(side,'sample',case,out,args.driver,library,args.cores,sample_timeout,record['memory_limit_bytes'],args.target_seconds)
                         child('compare',case,out,f'check_sample_{sample:02d}_{side}',seed)
                         record['timing'][side+'_ns'].append(value['ns'])
             # Keep contract/seed/script evidence; release large, reproducible raw tensors.

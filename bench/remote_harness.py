@@ -19,7 +19,8 @@ class RemoteHarness:
         self.remote_root = Path(remote_root)
         self.driver_cache = driver_cache or str(self.remote_root / "runs" / "armv8_sve_codex" / "kernelbench_driver_cache")
 
-    def _invoke(self, problem, args, source, language, run_dir, evaluation_dir):
+    def _invoke(self, problem, args, source, language, run_dir, evaluation_dir,
+                allow_slow_candidate=False):
         task_name = f"KERNELBENCH_L1_{problem:03d}"
         request = {
             "problem": problem, "source": source, "language": language,
@@ -33,6 +34,7 @@ class RemoteHarness:
             "process_overhead_seconds": args.process_overhead_seconds,
             "runs_root": str(self.remote_root / "runs" / "armv8_sve_codex"),
             "run_dir": str(run_dir), "evaluation_dir": str(evaluation_dir),
+            "allow_slow_candidate": allow_slow_candidate,
             "task": task_name,
         }
         command = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
@@ -84,7 +86,8 @@ class RemoteHarness:
             (base / name).mkdir()
         remote_base = self.remote_root / "runs" / "armv8_sve_codex" / task_name / base.name
         response = self._invoke(problem, args, source, language, remote_base,
-                                remote_base / "start" / "harness")
+                                remote_base / "start" / "harness",
+                                allow_slow_candidate=True)
         return self._write_start(base, source, language, response)
 
     def evaluate(self, problem, args, base, source, language, round_number):
