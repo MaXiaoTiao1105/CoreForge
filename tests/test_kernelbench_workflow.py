@@ -38,6 +38,27 @@ class ContinuousWorkflowTests(unittest.TestCase):
                     "focus": "fixture", "changes": [], "reason": "fixture decline"}
         raise AssertionError("Coder should not be called after planner decline")
 
+    def test_pmu_feedback_is_compact_and_source_bound(self):
+        result = {
+            "candidate": {"source_sha256": "candidate"},
+            "perf": {
+                "candidate": {"status": "ok", "batches": [{"cycles": 1}], "per_call": {"cycles": 1}},
+                "reference": {"status": "ok", "batches": [{"cycles": 2}], "per_call": {"cycles": 2}},
+            },
+            "perf_comparison": {"status": "comparable", "events": {"cycles": {"change_percent": 1.0}}},
+        }
+        row = workflow._diagnostic_record(result, parent_source_sha256="parent")
+        self.assertEqual(row["parent_source_sha256"], "parent")
+        self.assertEqual(row["candidate_source_sha256"], "candidate")
+        self.assertNotIn("batches", row["perf"]["candidate"])
+        self.assertEqual(row["comparison"]["status"], "comparable")
+
+    def test_role_requests_carry_structured_diagnostics(self):
+        state = {"start_construction": {}, "diagnostics": {"start": {"perf": {"status": "ok"}}, "recent": []}, "route": {}}
+        request = workflow.supervisor_request(workflow.tasks.contract(82), {"cpu": {}}, state)
+        self.assertIn("diagnostic_feedback", request["input"])
+        self.assertIn("cache", request["system"])
+
     def reserve(self, root, name):
         path = Path(root) / name / "run_01"; path.mkdir(parents=True); return path
 

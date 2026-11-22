@@ -11,7 +11,7 @@ from typing import Any
 
 # Small portable set, verified individually on the target. Generic cache-misses
 # remains PMU-defined; it is not a byte count or proof of memory bandwidth limits.
-EVENTS = ("cycles", "instructions", "cache-misses", "L1-dcache-load-misses")
+EVENTS = ("cycles", "instructions", "cache-misses", "L1-dcache-load-misses", "l2d_cache_refill")
 PROTOCOL = "perf_region_v1"
 
 def _number(value):

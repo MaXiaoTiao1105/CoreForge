@@ -8,7 +8,7 @@
 #include <cerrno>
 #include <cstring>
 #include <cstdlib>
-static void perf_control(const char* command) {
+static inline void perf_control(const char* command) {
   const char *ctl = std::getenv("CF_PERF_CTL"), *ack = std::getenv("CF_PERF_ACK");
   if (!ctl || !ack) throw std::runtime_error("perf control descriptors missing");
   const int out = std::stoi(ctl), in = std::stoi(ack);

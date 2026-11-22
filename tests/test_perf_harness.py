@@ -32,10 +32,11 @@ class RegionQualityTests(unittest.TestCase):
                 'per_call':{'cycles':value},'quality':{'cycles':{'status':'usable'}}}
 
     def test_supported_scaled_and_unavailable_counters(self):
-        parsed=perf_harness.parse_stat('100,,cycles,1000,100.00,,\n200,,instructions,1000,50.00,,\n<not supported>,,cache-misses,0,0.00,,')
+        parsed=perf_harness.parse_stat('100,,cycles,1000,100.00,,\n200,,instructions,1000,50.00,,\n<not supported>,,cache-misses,0,0.00,,\n50,,l2d_cache_refill,1000,100.00,,')
         self.assertEqual(parsed['quality']['cycles']['status'],'usable')
         self.assertEqual(parsed['quality']['instructions']['status'],'unknown')
         self.assertIsNone(parsed['events']['cache-misses'])
+        self.assertEqual(parsed['quality']['l2d_cache_refill']['status'],'usable')
 
     def test_legacy_mismatched_and_unknown_are_not_compared(self):
         old=self.record();new=self.record(90)

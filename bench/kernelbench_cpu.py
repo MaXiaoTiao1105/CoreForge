@@ -20,10 +20,11 @@ import time
 
 import kernelbench_tasks as tasks
 import run_gemm as harness
+import perf_harness
 
 ROOT=tasks.ROOT
 PROTOCOL='kernelbench_cpu_native_v1'
-NATIVE_FILES=('kernelbench_driver.cpp','kernelbench_reference.cpp','kernelbench_reference.h','kernelbench_abi.h')
+NATIVE_FILES=('kernelbench_driver.cpp','kernelbench_reference.cpp','kernelbench_reference.h','kernelbench_abi.h','perf_region.h')
 
 
 def save(path,value):
@@ -49,11 +50,12 @@ def spawn(command,directory,timeout,memory_bytes,cores=None):
     if not math.isfinite(timeout) or timeout<=0:raise ValueError('positive finite timeout required')
     def limits():
         resource.setrlimit(resource.RLIMIT_CORE,(0,0))
-        if memory_bytes:
+        if memory_bytes and sys.platform == 'linux':
             hard=resource.getrlimit(resource.RLIMIT_AS)[1]
             if hard!=resource.RLIM_INFINITY and memory_bytes>hard:raise ValueError('memory cap exceeds existing hard limit')
             resource.setrlimit(resource.RLIMIT_AS,(memory_bytes,hard))
-        if cores:os.sched_setaffinity(0,harness.parse_cores(cores))
+        if cores and hasattr(os,'sched_setaffinity'):
+            os.sched_setaffinity(0,harness.parse_cores(cores))
     env=os.environ.copy();env.update(harness.THREAD_ENV);env['LC_ALL']='C'
     start=time.monotonic();record=dict(command=list(map(str,command)),timeout_seconds=timeout,memory_limit_bytes=memory_bytes,cpus=sorted(harness.parse_cores(cores)) if cores else None,thread_env=harness.THREAD_ENV)
     child=subprocess.Popen(record['command'],stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,
@@ -155,6 +157,24 @@ def native(side,mode,case_dir,output_dir,driver,library,cores,timeout,memory_byt
     if mode!='correct' and (not sample or not math.isfinite(result['ns']) or result['ns']<=0 or result['iterations']<1):
         raise ValueError('invalid timing evidence')
     save(output_dir/'native.json',result);return result
+
+
+def profile_native(side, case_dir, output_dir, driver, library, cores, timeout,
+                   context, source_sha256):
+    """Collect optional region-controlled PMU evidence for one full operator.
+
+    This path is diagnostic only. It uses the same pinned CPU and native driver
+    as official evaluation, while perf_harness degrades unavailable counters to
+    an explicit ``unknown`` record.
+    """
+    case_dir=Path(case_dir).resolve();output_dir=Path(output_dir).resolve()
+    output_dir.mkdir(parents=True,exist_ok=False)
+    command=[str(Path(driver).resolve()),side,'profile',str(case_dir),str(output_dir),
+             str(Path(library).resolve()) if library else 'unused','0.05']
+    if cores:
+        command=['taskset','-c',str(cores),*command]
+    return perf_harness.collect(command,timeout=timeout,env=harness.THREAD_ENV,
+                                context=context,source_sha256=source_sha256)
 
 
 def compare_arrays(actual,expected,spec,*,exact=False):
@@ -266,9 +286,42 @@ def execute(args,hardware,reserve_run,candidate_override=None,allow_slow_candida
                         value=native(side,'sample',case,out,args.driver,library,args.cores,sample_timeout,record['memory_limit_bytes'],args.target_seconds)
                         child('compare',case,out,f'check_sample_{sample:02d}_{side}',seed)
                         record['timing'][side+'_ns'].append(value['ns'])
+                diagnostic_context={
+                    'protocol': 'kernelbench_cpu_native_v1',
+                    'task': task['task'], 'problem': args.kernelbench_problem,
+                    'case_kind': variant, 'seed': seed, 'profile_id': hardware['profile_id'],
+                    'cpus': sorted(harness.parse_cores(args.cores)), 'threads': 1,
+                    'driver_sha256': tasks.digest(args.driver) if Path(args.driver).is_file() else None,
+                    'abi_sha256': tasks.digest(tasks.ABI),
+                }
+                remaining=max(0.0,deadline-time.monotonic())
+                diagnostic_timeout=max(args.timeout,
+                                       8.0*max(reference_probe['ns'],candidate_probe['ns'])/1e9
+                                       + args.process_overhead_seconds + 2.0)
+                # Six perf subprocesses are needed for two sides x three batches.
+                # Keep diagnostics inside the explicit evaluation budget; if the
+                # budget is nearly exhausted, preserve an explicit unknown record.
+                if remaining >= 3.0 and Path(args.driver).is_file() and Path(library).is_file():
+                    diagnostic_timeout=min(diagnostic_timeout,max(.5,(remaining-.5)/6.0))
+                    record['perf']={
+                        'candidate': profile_native(
+                            'candidate',case,base/'start'/'perf_candidate',args.driver,library,
+                            args.cores,diagnostic_timeout,diagnostic_context,
+                            record['candidate']['source_sha256']),
+                        'reference': profile_native(
+                            'reference',case,base/'start'/'perf_reference',args.driver,library,
+                            args.cores,diagnostic_timeout,diagnostic_context,'pytorch'),
+                    }
+                    record['perf_comparison']=perf_harness.compare(
+                        record['perf']['reference'],record['perf']['candidate'])
+                else:
+                    reason='diagnostic budget exhausted'
+                    if not Path(args.driver).is_file() or not Path(library).is_file():
+                        reason='native driver or candidate library unavailable'
+                    record['perf']={'status':'unknown','reason':reason}
+                    record['perf_comparison']={'status':'unknown','reason':'diagnostics not executed'}
             # Keep contract/seed/script evidence; release large, reproducible raw tensors.
             for file in case.glob('*.bin'):file.unlink()
-        limit()
         candidate=statistics.median(record['timing']['candidate_ns']);reference=statistics.median(record['timing']['reference_ns'])
         record['timing'].update(candidate_median_ns=candidate,reference_median_ns=reference,speedup=reference/candidate)
         record['status']='passed'
@@ -282,10 +335,21 @@ def execute(args,hardware,reserve_run,candidate_override=None,allow_slow_candida
         record['seconds']=time.monotonic()-start
         save(base/'results.json',record)
         (base/'results.jsonl').write_text(json.dumps(record,allow_nan=False)+'\n')
-        (base/'report.md').write_text(f"# {task['task']} CPU evaluation\n\nStatus: {record['status']}.\n\n"
+        report=(f"# {task['task']} CPU evaluation\n\nStatus: {record['status']}.\n\n"
             "Reference: official unfused ScriptModule, checked against eager output and state. Candidate: shared typed native ABI.\n"
-            "Both include output allocation/release and internal scratch; buffer reset, I/O and process setup are outside kernel ns.\n\n"
-            + (f"Native median: reference {reference/1e6:.6f} ms; candidate {candidate/1e6:.6f} ms; speedup {reference/candidate:.4f}.\n" if record['status']=='passed' else json.dumps(record.get('failure'))+'\n'))
+            "Both include output allocation/release and internal scratch; buffer reset, I/O and process setup are outside kernel ns.\n\n")
+        if record['status']=='passed':
+            report+=f"Native median: reference {reference/1e6:.6f} ms; candidate {candidate/1e6:.6f} ms; speedup {reference/candidate:.4f}.\n"
+        else:
+            report+=json.dumps(record.get('failure'))+'\n'
+        if 'perf' in record:
+            if isinstance(record['perf'],dict) and 'candidate' in record['perf']:
+                report+=(f"PMU diagnostics: candidate={record['perf']['candidate'].get('status')}; "
+                         f"reference={record['perf']['reference'].get('status')}; "
+                         f"comparison={record.get('perf_comparison',{}).get('status','unknown')}.\n")
+            else:
+                report+=f"PMU diagnostics: {record['perf'].get('status','unknown')} ({record['perf'].get('reason','unknown')}).\n"
+        (base/'report.md').write_text(report)
         print(str(base),flush=True)
     return base
 

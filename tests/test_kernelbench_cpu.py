@@ -103,6 +103,18 @@ class KernelBenchComparisonTests(unittest.TestCase):
 
 
 class KernelBenchProcessTests(unittest.TestCase):
+    def test_perf_region_is_attested_and_missing_perf_is_unknown(self):
+        self.assertIn('perf_region.h', cpu.NATIVE_FILES)
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory)
+            driver=root/'driver';library=root/'candidate.so'
+            driver.write_bytes(b'driver');library.write_bytes(b'candidate')
+            with patch.object(cpu.perf_harness.shutil,'which',return_value=None):
+                record=cpu.profile_native('candidate',root,root/'profile',driver,library,'0',1.,
+                    {'task':'KERNELBENCH_L1_012'},'candidate')
+            self.assertEqual(record['status'],'unknown')
+            self.assertTrue((root/'profile').is_dir())
+
     def test_timeout_does_not_leave_a_success_record(self):
         with tempfile.TemporaryDirectory() as directory:
             out=Path(directory)/'timeout'
@@ -156,6 +168,7 @@ class KernelBenchEvaluationLifecycleTests(unittest.TestCase):
     def test_all_seeds_alternating_samples_and_slower_candidate_are_valid(self):
         base=self.run_controlled();record=json.loads((base/'results.json').read_text())
         self.assertEqual(record['status'],'passed')
+        self.assertEqual(record['perf']['status'],'unknown')
         self.assertEqual([c['seed'] for c in record['cases']],[1000,1007,1014,1021,1028,1000,42])
         self.assertEqual(record['timing']['order'],[['candidate','reference'],['reference','candidate'],['candidate','reference']])
         self.assertEqual(record['timing']['speedup'],.5)

@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field
 import kernelbench_architector as architector
 import kernelbench_cpu
 import kernelbench_tasks as tasks
+import perf_harness
 import role_context
 import run_gemm as harness
 
@@ -70,14 +71,52 @@ def _request(role, system, payload, model):
             "output_schema": model.model_json_schema()}
 
 
+def _load_result(path):
+    path = Path(path)
+    if not path.is_file():
+        return {}
+    value = json.loads(path.read_text())
+    nested = value.get("results") if isinstance(value, dict) else None
+    return nested if isinstance(nested, dict) else value
+
+
+def _diagnostic_record(result, *, parent_source_sha256=None):
+    result = result if isinstance(result, dict) else {}
+    candidate = result.get("candidate") if isinstance(result.get("candidate"), dict) else {}
+    raw_perf = result.get("perf")
+    if isinstance(raw_perf, dict) and "candidate" in raw_perf:
+        perf = {side: perf_harness.compact(value) for side, value in raw_perf.items()}
+    else:
+        perf = {"status": "unknown", "reason": "no KernelBench PMU record"}
+    return {
+        "parent_source_sha256": parent_source_sha256,
+        "candidate_source_sha256": candidate.get("source_sha256"),
+        "perf": perf,
+        "comparison": result.get("perf_comparison", {"status": "unknown", "reason": "no PMU comparison"}),
+    }
+
+
+def diagnostic_feedback(state):
+    diagnostics = state.get("diagnostics", {})
+    return {
+        "start": deepcopy(diagnostics.get("start", {"status": "unknown", "reason": "start diagnostics unavailable"})),
+        "recent": deepcopy(diagnostics.get("recent", [])[-3:]),
+        "usage": "Use matching source SHA, context and event quality. PMU differences are diagnostic evidence, not causal proof; unknown means unavailable.",
+    }
+
+
 def supervisor_request(contract, hardware, state):
     return _request("Supervisor", """You are Supervisor in the first decision stage for
 a fixed KernelBench CPU task. Choose the parent and whether to continue the bound
 route or switch. When continuing, also select P1/P2 and focus; when switching, leave
 planner/focus/route empty so the separate P3 can choose a new open route. Do not write
-code. Keep task, dtype, state and evaluation conditions fixed.""", {
+code. Keep task, dtype, state and evaluation conditions fixed. The objective is to
+strictly exceed PyTorch CPU within the finite round budget while using available
+vector, register, cache, bandwidth and applicable NUMA resources efficiently. Use
+matching PMU feedback as diagnostic evidence, not as causal proof.""", {
         "task": contract, "hardware": hardware, "workflow_state": state,
         "bound_start": state["start_construction"],
+        "diagnostic_feedback": diagnostic_feedback(state),
     }, SupervisorDecision)
 
 
@@ -85,9 +124,12 @@ def p3_request(contract, hardware, state, decision):
     return _request("P3", """You are P3, the independent algorithm-route selector.
 Choose one suitable route for this fixed KernelBench task from your own knowledge and
 the supplied hardware/evidence. There is no route allow-list. Return a route name,
-applicability and reason; do not write code or change the task contract.""", {
+applicability and reason; do not write code or change the task contract. Prefer a
+route that can exceed PyTorch CPU within the finite budget and use the supplied
+hardware effectively; preserve uncertainty in PMU interpretation.""", {
         "task": contract, "hardware": hardware, "workflow_state": state,
         "supervisor_decision": decision.model_dump(), "excluded_route": state.get("route"),
+        "diagnostic_feedback": diagnostic_feedback(state),
     }, architector.Route)
 
 
@@ -95,20 +137,29 @@ def dispatch_request(contract, hardware, state, decision, route):
     return _request("Supervisor", """You are Supervisor in the post-route stage.
 The Harness has bound the route selected by P3. Select P1 or P2 and one optimization
 focus for this round. Keep the bound route fixed and cite the supplied evidence; do
-not write code.""", {
+not write code. The objective remains to exceed PyTorch CPU while improving effective
+use of the available hardware; use PMU only when source and context match.""", {
         "task": contract, "hardware": hardware, "workflow_state": state,
         "supervisor_decision": decision.model_dump(), "bound_route": route.model_dump(),
+        "diagnostic_feedback": diagnostic_feedback(state),
     }, SupervisorDispatch)
 
 
 def planner_request(contract, hardware, state, decision):
-    return _request(decision.planner, """You are a route-local planner. Propose one
+    request = _request(decision.planner, """You are a route-local planner. Propose one
 specific implementation direction for the selected task and route. Use fixed values,
 one plan, and explain expected effect and risks. Do not emit source code or a search
-grid; Coder will implement the plan.""", {
+grid; Coder will implement the plan. Seek a confirmed speedup over PyTorch CPU and
+improve effective vector, register, cache, bandwidth and applicable NUMA use. Use
+matching PMU evidence to refine the hypothesis without claiming causality.""", {
         "task": contract, "hardware": hardware, "workflow_state": state,
         "decision": decision.model_dump(), "parent_source": state["best_source_text"],
+        "diagnostic_feedback": diagnostic_feedback(state),
     }, Plan)
+    route_schema = request["output_schema"]["$defs"]["Route"]["properties"]
+    route_schema["family"]["enum"] = [decision.route.family]
+    route_schema["route_id"]["enum"] = [decision.route.route_id]
+    return request
 
 
 def coder_request(contract, hardware, state, decision, plan):
@@ -116,10 +167,13 @@ def coder_request(contract, hardware, state, decision, plan):
 candidate for the supplied typed KernelBench ABI and selected plan. Preserve every
 input, state buffer, output, dtype, shape, tolerance and state update. Handwrite the
 operator; no external optimized libraries, PyTorch, dynamic loading or subprocesses.
-Return one source file or blocked. The full parent source is supplied only here.""", {
+Implement the fixed task specialization correctly and pursue the selected hardware
+utilization hypothesis. Return one source file or blocked. The full parent source is
+supplied only here.""", {
         "task": contract, "hardware": hardware, "workflow_state": state,
         "decision": decision.model_dump(), "plan": plan.model_dump(),
         "parent_source": state["best_source_text"],
+        "diagnostic_feedback": diagnostic_feedback(state),
     }, CoderOutput)
 
 
@@ -148,9 +202,13 @@ def run(problem, args, provider, reserve_run):
         "start_source_sha256": tasks.digest(source_path), "best_source_sha256": tasks.digest(source_path),
         "best_source_text": source_path.read_text(), "start_construction": construction,
         "route": construction["algorithm"], "history": [],
+        "diagnostics": {"start": _diagnostic_record(
+            _load_result(base / "start" / "results.json"),
+            parent_source_sha256=tasks.digest(source_path)), "recent": []},
     }
     (base / "loop").mkdir(exist_ok=True)
     while state["round"] < state["budget"]:
+        parent_source_sha256 = state.get("best_source_sha256")
         decision, dmeta, draw = _call(provider, supervisor_request(contract, architector._hardware(environment), state), SupervisorDecision)
         if decision.parent not in ("start", "best"):
             raise ValueError("Supervisor parent must be start or best")
@@ -201,9 +259,21 @@ def run(problem, args, provider, reserve_run):
                         state["best_candidate_ns"] = measured
                         state["best_source_sha256"] = result["candidate"]["source_sha256"]
                         state["best_source_text"] = coder.source
+        if outcome == "confirmed_candidate":
+            round_diagnostic = _diagnostic_record(
+                result, parent_source_sha256=parent_source_sha256)
+        else:
+            round_diagnostic = {
+                "parent_source_sha256": parent_source_sha256,
+                "candidate_source_sha256": None,
+                "perf": {"status": "unknown", "reason": f"round outcome: {outcome}"},
+                "comparison": {"status": "unknown", "reason": "no evaluated candidate"},
+            }
+        state["diagnostics"]["recent"].append(round_diagnostic)
         state["history"].append({"round": state["round"] + 1,
                                  "supervisor": round_decision.model_dump(), "planner": plan.model_dump(),
                                  "outcome": outcome,
+                                 "diagnostic": round_diagnostic,
                                  "calls": {"Supervisor": dmeta, "P3": route_meta, "SupervisorDispatch": dispatch_meta,
                                            "Planner": pmeta, "Coder": cmeta}})
         state["round"] += 1

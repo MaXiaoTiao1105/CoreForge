@@ -1,6 +1,7 @@
 // Generic native full-forward timing: identical allocation/release/reset boundaries.
 #include "kernelbench_abi.h"
 #include "kernelbench_reference.h"
+#include "perf_region.h"
 #include <ATen/Parallel.h>
 #include <ATen/ops/empty.h>
 #include <ATen/ops/from_blob.h>
@@ -75,7 +76,7 @@ int main(int argc,char** argv) {
         if(argc!=7) throw std::runtime_error("expected side mode case output library target_seconds");
         const std::string side=argv[1],mode=argv[2],root=argv[3],outdir=argv[4];
         const double target=std::stod(argv[6]);
-        if((side!="reference"&&side!="candidate")||(mode!="correct"&&mode!="probe"&&mode!="sample")||!std::isfinite(target)||target<=0)
+        if((side!="reference"&&side!="candidate")||(mode!="correct"&&mode!="probe"&&mode!="sample"&&mode!="profile")||!std::isfinite(target)||target<=0)
             throw std::runtime_error("invalid side/mode/target");
         at::set_num_threads(1);at::set_num_interop_threads(1);c10::InferenceMode guard(true);
         std::ifstream manifest(root+"/native.txt"); std::string magic;manifest>>magic;
@@ -130,19 +131,24 @@ int main(int argc,char** argv) {
             return output;
         };
         auto timed=[&] {reset();const double start=now();{auto value=call();}return now()-start;};
+        auto profiled=[&] {reset();{auto value=call();}};
         if(mode!="correct") {
-            timed(); // Warm the same full call on both sides before calibration.
-            const double first=std::max(timed(),1e-12);
-            int iterations=1;
-            if(mode=="sample") {
-                iterations=static_cast<int>(std::clamp(std::ceil(target/first),1.,1000000.));
-                timed();timed();
+            if(mode=="profile") {
+                profile_region(profiled);
+            } else {
+                timed(); // Warm the same full call on both sides before calibration.
+                const double first=std::max(timed(),1e-12);
+                int iterations=1;
+                if(mode=="sample") {
+                    iterations=static_cast<int>(std::clamp(std::ceil(target/first),1.,1000000.));
+                    timed();timed();
+                }
+                double elapsed=0;
+                for(int i=0;i<iterations;++i) elapsed+=timed();
+                const double ns_per_iter=elapsed*1e9/iterations;
+                if(!std::isfinite(ns_per_iter)||ns_per_iter<=0) throw std::runtime_error("invalid native timing");
+                std::cout<<std::setprecision(17)<<"KB_SAMPLE ns="<<ns_per_iter<<" iters="<<iterations<<"\n";
             }
-            double elapsed=0;
-            for(int i=0;i<iterations;++i) elapsed+=timed();
-            const double ns_per_iter=elapsed*1e9/iterations;
-            if(!std::isfinite(ns_per_iter)||ns_per_iter<=0) throw std::runtime_error("invalid native timing");
-            std::cout<<std::setprecision(17)<<"KB_SAMPLE ns="<<ns_per_iter<<" iters="<<iterations<<"\n";
         }
         reset();poison=true;auto output=call();
         if(output.scalar_type()!=dtype(output_spec.code)||output.sizes().vec()!=output_spec.shape) throw std::runtime_error("reference output type/shape mismatch");
