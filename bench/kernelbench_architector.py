@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 import kernelbench_cpu
 import kernelbench_tasks as tasks
+import opening_book
 import role_context
 import run_gemm as harness
 
@@ -32,6 +33,14 @@ dynamic loading or external execution. Preserve every input, parameter, buffer, 
 dtype, shape, tolerance and state update. Return blocked with a reason when the task
 or hardware cannot be implemented within the supplied resource budget. A repair must
 keep the same task and may change the route only when it explains the replacement.
+"""
+
+SYSTEM += """
+If an advisory_route_prior is supplied, use it as evidence about similar
+workloads and hardware only. It is not a route allow-list: preserve the option
+to propose a directory-outside route and explain why. A high entry cost means
+the first slow or failed implementation receives limited grace before the
+route is judged; Harness timing and correctness remain authoritative.
 """
 
 
@@ -101,7 +110,7 @@ def remote_environment(problem, profile_path, cores):
 
 
 def request(problem: int, environment, *, baseline=None, evaluation_seconds=None,
-            memory_limit_bytes=None, cores=None):
+            memory_limit_bytes=None, cores=None, opening_book_enabled=False):
     contract = tasks.contract(problem)
     task, _, compiler, flags, _, context = environment
     payload = {
@@ -121,6 +130,12 @@ def request(problem: int, environment, *, baseline=None, evaluation_seconds=None
         "algorithm_policy": "open description; no finite route enumeration",
         "candidate_policy": contract["implementation_policy"],
     }
+    # The book is intentionally injected only for Architector cold starts.
+    # P3 remains an independent open route selector in later rounds.
+    if opening_book_enabled:
+        prior = opening_book.prior_for(contract, _hardware(environment))
+        if prior is not None:
+            payload["advisory_route_prior"] = prior
     return role_context.fit_budget({"role": "Architector", "system": SYSTEM,
                                     "input": payload,
                                     "output_schema": Output.model_json_schema()}, 6000)
@@ -143,7 +158,8 @@ def construct(problem: int, environment, provider, args, reserve_run, evaluator=
     request_value = request(problem, environment,
                             evaluation_seconds=args.evaluation_seconds,
                             memory_limit_bytes=args.memory_limit_mib * 2**20,
-                            cores=args.cores)
+                            cores=args.cores,
+                            opening_book_enabled=getattr(args, "opening_book", False))
     with tempfile.TemporaryDirectory(prefix="coreforge-kb-architector-") as directory:
         response = provider(request_value)
         raw = response.output if isinstance(response, role_context.ProviderResult) else response
@@ -164,6 +180,11 @@ def construct(problem: int, environment, provider, args, reserve_run, evaluator=
         "source_sha256": tasks.digest(base / "start/candidate" / ("candidate.cpp" if output.language == "cpp" else "candidate.c")),
         "request": request_value, "response_metadata": metadata,
         "search_rounds_consumed": 0,
+        "opening_book": {
+            "enabled": bool(getattr(args, "opening_book", False)),
+            "catalog_id": request_value.get("input", {}).get("advisory_route_prior", {}).get("catalog_id"),
+            "family": request_value.get("input", {}).get("advisory_route_prior", {}).get("family"),
+        },
     }
     (base / "start" / "Architector.request.json").write_text(json.dumps(request_value, indent=2) + "\n")
     (base / "start" / "Architector.response.json").write_text(

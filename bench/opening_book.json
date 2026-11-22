@@ -1,0 +1,106 @@
+{
+  "schema_version": 2,
+  "catalog_id": "opening_book_v2_advisory",
+  "policy": "advisory prior only; this catalog is not a route allow-list and does not replace independent P3 exploration",
+  "entries": [
+    {
+      "entry_id": "gemm-packed-panel",
+      "family": "gemm",
+      "route_id": "packed_panel",
+      "workload": {"operator": "matmul", "conditions": "dense fp32 row-major; M,N>=128 and K>=64"},
+      "hardware": {"target": "armv8_sve_codex", "threads": 1, "isa": ["sve", "neon"]},
+      "structure": {"b_panel_reuse": "reuse packed B panels across M tiles", "loop_order": "M-tile -> N-tile -> K-panel", "l2_tile": "fit A/B panels and C tile in L2", "packing_cost": "pack A/B once per reusable panel; amortize over K/N", "register_vector": "SVE vectors accumulate a small C micro-tile"},
+      "applicability": {"when": "dense square or rectangular GEMM with reusable panels", "avoid_when": "skinny M or one-shot tiny matrices where packing dominates"},
+      "entry_cost": {"level": "medium_high", "probe_rounds": 2, "grace_rounds": 1},
+      "evidence": {"kind": "real_arm", "source": "proposal_A/opening_book.json aggregate ARM runs; per-entry paired timing not retained", "paired_speedup": null, "absolute_candidate_ns": null, "pmu_summary": {"status": "unknown", "reason": "aggregate source has no per-entry PMU"}, "repetitions": 0, "observed_at": "2026-11-20", "max_age_days": 90, "confidence": 0.55}
+    },
+    {
+      "entry_id": "gemm-blocked-ikj",
+      "family": "gemm",
+      "route_id": "blocked_ikj",
+      "workload": {"operator": "matmul", "conditions": "moderate or skinny GEMM; M<=8 favors low setup cost"},
+      "hardware": {"target": "armv8_sve_codex", "threads": 1, "isa": ["sve", "neon"]},
+      "structure": {"b_panel_reuse": "reuse B within K blocks without explicit packing", "loop_order": "i -> k -> j", "l2_tile": "moderate K/J blocks", "packing_cost": "none", "register_vector": "vectorize contiguous j row"},
+      "applicability": {"when": "skinny or moderate matrices where packing cannot amortize", "avoid_when": "large dense matrices with repeated B-panel reuse"},
+      "entry_cost": {"level": "low", "probe_rounds": 1, "grace_rounds": 0},
+      "evidence": {"kind": "real_arm", "source": "proposal_A/opening_book.json aggregate ARM runs; per-entry paired timing not retained", "paired_speedup": null, "absolute_candidate_ns": null, "pmu_summary": {"status": "unknown", "reason": "aggregate source has no per-entry PMU"}, "repetitions": 0, "observed_at": "2026-11-20", "max_age_days": 90, "confidence": 0.5}
+    },
+    {
+      "entry_id": "gemm-split-k",
+      "family": "gemm",
+      "route_id": "split_k_partial",
+      "workload": {"operator": "matmul", "conditions": "very large K with small C footprint"},
+      "hardware": {"target": "armv8_sve_codex", "threads": 1, "isa": ["sve"]},
+      "structure": {"b_panel_reuse": "stream K chunks and reduce partial C once", "loop_order": "K-chunk -> M/N tile", "l2_tile": "partial C fits L2", "packing_cost": "chunk-local packing", "register_vector": "vectorized partial accumulators"},
+      "applicability": {"when": "K-stream is limiting and M*N is small", "avoid_when": "large C makes partial-sum traffic dominate"},
+      "entry_cost": {"level": "medium", "probe_rounds": 2, "grace_rounds": 1},
+      "evidence": {"kind": "engineering_prior", "source": "proposal_A/opening_book.json route hypothesis", "paired_speedup": null, "absolute_candidate_ns": null, "pmu_summary": {"status": "unknown", "reason": "not separately measured"}, "repetitions": 0, "observed_at": "2026-11-20", "max_age_days": 60, "confidence": 0.3}
+    },
+    {
+      "entry_id": "conv2d-direct",
+      "family": "conv2d",
+      "route_id": "conv2d_direct",
+      "workload": {"operator": "Conv2d", "conditions": "depthwise, grouped, dilated, 1x1, or small spatial extent"},
+      "hardware": {"target": "armv8_sve_codex", "threads": 1, "isa": ["sve", "neon"]},
+      "structure": {"window": "direct spatial window", "reuse": "vectorize contiguous channels", "workspace": "none", "packing_cost": "none"},
+      "applicability": {"when": "avoids im2col memory blowup", "avoid_when": "dense 3x3 with high channel reuse"},
+      "entry_cost": {"level": "low", "probe_rounds": 1, "grace_rounds": 0},
+      "evidence": {"kind": "real_arm", "source": "doc/13_conv2d_attention_results_and_search_review.md aggregate evidence", "paired_speedup": null, "absolute_candidate_ns": null, "pmu_summary": {"status": "unknown", "reason": "entry-level metrics are not retained"}, "repetitions": 0, "observed_at": "2026-11-18", "max_age_days": 90, "confidence": 0.5}
+    },
+    {
+      "entry_id": "conv2d-im2col",
+      "family": "conv2d",
+      "route_id": "conv2d_im2col",
+      "workload": {"operator": "Conv2d", "conditions": "dense 3x3; Cin>=128 and spatial output>=14x14"},
+      "hardware": {"target": "armv8_sve_codex", "threads": 1, "isa": ["sve", "neon"]},
+      "structure": {"window": "implicit or materialized columns", "reuse": "blocked/packed GEMM over channels", "workspace": "columns may be large", "packing_cost": "unfold and pack; must amortize"},
+      "applicability": {"when": "channel mixing dominates and workspace fits", "avoid_when": "depthwise/grouped or memory-constrained cases"},
+      "entry_cost": {"level": "medium", "probe_rounds": 2, "grace_rounds": 1},
+      "evidence": {"kind": "real_arm", "source": "doc/13_conv2d_attention_results_and_search_review.md aggregate evidence", "paired_speedup": null, "absolute_candidate_ns": null, "pmu_summary": {"status": "unknown", "reason": "entry-level metrics are not retained"}, "repetitions": 0, "observed_at": "2026-11-18", "max_age_days": 90, "confidence": 0.5}
+    },
+    {
+      "entry_id": "attention-standard",
+      "family": "sdpa_attention",
+      "route_id": "sdpa_standard",
+      "workload": {"operator": "scaled_dot_product_attention", "conditions": "small score matrix, decode, or score fits L2"},
+      "hardware": {"target": "armv8_sve_codex", "threads": 1, "isa": ["sve", "neon"]},
+      "structure": {"score_storage": "materialize score blocks", "reuse": "reuse Q/K for V matmul", "workspace": "score matrix", "packing_cost": "low"},
+      "applicability": {"when": "Lq=1 or Lq*Lkv is small", "avoid_when": "long dense prefill where score traffic dominates"},
+      "entry_cost": {"level": "low", "probe_rounds": 1, "grace_rounds": 0},
+      "evidence": {"kind": "real_arm", "source": "doc/13_conv2d_attention_results_and_search_review.md aggregate evidence", "paired_speedup": null, "absolute_candidate_ns": null, "pmu_summary": {"status": "unknown", "reason": "entry-level metrics are not retained"}, "repetitions": 0, "observed_at": "2026-11-18", "max_age_days": 90, "confidence": 0.45}
+    },
+    {
+      "entry_id": "attention-online",
+      "family": "sdpa_attention",
+      "route_id": "sdpa_online",
+      "workload": {"operator": "scaled_dot_product_attention", "conditions": "long Lq/Lkv or causal prefill"},
+      "hardware": {"target": "armv8_sve_codex", "threads": 1, "isa": ["sve"]},
+      "structure": {"score_storage": "never materialize full scores", "reuse": "stream K/V blocks", "l2_tile": "K/V block fits L2", "packing_cost": "online rescaling and block bookkeeping"},
+      "applicability": {"when": "Lq,Lkv>=256 or causal prefill", "avoid_when": "decode or tiny score matrices"},
+      "entry_cost": {"level": "high", "probe_rounds": 3, "grace_rounds": 2},
+      "evidence": {"kind": "real_arm", "source": "doc/13_conv2d_attention_results_and_search_review.md aggregate evidence", "paired_speedup": null, "absolute_candidate_ns": null, "pmu_summary": {"status": "unknown", "reason": "entry-level metrics are not retained"}, "repetitions": 0, "observed_at": "2026-11-18", "max_age_days": 90, "confidence": 0.5}
+    },
+    {
+      "entry_id": "pool-direct-window",
+      "family": "pooling",
+      "route_id": "pool_direct_window",
+      "workload": {"operator": "pooling", "conditions": "small, dilated, or low-overlap windows"},
+      "hardware": {"target": "armv8_sve_codex", "threads": 1, "isa": ["sve", "neon"]},
+      "structure": {"window": "direct dilated window", "reuse": "vectorize channels", "workspace": "none", "packing_cost": "none"},
+      "applicability": {"when": "K<=3 or dilation makes sliding bookkeeping costly", "avoid_when": "large overlapping average windows"},
+      "entry_cost": {"level": "low", "probe_rounds": 1, "grace_rounds": 0},
+      "evidence": {"kind": "engineering_prior", "source": "outputs/search_study_report.md synthetic route study", "paired_speedup": null, "absolute_candidate_ns": null, "pmu_summary": {"status": "unknown", "reason": "synthetic landscape only"}, "repetitions": 0, "observed_at": "2026-11-20", "max_age_days": 30, "confidence": 0.25}
+    },
+    {
+      "entry_id": "reduction-fused",
+      "family": "reduction",
+      "route_id": "reduction_fused_single_pass",
+      "workload": {"operator": "loss/reduction", "conditions": "elementwise fp32 reduction to scalar"},
+      "hardware": {"target": "armv8_sve_codex", "threads": 1, "isa": ["sve", "neon"]},
+      "structure": {"passes": "one fused stream", "reuse": "avoid materializing intermediate tensor", "packing_cost": "none"},
+      "applicability": {"when": "MSE/Huber/KL/Triplet/Hinge style reductions", "avoid_when": "CrossEntropy requiring stable logsumexp and gather"},
+      "entry_cost": {"level": "low", "probe_rounds": 1, "grace_rounds": 0},
+      "evidence": {"kind": "engineering_prior", "source": "outputs/search_study_report.md route guidance", "paired_speedup": null, "absolute_candidate_ns": null, "pmu_summary": {"status": "unknown", "reason": "route guidance, no ARM paired measurement"}, "repetitions": 0, "observed_at": "2026-11-20", "max_age_days": 60, "confidence": 0.3}
+    }
+  ]
+}

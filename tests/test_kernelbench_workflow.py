@@ -63,6 +63,14 @@ class ContinuousWorkflowTests(unittest.TestCase):
         self.assertIn("PMU cycles are not wall-clock time", request["system"])
         self.assertIn("timing_comparison", request["input"]["diagnostic_feedback"]["usage"])
 
+    def test_p3_remains_independent_from_opening_book(self):
+        state = {"start_construction": {}, "diagnostics": {"start": {}, "recent": []},
+                 "route": {"route_id": "old"}, "history": []}
+        decision = workflow.SupervisorDecision(parent="best", action="switch", diagnosis="stalled")
+        request = workflow.p3_request(workflow.tasks.contract(82), {"cpu": {}}, state, decision)
+        self.assertNotIn("advisory_route_prior", request["input"])
+        self.assertEqual(request["input"]["task"]["route_policy"], "open")
+
     def test_timing_score_direction_matches_kernelbench_speedup(self):
         candidate, reference, speedup = workflow._timing_values({
             "candidate_median_ns": 120, "reference_median_ns": 100})

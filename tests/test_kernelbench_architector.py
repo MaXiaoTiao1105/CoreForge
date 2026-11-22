@@ -42,6 +42,19 @@ class KernelBenchArchitectorTests(unittest.TestCase):
                 self.assertNotIn("candidates", request["input"]["task"])
                 self.assertIn("kernelbench_abi.h", request["input"]["interface"]["header"])
 
+    def test_opening_book_is_architector_only_and_directory_route_remains_valid(self):
+        with patch.object(arch, "_hardware", return_value={"role": "Architector", "target": "fixture"}):
+            request = arch.request(1, self.environment, evaluation_seconds=30,
+                                   memory_limit_bytes=2**30, cores="0",
+                                   opening_book_enabled=True)
+        prior = request["input"]["advisory_route_prior"]
+        self.assertTrue(prior["advisory_only"])
+        self.assertNotIn("candidates", request["input"]["task"])
+        # The existing open output contract accepts a route absent from the book.
+        value = self.response(1)
+        value["algorithm"]["route_id"] = "directory_outside_route"
+        self.assertEqual(arch.validate(value, 1).algorithm.route_id, "directory_outside_route")
+
     def test_output_validation_preserves_custom_route_and_rejects_cross_task(self):
         value = self.response(82)
         parsed = arch.validate(value, 82)
