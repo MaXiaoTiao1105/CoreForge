@@ -201,6 +201,16 @@ def _load_result(path):
     return nested if isinstance(nested, dict) else value
 
 
+def _timing_values(timing):
+    """Return candidate time, reference time and reference/candidate speedup."""
+    timing = timing if isinstance(timing, dict) else {}
+    candidate = timing.get("candidate_median_ns")
+    reference = timing.get("reference_median_ns")
+    if candidate is None or reference is None or candidate <= 0:
+        return candidate, reference, None
+    return candidate, reference, reference / candidate
+
+
 def _diagnostic_record(result, *, parent_source_sha256=None):
     result = result if isinstance(result, dict) else {}
     candidate = result.get("candidate") if isinstance(result.get("candidate"), dict) else {}
@@ -210,18 +220,19 @@ def _diagnostic_record(result, *, parent_source_sha256=None):
     else:
         perf = {"status": "unknown", "reason": "no KernelBench PMU record"}
     timing = result.get("timing") if isinstance(result.get("timing"), dict) else {}
-    candidate_ns = timing.get("candidate_median_ns")
-    reference_ns = timing.get("reference_median_ns")
+    candidate_ns, reference_ns, measured_speedup = _timing_values(timing)
     speedup = timing.get("speedup")
     if candidate_ns is not None and reference_ns is not None:
+        measured_speedup = reference_ns / candidate_ns
         timing_comparison = {
             "status": "comparable",
             "candidate_median_ns": candidate_ns,
             "reference_median_ns": reference_ns,
-            "candidate_over_reference": speedup if speedup is not None else candidate_ns / reference_ns,
+            "speedup": measured_speedup,
+            "candidate_over_reference": candidate_ns / reference_ns,
             "interpretation": (
                 "Timing medians are the only evidence for confirmed improvement or a faster claim; "
-                "values below 1.0 mean the candidate is faster."
+                "speedup above 1.0 (equivalently candidate_over_reference below 1.0) means the candidate is faster."
             ),
         }
     else:
@@ -229,7 +240,8 @@ def _diagnostic_record(result, *, parent_source_sha256=None):
             "status": "unknown",
             "candidate_median_ns": candidate_ns,
             "reference_median_ns": reference_ns,
-            "candidate_over_reference": speedup,
+            "speedup": speedup,
+            "candidate_over_reference": None,
             "interpretation": "Missing timing medians cannot support a faster or slower claim.",
         }
     return {
@@ -518,15 +530,23 @@ def run(problem, args, provider, reserve_run):
     source_path = next(candidate_dir.glob("candidate.*"))
     start_result = _load_result(base / "start" / "results.json")
     start_timing = start_result.get("timing", {}) if isinstance(start_result, dict) else {}
-    start_candidate_ns = start_timing.get("candidate_median_ns")
+    start_candidate_ns, start_reference_ns, start_speedup = _timing_values(start_timing)
+    start_source_sha256 = tasks.digest(source_path)
     state = {
         "schema_version": 1, "task": contract["task"], "problem": problem,
         "round": 0, "budget": args.round_budget,
-        "start_source_sha256": tasks.digest(source_path), "best_source_sha256": tasks.digest(source_path),
+        "start_source_sha256": start_source_sha256, "best_source_sha256": start_source_sha256,
         "best_source_text": source_path.read_text(), "start_construction": construction,
         "route": construction["algorithm"], "no_improvement_streak": 0,
         "must_switch_route": False, "history": [],
         "performance_history": [], "best_candidate_ns": start_candidate_ns,
+        "best_absolute_source_sha256": start_source_sha256,
+        "best_absolute_candidate_ns": start_candidate_ns,
+        "best_relative_speedup": start_speedup,
+        "best_relative_candidate_ns": start_candidate_ns,
+        "best_relative_reference_ns": start_reference_ns,
+        "best_relative_source_sha256": start_source_sha256,
+        "selection_metric": "paired_reference_speedup",
         "diagnostics": {"start": _diagnostic_record(
             start_result,
             parent_source_sha256=tasks.digest(source_path)), "recent": []},
@@ -575,6 +595,8 @@ def run(problem, args, provider, reserve_run):
         result = None
         failure = None
         candidate_source = None
+        absolute_better = None
+        relative_better = None
         if plan.status == "decline":
             outcome = "declined"
             coder = None; cmeta = None; craw = None
@@ -612,27 +634,46 @@ def run(problem, args, provider, reserve_run):
                             state["round"] + 1, reserve_run, environment[1], attempt=1)
                         failure = _failure_record(result)
                 outcome = "confirmed_candidate" if result.get("status") == "passed" else "invalid_candidate"
-                if outcome == "confirmed_candidate" and result["timing"].get("candidate_median_ns") is not None:
-                    current = state.get("best_candidate_ns")
-                    measured = result["timing"]["candidate_median_ns"]
-                    if current is None or measured < current:
+                if outcome == "confirmed_candidate":
+                    measured, reference, relative_speedup = _timing_values(result.get("timing", {}))
+                    absolute_better = (
+                        measured is not None and
+                        (state.get("best_absolute_candidate_ns") is None or
+                         measured < state.get("best_absolute_candidate_ns"))
+                    )
+                    relative_better = (
+                        relative_speedup is not None and
+                        (state.get("best_relative_speedup") is None or
+                         relative_speedup > state.get("best_relative_speedup"))
+                    )
+                    if absolute_better:
                         state["best_candidate_ns"] = measured
+                        state["best_absolute_candidate_ns"] = measured
+                        state["best_absolute_source_sha256"] = result["candidate"]["source_sha256"]
+                    if relative_better:
+                        # The workflow parent follows the paired PyTorch-relative winner;
+                        # absolute candidate latency remains tracked separately.
+                        state["best_relative_speedup"] = relative_speedup
+                        state["best_relative_candidate_ns"] = measured
+                        state["best_relative_reference_ns"] = reference
+                        state["best_relative_source_sha256"] = result["candidate"]["source_sha256"]
                         state["best_source_sha256"] = result["candidate"]["source_sha256"]
                         state["best_source_text"] = candidate_source
         if outcome == "confirmed_candidate":
-            measured = result.get("timing", {}).get("candidate_median_ns")
-            performance = ("confirmed_improvement" if measured is not None and
-                           (state.get("best_candidate_ns") is None or measured <= state.get("best_candidate_ns"))
-                           else "not_faster")
-            # The best update above makes equality possible only for an exact tie;
-            # strict improvement is the route-state reset condition.
-            previous_best = state.get("performance_history", [])[-1].get("best_candidate_ns") if state.get("performance_history") else start_candidate_ns
-            if measured is None:
-                performance = "measurement_failed"
-            elif previous_best is not None and measured < previous_best:
+            measured, reference, relative_speedup = _timing_values(result.get("timing", {}))
+            previous_best = (state.get("performance_history", [])[-1].get("best_relative_speedup")
+                             if state.get("performance_history") else start_speedup)
+            if relative_speedup is not None and (previous_best is None or relative_speedup > previous_best):
                 performance = "confirmed_improvement"
+            elif relative_speedup is None and measured is not None:
+                # Legacy or degraded evaluators may omit the reference; retain an
+                # absolute-time fallback while marking the missing paired evidence.
+                previous_absolute = (state.get("performance_history", [])[-1].get("best_absolute_candidate_ns")
+                                     if state.get("performance_history") else start_candidate_ns)
+                performance = ("confirmed_improvement" if previous_absolute is None or measured < previous_absolute
+                               else "not_faster")
             else:
-                performance = "not_faster"
+                performance = "measurement_failed" if measured is None else "not_faster"
         else:
             performance = outcome
         route_changed = route.route_id != state["route"].get("route_id")
@@ -649,7 +690,13 @@ def run(problem, args, provider, reserve_run):
             "round": state["round"] + 1, "route_id": route.route_id,
             "outcome": outcome, "performance": performance,
             "candidate_median_ns": result.get("timing", {}).get("candidate_median_ns") if result else None,
-            "best_candidate_ns": state.get("best_candidate_ns"),
+            "reference_median_ns": result.get("timing", {}).get("reference_median_ns") if result else None,
+            "relative_speedup": _timing_values(result.get("timing", {}))[2] if result else None,
+            "best_relative_speedup": state.get("best_relative_speedup"),
+            "best_relative_candidate_ns": state.get("best_relative_candidate_ns"),
+            "best_absolute_candidate_ns": state.get("best_absolute_candidate_ns"),
+            "absolute_better": absolute_better,
+            "relative_better": relative_better,
             "route_changed": route_changed, "no_improvement_streak": streak,
         })
         if outcome == "confirmed_candidate":

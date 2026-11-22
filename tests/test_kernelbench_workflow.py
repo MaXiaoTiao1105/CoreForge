@@ -45,7 +45,7 @@ class ContinuousWorkflowTests(unittest.TestCase):
                 "candidate": {"status": "ok", "batches": [{"cycles": 1}], "per_call": {"cycles": 1}},
                 "reference": {"status": "ok", "batches": [{"cycles": 2}], "per_call": {"cycles": 2}},
             },
-            "timing": {"candidate_median_ns": 90, "reference_median_ns": 100, "speedup": 0.9},
+            "timing": {"candidate_median_ns": 90, "reference_median_ns": 100, "speedup": 100 / 90},
             "perf_comparison": {"status": "comparable", "events": {"cycles": {"change_percent": 1.0}}},
         }
         row = workflow._diagnostic_record(result, parent_source_sha256="parent")
@@ -53,7 +53,8 @@ class ContinuousWorkflowTests(unittest.TestCase):
         self.assertEqual(row["candidate_source_sha256"], "candidate")
         self.assertNotIn("batches", row["perf"]["candidate"])
         self.assertEqual(row["comparison"]["status"], "comparable")
-        self.assertEqual(row["timing_comparison"]["candidate_over_reference"], 0.9)
+        self.assertAlmostEqual(row["timing_comparison"]["candidate_over_reference"], 0.9)
+        self.assertAlmostEqual(row["timing_comparison"]["speedup"], 100 / 90)
         self.assertIn("only evidence", row["timing_comparison"]["interpretation"])
 
     def test_prompts_separate_timing_from_pmu(self):
@@ -61,6 +62,13 @@ class ContinuousWorkflowTests(unittest.TestCase):
         request = workflow.supervisor_request(workflow.tasks.contract(82), {"cpu": {}}, state)
         self.assertIn("PMU cycles are not wall-clock time", request["system"])
         self.assertIn("timing_comparison", request["input"]["diagnostic_feedback"]["usage"])
+
+    def test_timing_score_direction_matches_kernelbench_speedup(self):
+        candidate, reference, speedup = workflow._timing_values({
+            "candidate_median_ns": 120, "reference_median_ns": 100})
+        self.assertEqual((candidate, reference), (120, 100))
+        self.assertAlmostEqual(speedup, 100 / 120)
+        self.assertLess(speedup, 1.0)
 
     def test_provider_retry_persists_calls_and_reuses_validated_prefix(self):
         calls = []

@@ -13,6 +13,7 @@
 - 有限轮次内的首要性能目标是严格超过 PyTorch CPU；同时尽可能提高已知硬件资源的有效利用率。
 - PMU 是诊断证据，不能替代正确性、计时接纳或 best 保护；事件不可用时记录 `unknown`。
 - 只有 candidate/reference 的 timing median 能支持“更快”或 `confirmed_improvement`；PMU cycles 不是墙钟时间，不能单独支撑超过 PyTorch 的表述。
+- 跨轮次排序以同轮配对的 `speedup = reference_median / candidate_median` 为主；候选绝对耗时另行记录。两者冲突时标记冲突并需要并排复测，不直接把单一指标写成全局最优。
 
 ## 待办清单
 
