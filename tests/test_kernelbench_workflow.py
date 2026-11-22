@@ -76,6 +76,7 @@ class ContinuousWorkflowTests(unittest.TestCase):
         state = {"start_construction": {}, "diagnostics": {"start": {"perf": {"status": "ok"}}, "recent": []}, "route": {}}
         request = workflow.supervisor_request(workflow.tasks.contract(82), {"cpu": {}}, state)
         self.assertIn("diagnostic_feedback", request["input"])
+        self.assertIn("optimization_history", request["input"])
         self.assertIn("cache", request["system"])
 
     def reserve(self, root, name):

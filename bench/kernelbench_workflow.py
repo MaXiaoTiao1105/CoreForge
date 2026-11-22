@@ -235,6 +235,66 @@ def route_control(state):
     }
 
 
+def optimization_history(state, role):
+    """Expose the proven GEMM-style attempt history without replaying old sources."""
+    rows = []
+    signatures = []
+    for event in state.get("history", []):
+        supervisor = event.get("supervisor", {})
+        planner = event.get("planner", {})
+        route = supervisor.get("route") or planner.get("route") or {}
+        changes = planner.get("changes", [])
+        signature = {
+            "route_id": route.get("route_id"), "planner": planner.get("planner"),
+            "focus": supervisor.get("focus"), "changes": changes,
+        }
+        signatures.append(signature)
+        diagnostic = event.get("diagnostic", {})
+        comparison = diagnostic.get("comparison", {})
+        rows.append({
+            "round": event.get("round"), "route_id": route.get("route_id"),
+            "planner": planner.get("planner"), "focus": supervisor.get("focus"),
+            "changes": changes, "plan_reason": planner.get("reason"),
+            "supervisor_diagnosis": supervisor.get("diagnosis"),
+            "outcome": event.get("outcome"), "performance": event.get("performance"),
+            "route_control": event.get("route_control"),
+            "pmu_comparison": comparison.get("events", {}),
+            "failure": diagnostic.get("failure"),
+            "calls": event.get("calls", {}).get("ProviderSession"),
+        })
+    recent = rows[-3:]
+    older = rows[:-3]
+    groups = []
+    for row in older:
+        key = json.dumps({"route_id": row["route_id"], "planner": row["planner"],
+                          "focus": row["focus"], "changes": row["changes"]}, sort_keys=True)
+        found = next((item for item in groups if item["signature"] == key), None)
+        if found is None:
+            found = {"signature": key, "rounds": [], "outcomes": [],
+                     "performances": [], "last_reason": row["plan_reason"]}
+            groups.append(found)
+        found["rounds"].append(row["round"])
+        found["outcomes"].append(row["outcome"])
+        found["performances"].append(row["performance"])
+    return {
+        "older": groups,
+        "recent": recent,
+        "attempted_signatures": signatures,
+        "instruction": "Do not repeat an attempted route/focus/change signature unless the new evidence and intended difference are explicit.",
+    }
+
+
+def workflow_state_view(state, role):
+    """Keep live control state in role input while replacing bulky raw history/source."""
+    view = deepcopy(state)
+    view.pop("history", None)
+    view.pop("performance_history", None)
+    view.pop("best_source_text", None)
+    view["history_available"] = True
+    view["history_role"] = role
+    return view
+
+
 def supervisor_request(contract, hardware, state):
     return _request("Supervisor", """You are Supervisor in the first decision stage for
 a fixed KernelBench CPU task. Choose the parent and whether to continue the bound
@@ -243,10 +303,12 @@ planner/focus/route empty so the separate P3 can choose a new open route. Do not
 code. Keep task, dtype, state and evaluation conditions fixed. The objective is to
 strictly exceed PyTorch CPU within the finite round budget while using available
 vector, register, cache, bandwidth and applicable NUMA resources efficiently. Use
-matching PMU feedback as diagnostic evidence, not as causal proof.""", {
-        "task": contract, "hardware": hardware, "workflow_state": state,
+matching PMU feedback as diagnostic evidence, not as causal proof. Use the attempt
+history to avoid repeating an earlier plan without a new reason.""", {
+        "task": contract, "hardware": hardware, "workflow_state": workflow_state_view(state, "Supervisor"),
         "bound_start": state["start_construction"],
         "diagnostic_feedback": diagnostic_feedback(state),
+        "optimization_history": optimization_history(state, "Supervisor"),
         "route_control": route_control(state),
     }, SupervisorDecision)
 
@@ -257,10 +319,13 @@ Choose one suitable route for this fixed KernelBench task from your own knowledg
 the supplied hardware/evidence. There is no route allow-list. Return a route name,
 applicability and reason; do not write code or change the task contract. Prefer a
 route that can exceed PyTorch CPU within the finite budget and use the supplied
-hardware effectively; preserve uncertainty in PMU interpretation.""", {
-        "task": contract, "hardware": hardware, "workflow_state": state,
+hardware effectively; preserve uncertainty in PMU interpretation. Avoid previously
+attempted route signatures unless the new evidence justifies a materially different
+route.""", {
+        "task": contract, "hardware": hardware, "workflow_state": workflow_state_view(state, "P3"),
         "supervisor_decision": decision.model_dump(), "excluded_route": state.get("route"),
         "diagnostic_feedback": diagnostic_feedback(state),
+        "optimization_history": optimization_history(state, "P3"),
         "route_control": route_control(state),
     }, architector.Route)
 
@@ -271,9 +336,10 @@ The Harness has bound the route selected by P3. Select P1 or P2 and one optimiza
 focus for this round. Keep the bound route fixed and cite the supplied evidence; do
 not write code. The objective remains to exceed PyTorch CPU while improving effective
 use of the available hardware; use PMU only when source and context match.""", {
-        "task": contract, "hardware": hardware, "workflow_state": state,
+        "task": contract, "hardware": hardware, "workflow_state": workflow_state_view(state, "Supervisor"),
         "supervisor_decision": decision.model_dump(), "bound_route": route.model_dump(),
         "diagnostic_feedback": diagnostic_feedback(state),
+        "optimization_history": optimization_history(state, "Supervisor"),
         "route_control": route_control(state),
     }, SupervisorDispatch)
 
@@ -284,10 +350,12 @@ specific implementation direction for the selected task and route. Use fixed val
 one plan, and explain expected effect and risks. Do not emit source code or a search
 grid; Coder will implement the plan. Seek a confirmed speedup over PyTorch CPU and
 improve effective vector, register, cache, bandwidth and applicable NUMA use. Use
-matching PMU evidence to refine the hypothesis without claiming causality.""", {
-        "task": contract, "hardware": hardware, "workflow_state": state,
+matching PMU evidence to refine the hypothesis without claiming causality. Do not
+repeat a prior focus or change signature without explaining the new evidence.""", {
+        "task": contract, "hardware": hardware, "workflow_state": workflow_state_view(state, decision.planner),
         "decision": decision.model_dump(), "parent_source": state["best_source_text"],
         "diagnostic_feedback": diagnostic_feedback(state),
+        "optimization_history": optimization_history(state, decision.planner),
         "route_control": route_control(state),
     }, Plan)
     route_schema = request["output_schema"]["$defs"]["Route"]["properties"]
@@ -302,12 +370,14 @@ candidate for the supplied typed KernelBench ABI and selected plan. Preserve eve
 input, state buffer, output, dtype, shape, tolerance and state update. Handwrite the
 operator; no external optimized libraries, PyTorch, dynamic loading or subprocesses.
 Implement the fixed task specialization correctly and pursue the selected hardware
-utilization hypothesis. Return one source file or blocked. The full parent source is
-supplied only here.""", {
-        "task": contract, "hardware": hardware, "workflow_state": state,
+utilization hypothesis. Use the attempt history to avoid repeating failed
+organizations. Return one source file or blocked. The full parent source is supplied
+only here.""", {
+        "task": contract, "hardware": hardware, "workflow_state": workflow_state_view(state, "Coder"),
         "decision": decision.model_dump(), "plan": plan.model_dump(),
         "parent_source": state["best_source_text"],
         "diagnostic_feedback": diagnostic_feedback(state),
+        "optimization_history": optimization_history(state, "Coder"),
         "route_control": route_control(state),
     }, CoderOutput)
 
@@ -320,13 +390,14 @@ semantics. The failure may be compilation, ABI/symbol, correctness, timeout or o
 candidate runtime failure. Do not change route or invent a new optimization plan.
 Return one complete source file or blocked. This is the only repair attempt for this
 round.""", {
-        "task": contract, "hardware": hardware, "workflow_state": state,
+        "task": contract, "hardware": hardware, "workflow_state": workflow_state_view(state, "Coder"),
         "decision": decision.model_dump(), "plan": plan.model_dump(),
         "parent_source": state["best_source_text"],
         "failed_source": failed_source,
         "failure": failure,
         "repair_attempt": 1,
         "diagnostic_feedback": diagnostic_feedback(state),
+        "optimization_history": optimization_history(state, "Coder"),
         "route_control": route_control(state),
     }, CoderOutput)
 

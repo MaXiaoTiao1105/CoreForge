@@ -102,7 +102,14 @@ L1/12 原尺寸 candidate/reference profile，以及 L1/10 semantic smoke 的正
 - Coder 和 Coder repair 不复用响应；每轮候选修复额度仍独立保持一次。
 - 这套记录用于审计和成本核对，不改变候选轮数、性能接纳或路线状态。
 
-### 7. 文档与交付治理（TODO）
+### 7. KernelBench 尝试历史摘要（DONE）
+
+- 每轮状态保留路线、Planner、focus、具体 changes、Supervisor diagnosis、结果、性能结果、PMU 对比、失败摘要和调用成本。
+- 角色收到按旧 GEMM `history_view` 思路生成的 `optimization_history`：最近三轮保留细节，更早轮次按尝试签名分组，同时保留全部已尝试签名用于去重。
+- Coder 仍只获得当前父版本全文；历史候选源码不塞入 prompt，失败源码保留在运行目录和 repair 请求中。
+- 角色 Prompt 明确要求：除非有新的证据和明确差异，不重复之前的 route/focus/change 组合。
+
+### 8. 文档与交付治理（TODO）
 
 - 每个阶段记录状态、命令、输入、预期判据、结果和证据路径。
 - 代码修改进入独立 `codex/<功能名>` 分支；实验代码放 `experiments/local/<实验名>/`，不提交临时产物。
