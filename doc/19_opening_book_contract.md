@@ -4,6 +4,13 @@
 
 ## 证据边界
 
+本次离线审计读取了 `/Users/fzy/WorkBuddy/2026-11-20-08-20-37/proposal_A/` 和
+`/Users/fzy/Documents/Codex/2026-11-20/attention-flashattention-conv2d-im2col-winograd-5-3/outputs/`：
+
+- `proposal_A/report.md`、`opening_book.json` 和 `merged_ablation_report.md` 含有真实 ARM 运行的汇总路线线索，但没有可逐条绑定的 paired timing/绝对耗时/PMU，因此目录保留 `real_arm` 来源标签，同时把这些数值设为 `null`、复测次数设为 0，confidence 保守降低。
+- `outputs/search_study_report.md` 和 `combined_study_report.md` 明确使用 synthetic landscape。它们只支持 grace、sibling retention 和 stale/misleading prior 的控制器设计，不能作为 ARM 速度证据；目录中的 synthetic 条目会自动降权。
+- `doc/18_kernelbench_l1_hardware_aware_workflow_plan.md` 的 L1/10 结果存在参考波动和路线/参数混杂，未被静默写入 Opening Book；后续只有同一 workload、硬件 profile、source SHA 和配对复测齐全时才回填数值。
+
 `bench/opening_book.json` 的每个条目都必须同时记录 workload 条件、硬件目标、结构经验、适用/避用条件、entry cost、paired speedup、绝对候选耗时、PMU 摘要、复测次数、观测日期和 confidence。`evidence.kind` 区分：
 
 - `real_arm`：来自目标 ARM Harness 的真实计时或真实运行汇总；只有 `paired_speedup` 才能支持更快判断，PMU 仍是诊断。
