@@ -1,7 +1,7 @@
 # KernelBench L1 硬件感知 Workflow 计划
 
 日期：2026-11-22
-状态：PMU 接入与硬件目标已完成；Opening Book 和独立路线 A/B 仍待后续确认。
+状态：PMU、硬件目标、有限修复和两轮无提升换路已接入；Opening Book 和独立路线 A/B 仍待后续确认。
 
 ## 已对齐的边界
 
@@ -86,7 +86,16 @@ L1/12 原尺寸 candidate/reference profile，以及 L1/10 semantic smoke 的正
 
 当前证据：`run_10` 已完成原尺寸四轮 workflow。PMU 证据支持“候选存在明显缓存/访存压力”这一诊断方向，且后续角色据此调整了 tile、packing 和 unroll；尚未完成只改变循环顺序的独立 A/B 因果实验。
 
-### 5. 文档与交付治理（TODO）
+### 5. KernelBench 有效性修复与路线状态（DONE）
+
+- 每轮初始 Coder 候选失败时，允许一次 Coder repair，覆盖编译、ABI/符号、正确性、超时和候选运行失败；修复仍失败不再追加第三次调用。
+- 正确性接纳与性能改善分开记录：`confirmed_candidate` 只表示候选有效，`performance` 才表示是否刷新 best。
+- 连续两轮没有 `confirmed_improvement` 后，下一轮 Supervisor 必须 switch；换路由 P3 选新路线并由 post-route Supervisor 调度 P1/P2。
+- 参考端、驱动、资源预算和远程基础设施失败不交给 Coder repair。
+
+证据：`tests/test_kernelbench_workflow.py` 的修复和强制换路回归；ARM 上 KernelBench、PMU、workflow 和 route-state 联合回归通过。
+
+### 6. 文档与交付治理（TODO）
 
 - 每个阶段记录状态、命令、输入、预期判据、结果和证据路径。
 - 代码修改进入独立 `codex/<功能名>` 分支；实验代码放 `experiments/local/<实验名>/`，不提交临时产物。
@@ -97,5 +106,6 @@ L1/12 原尺寸 candidate/reference profile，以及 L1/10 semantic smoke 的正
 
 - KernelBench 通用 driver 已接入 PMU 诊断，事件不可用时降级为 `unknown`。
 - 角色 Prompt 已写入新的硬件目标，并通过 KernelBench workflow mock/远程测试。
+- KernelBench workflow 已接入每轮一次候选修复和两轮无提升强制换路。
 - Opening Book/grace 尚未接入生产 workflow。
 - L1/10 循环顺序的独立 ARM 对照实验尚未执行；`run_10` 是闭环验证，不是单变量因果实验。

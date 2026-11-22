@@ -90,12 +90,14 @@ class RemoteHarness:
                                 allow_slow_candidate=True)
         return self._write_start(base, source, language, response)
 
-    def evaluate(self, problem, args, base, source, language, round_number):
+    def evaluate(self, problem, args, base, source, language, round_number, attempt=0):
         task_name = f"KERNELBENCH_L1_{problem:03d}"
         remote_base = self.remote_root / "runs" / "armv8_sve_codex" / task_name / base.name
-        round_dir = base / "loop" / f"round_{round_number:02d}"
+        suffix = f"_repair_{attempt:02d}" if attempt else ""
+        round_name = f"round_{round_number:02d}{suffix}"
+        round_dir = base / "loop" / round_name
         response = self._invoke(problem, args, source, language, remote_base,
-                                remote_base / "loop" / f"round_{round_number:02d}" / "harness")
+                                remote_base / "loop" / round_name / "harness")
         output = round_dir / "remote_evaluation.json"
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(json.dumps(response, indent=2) + "\n")

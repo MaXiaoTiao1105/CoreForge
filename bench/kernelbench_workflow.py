@@ -105,6 +105,15 @@ def diagnostic_feedback(state):
     }
 
 
+def route_control(state):
+    return {
+        "route_id": state.get("route", {}).get("route_id"),
+        "no_improvement_streak": state.get("no_improvement_streak", 0),
+        "must_switch_route": bool(state.get("must_switch_route", False)),
+        "rule": "After two consecutive rounds without a confirmed improvement, the next round must switch route.",
+    }
+
+
 def supervisor_request(contract, hardware, state):
     return _request("Supervisor", """You are Supervisor in the first decision stage for
 a fixed KernelBench CPU task. Choose the parent and whether to continue the bound
@@ -117,6 +126,7 @@ matching PMU feedback as diagnostic evidence, not as causal proof.""", {
         "task": contract, "hardware": hardware, "workflow_state": state,
         "bound_start": state["start_construction"],
         "diagnostic_feedback": diagnostic_feedback(state),
+        "route_control": route_control(state),
     }, SupervisorDecision)
 
 
@@ -130,6 +140,7 @@ hardware effectively; preserve uncertainty in PMU interpretation.""", {
         "task": contract, "hardware": hardware, "workflow_state": state,
         "supervisor_decision": decision.model_dump(), "excluded_route": state.get("route"),
         "diagnostic_feedback": diagnostic_feedback(state),
+        "route_control": route_control(state),
     }, architector.Route)
 
 
@@ -142,6 +153,7 @@ use of the available hardware; use PMU only when source and context match.""", {
         "task": contract, "hardware": hardware, "workflow_state": state,
         "supervisor_decision": decision.model_dump(), "bound_route": route.model_dump(),
         "diagnostic_feedback": diagnostic_feedback(state),
+        "route_control": route_control(state),
     }, SupervisorDispatch)
 
 
@@ -155,6 +167,7 @@ matching PMU evidence to refine the hypothesis without claiming causality.""", {
         "task": contract, "hardware": hardware, "workflow_state": state,
         "decision": decision.model_dump(), "parent_source": state["best_source_text"],
         "diagnostic_feedback": diagnostic_feedback(state),
+        "route_control": route_control(state),
     }, Plan)
     route_schema = request["output_schema"]["$defs"]["Route"]["properties"]
     route_schema["family"]["enum"] = [decision.route.family]
@@ -174,7 +187,85 @@ supplied only here.""", {
         "decision": decision.model_dump(), "plan": plan.model_dump(),
         "parent_source": state["best_source_text"],
         "diagnostic_feedback": diagnostic_feedback(state),
+        "route_control": route_control(state),
     }, CoderOutput)
+
+
+def coder_repair_request(contract, hardware, state, decision, plan, failed_source, failure):
+    return _request("Coder", """You are Coder performing the one allowed repair for
+this KernelBench round. Repair the failed candidate below while preserving the exact
+task specialization, selected route, plan, ABI, shapes, dtype, tolerance and numerical
+semantics. The failure may be compilation, ABI/symbol, correctness, timeout or other
+candidate runtime failure. Do not change route or invent a new optimization plan.
+Return one complete source file or blocked. This is the only repair attempt for this
+round.""", {
+        "task": contract, "hardware": hardware, "workflow_state": state,
+        "decision": decision.model_dump(), "plan": plan.model_dump(),
+        "parent_source": state["best_source_text"],
+        "failed_source": failed_source,
+        "failure": failure,
+        "repair_attempt": 1,
+        "diagnostic_feedback": diagnostic_feedback(state),
+        "route_control": route_control(state),
+    }, CoderOutput)
+
+
+def _failure_record(value):
+    if isinstance(value, dict):
+        failure = value.get("failure")
+        if isinstance(failure, dict):
+            return {"stage": failure.get("stage", "unknown"),
+                    "reason": str(failure.get("reason", "unknown"))[:4000]}
+        error = value.get("error")
+        if isinstance(error, dict):
+            return {"stage": error.get("stage", "remote_harness"),
+                    "reason": str(error.get("reason", "unknown"))[:4000]}
+    return None
+
+
+def _repairable_failure(failure):
+    if not failure:
+        return False
+    return failure.get("stage") not in {
+        "remote_harness", "reference_failure", "driver_failure", "evaluation_budget",
+        "resource_blocked",
+    }
+
+
+def _evaluate_candidate(problem, args, base, evaluator, source, language, round_number,
+                        reserve_run, hardware, attempt=0):
+    """Evaluate one candidate and normalize failures for the bounded repair path."""
+    if evaluator is not None:
+        try:
+            return evaluator.evaluate(problem, args, base, source, language, round_number, attempt=attempt), None
+        except Exception as exc:
+            return {"status": "failed", "failure": {
+                "stage": "remote_harness", "reason": str(exc)[:4000]}}, None
+    captured = {}
+    with tempfile.TemporaryDirectory(prefix="coreforge-kb-round-") as directory:
+        candidate = Path(directory) / ("candidate.cpp" if language == "cpp" else "candidate.c")
+        candidate.write_text(source)
+        child_args = deepcopy(args)
+        child_args.candidate = candidate
+        child_args.runs_root = base / "candidate_runs"
+
+        def reserve_candidate(root, name):
+            path = reserve_run(root, name)
+            captured["base"] = path
+            return path
+
+        try:
+            child_base = kernelbench_cpu.execute(child_args, hardware, reserve_candidate)
+            result = _load_result(Path(child_base) / "results.json")
+            return result, child_base
+        except Exception as exc:
+            child_base = captured.get("base")
+            result = _load_result(Path(child_base) / "results.json") if child_base else {}
+            if not result or result.get("status") != "failed":
+                result = {"status": "failed", "failure": {
+                    "stage": getattr(exc, "stage", type(exc).__name__),
+                    "reason": str(exc)[:4000]}}
+            return result, child_base
 
 
 def _reserve(root, name):
@@ -196,14 +287,19 @@ def run(problem, args, provider, reserve_run):
     construction = json.loads((base / "start/construction.json").read_text())
     candidate_dir = base / "start/candidate"
     source_path = next(candidate_dir.glob("candidate.*"))
+    start_result = _load_result(base / "start" / "results.json")
+    start_timing = start_result.get("timing", {}) if isinstance(start_result, dict) else {}
+    start_candidate_ns = start_timing.get("candidate_median_ns")
     state = {
         "schema_version": 1, "task": contract["task"], "problem": problem,
         "round": 0, "budget": args.round_budget,
         "start_source_sha256": tasks.digest(source_path), "best_source_sha256": tasks.digest(source_path),
         "best_source_text": source_path.read_text(), "start_construction": construction,
-        "route": construction["algorithm"], "history": [],
+        "route": construction["algorithm"], "no_improvement_streak": 0,
+        "must_switch_route": False, "history": [],
+        "performance_history": [], "best_candidate_ns": start_candidate_ns,
         "diagnostics": {"start": _diagnostic_record(
-            _load_result(base / "start" / "results.json"),
+            start_result,
             parent_source_sha256=tasks.digest(source_path)), "recent": []},
     }
     (base / "loop").mkdir(exist_ok=True)
@@ -212,6 +308,8 @@ def run(problem, args, provider, reserve_run):
         decision, dmeta, draw = _call(provider, supervisor_request(contract, architector._hardware(environment), state), SupervisorDecision)
         if decision.parent not in ("start", "best"):
             raise ValueError("Supervisor parent must be start or best")
+        if state.get("must_switch_route") and decision.action != "switch":
+            raise ValueError("Supervisor must switch route after two rounds without improvement")
         route = decision.route or architector.Route.model_validate(state["route"])
         route_meta = None
         if decision.action == "switch":
@@ -233,24 +331,40 @@ def run(problem, args, provider, reserve_run):
             raise ValueError("Planner task or role differs from Supervisor")
         if plan.route.route_id != route.route_id:
             raise ValueError("Planner changed Supervisor route")
+        repair_meta = None
+        result = None
+        failure = None
+        candidate_source = None
         if plan.status == "decline":
             outcome = "declined"
             coder = None; cmeta = None; craw = None
         else:
-            coder, cmeta, craw = _call(provider, coder_request(contract, architector._hardware(environment), state, decision, plan), CoderOutput)
+            coder, cmeta, craw = _call(provider, coder_request(contract, architector._hardware(environment), state, round_decision, plan), CoderOutput)
             if coder.task != contract["task"] or coder.status == "blocked":
                 outcome = "coder_blocked"
             else:
-                if evaluator is None:
-                    with tempfile.TemporaryDirectory(prefix="coreforge-kb-round-") as directory:
-                        candidate = Path(directory) / ("candidate.cpp" if coder.language == "cpp" else "candidate.c")
-                        candidate.write_text(coder.source)
-                        child_args = deepcopy(args); child_args.candidate = candidate; child_args.runs_root = base / "candidate_runs"
-                        child_base = kernelbench_cpu.execute(child_args, environment[1], reserve_run)
-                    result = json.loads((child_base / "results.json").read_text())
-                else:
-                    result = evaluator.evaluate(problem, args, base, coder.source,
-                                                coder.language, state["round"] + 1)
+                candidate_source = coder.source
+                result, _ = _evaluate_candidate(
+                    problem, args, base, evaluator, coder.source, coder.language,
+                    state["round"] + 1, reserve_run, environment[1], attempt=0)
+                failure = _failure_record(result)
+                if result.get("status") != "passed" and _repairable_failure(failure):
+                    repair_request = coder_repair_request(
+                        contract, architector._hardware(environment), state,
+                        round_decision, plan, coder.source, failure)
+                    repaired, repair_meta, _ = _call(provider, repair_request, CoderOutput)
+                    if repaired.task != contract["task"] or repaired.status == "blocked":
+                        outcome = "invalid_candidate"
+                        failure = {**failure, "repair": "blocked"}
+                    elif repaired.language != coder.language:
+                        outcome = "invalid_candidate"
+                        failure = {**failure, "repair": "language_changed"}
+                    else:
+                        candidate_source = repaired.source
+                        result, _ = _evaluate_candidate(
+                            problem, args, base, evaluator, repaired.source, repaired.language,
+                            state["round"] + 1, reserve_run, environment[1], attempt=1)
+                        failure = _failure_record(result)
                 outcome = "confirmed_candidate" if result.get("status") == "passed" else "invalid_candidate"
                 if outcome == "confirmed_candidate" and result["timing"].get("candidate_median_ns") is not None:
                     current = state.get("best_candidate_ns")
@@ -258,7 +372,40 @@ def run(problem, args, provider, reserve_run):
                     if current is None or measured < current:
                         state["best_candidate_ns"] = measured
                         state["best_source_sha256"] = result["candidate"]["source_sha256"]
-                        state["best_source_text"] = coder.source
+                        state["best_source_text"] = candidate_source
+        if outcome == "confirmed_candidate":
+            measured = result.get("timing", {}).get("candidate_median_ns")
+            performance = ("confirmed_improvement" if measured is not None and
+                           (state.get("best_candidate_ns") is None or measured <= state.get("best_candidate_ns"))
+                           else "not_faster")
+            # The best update above makes equality possible only for an exact tie;
+            # strict improvement is the route-state reset condition.
+            previous_best = state.get("performance_history", [])[-1].get("best_candidate_ns") if state.get("performance_history") else start_candidate_ns
+            if measured is None:
+                performance = "measurement_failed"
+            elif previous_best is not None and measured < previous_best:
+                performance = "confirmed_improvement"
+            else:
+                performance = "not_faster"
+        else:
+            performance = outcome
+        route_changed = route.route_id != state["route"].get("route_id")
+        if performance == "confirmed_improvement":
+            streak = 0
+        elif route_changed:
+            streak = 1
+        else:
+            streak = int(state.get("no_improvement_streak", 0)) + 1
+        state["route"] = route.model_dump()
+        state["no_improvement_streak"] = streak
+        state["must_switch_route"] = streak >= 2
+        state["performance_history"].append({
+            "round": state["round"] + 1, "route_id": route.route_id,
+            "outcome": outcome, "performance": performance,
+            "candidate_median_ns": result.get("timing", {}).get("candidate_median_ns") if result else None,
+            "best_candidate_ns": state.get("best_candidate_ns"),
+            "route_changed": route_changed, "no_improvement_streak": streak,
+        })
         if outcome == "confirmed_candidate":
             round_diagnostic = _diagnostic_record(
                 result, parent_source_sha256=parent_source_sha256)
@@ -268,14 +415,19 @@ def run(problem, args, provider, reserve_run):
                 "candidate_source_sha256": None,
                 "perf": {"status": "unknown", "reason": f"round outcome: {outcome}"},
                 "comparison": {"status": "unknown", "reason": "no evaluated candidate"},
+                "failure": failure,
             }
         state["diagnostics"]["recent"].append(round_diagnostic)
         state["history"].append({"round": state["round"] + 1,
                                  "supervisor": round_decision.model_dump(), "planner": plan.model_dump(),
-                                 "outcome": outcome,
+                                 "outcome": outcome, "performance": performance,
+                                 "route_control": {"route_changed": route_changed,
+                                                    "no_improvement_streak": streak,
+                                                    "must_switch_route": state["must_switch_route"]},
                                  "diagnostic": round_diagnostic,
                                  "calls": {"Supervisor": dmeta, "P3": route_meta, "SupervisorDispatch": dispatch_meta,
-                                           "Planner": pmeta, "Coder": cmeta}})
+                                           "Planner": pmeta, "Coder": cmeta,
+                                           "CoderRepair": repair_meta}})
         state["round"] += 1
         (base / "loop/state.json").write_text(json.dumps(state, indent=2) + "\n")
     (base / "loop/report.md").write_text(json.dumps(state, indent=2) + "\n")

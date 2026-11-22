@@ -137,5 +137,105 @@ class ContinuousWorkflowTests(unittest.TestCase):
         self.assertEqual(calls,["Supervisor","P3","Supervisor","P1"])
         self.assertEqual(state["history"][0]["supervisor"]["route"]["route_id"],"new_route")
 
+    def test_failed_candidate_gets_one_bounded_repair(self):
+        args = SimpleNamespace(evaluation_seconds=30, memory_limit_mib=2048, cores="0",
+                               round_budget=1, hw_profile=Path("profile.json"), timeout=2,
+                               driver=Path("driver"), samples=3, target_seconds=.01,
+                               slowdown_allowance=50., execution_floor_seconds=.25,
+                               process_overhead_seconds=2., candidate=None,
+                               runs_root=self.root / "runs")
+        requests = []
+        class Evaluator:
+            def __init__(self): self.attempts = []
+            def evaluate(self, problem, args, base, source, language, round_number, attempt=0):
+                self.attempts.append(attempt)
+                if attempt == 0:
+                    return {"status": "failed", "failure": {"stage": "process_failed", "reason": "wrong output"}}
+                return {"status": "passed", "candidate": {"source_sha256": "fixed"},
+                        "timing": {"candidate_median_ns": 10}, "perf_comparison": {"status": "unknown"}}
+        evaluator = Evaluator(); args.remote_evaluator = evaluator
+        def provider(request):
+            requests.append(request)
+            role = request["role"]
+            if role == "Supervisor":
+                return {"parent": "best", "action": "continue", "planner": "P2", "focus": "fixture",
+                        "route": {"family": "arch_family", "route_id": "arch_route", "reason": "continue", "applicability": "fixture"},
+                        "diagnosis": "fixture"}
+            if role == "P2":
+                return {"status": "propose", "task": "KERNELBENCH_L1_082", "planner": "P2",
+                        "route": {"family": "arch_family", "route_id": "arch_route", "reason": "continue", "applicability": "fixture"},
+                        "focus": "fixture", "changes": ["fixture"], "reason": "fixture"}
+            if role == "Coder":
+                if "failed_source" in request["input"]:
+                    self.assertEqual(request["input"]["failure"]["stage"], "process_failed")
+                    return {"status": "propose", "task": "KERNELBENCH_L1_082", "language": "cpp",
+                            "source": "fixed", "reason": "repair"}
+                return {"status": "propose", "task": "KERNELBENCH_L1_082", "language": "cpp",
+                        "source": "bad", "reason": "initial"}
+            raise AssertionError(role)
+        with patch.object(workflow.architector, "environment", return_value=self.env), \
+             patch.object(workflow.architector, "_hardware", return_value={"role": "Architector"}), \
+             patch.object(workflow.architector, "construct", return_value=self.base):
+            result = workflow.run(82, args, provider, self.reserve)
+        state = json.loads((result / "loop/state.json").read_text())
+        self.assertEqual(evaluator.attempts, [0, 1])
+        self.assertEqual([r["role"] for r in requests], ["Supervisor", "P2", "Coder", "Coder"])
+        self.assertEqual(state["history"][0]["outcome"], "confirmed_candidate")
+        self.assertIsNotNone(state["history"][0]["calls"]["CoderRepair"])
+
+    def test_repair_scope_covers_candidate_failures_but_not_harness_failures(self):
+        for stage in ("compile", "abi", "correctness", "process_failed", "timeout"):
+            self.assertTrue(workflow._repairable_failure({"stage": stage, "reason": "fixture"}))
+        for stage in ("remote_harness", "reference_failure", "driver_failure", "evaluation_budget", "resource_blocked"):
+            self.assertFalse(workflow._repairable_failure({"stage": stage, "reason": "fixture"}))
+
+    def test_two_rounds_without_improvement_force_route_switch(self):
+        args = SimpleNamespace(evaluation_seconds=30, memory_limit_mib=2048, cores="0",
+                               round_budget=3, hw_profile=Path("profile.json"), timeout=2,
+                               driver=Path("driver"), samples=3, target_seconds=.01,
+                               slowdown_allowance=50., execution_floor_seconds=.25,
+                               process_overhead_seconds=2., candidate=None,
+                               runs_root=self.root / "runs")
+        (self.base / "start/results.json").write_text(json.dumps({"status": "passed",
+            "timing": {"candidate_median_ns": 10}}))
+        class Evaluator:
+            def __init__(self): self.n = 0
+            def evaluate(self, *args, **kwargs):
+                self.n += 1
+                return {"status": "passed", "candidate": {"source_sha256": f"s{self.n}"},
+                        "timing": {"candidate_median_ns": 20 + self.n},
+                        "perf_comparison": {"status": "unknown"}}
+        evaluator = Evaluator(); args.remote_evaluator = evaluator; calls = []
+        def provider(request):
+            calls.append(request)
+            role = request["role"]
+            if role == "Supervisor" and "bound_route" not in request["input"]:
+                if request["input"]["route_control"]["must_switch_route"]:
+                    return {"parent": "best", "action": "switch", "planner": None, "focus": None,
+                            "route": None, "diagnosis": "forced switch"}
+                return {"parent": "best", "action": "continue", "planner": "P2", "focus": "fixture",
+                        "route": {"family": "arch_family", "route_id": request["input"]["route_control"]["route_id"],
+                                  "reason": "continue", "applicability": "fixture"}, "diagnosis": "fixture"}
+            if role == "P3":
+                return {"family": "new_family", "route_id": "new_route", "reason": "switch", "applicability": "fixture"}
+            if role == "Supervisor":
+                return {"planner": "P2", "focus": "fixture", "diagnosis": "dispatch"}
+            if role == "P2":
+                route = request["input"]["decision"]["route"]
+                return {"status": "propose", "task": "KERNELBENCH_L1_082", "planner": "P2",
+                        "route": route, "focus": "fixture", "changes": ["fixture"], "reason": "fixture"}
+            return {"status": "propose", "task": "KERNELBENCH_L1_082", "language": "cpp",
+                    "source": "candidate", "reason": "fixture"}
+        with patch.object(workflow.architector, "environment", return_value=self.env), \
+             patch.object(workflow.architector, "_hardware", return_value={"role": "Architector"}), \
+             patch.object(workflow.architector, "construct", return_value=self.base):
+            result = workflow.run(82, args, provider, self.reserve)
+        state = json.loads((result / "loop/state.json").read_text())
+        self.assertEqual(state["round"], 3)
+        self.assertEqual(state["history"][1]["route_control"]["no_improvement_streak"], 2)
+        self.assertTrue(state["history"][1]["route_control"]["must_switch_route"])
+        self.assertEqual(state["history"][2]["supervisor"]["route"]["route_id"], "new_route")
+        self.assertEqual(sum(r["role"] == "P3" for r in calls), 1)
+
 
 if __name__ == "__main__": unittest.main()
