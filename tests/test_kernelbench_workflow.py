@@ -53,6 +53,25 @@ class ContinuousWorkflowTests(unittest.TestCase):
         self.assertNotIn("batches", row["perf"]["candidate"])
         self.assertEqual(row["comparison"]["status"], "comparable")
 
+    def test_provider_retry_persists_calls_and_reuses_validated_prefix(self):
+        calls = []
+        failed = [False]
+        def provider(request):
+            calls.append(request["role"])
+            if request["role"] == "Planner" and not failed[0]:
+                failed[0] = True
+                raise RuntimeError("temporary provider failure")
+            return {"status": "propose", "task": "KERNELBENCH_L1_082", "language": "cpp",
+                    "source": "fixture", "reason": "fixture"}
+        session = workflow.KernelBenchProviderSession(provider, self.root / "loop", 1)
+        session.call("Supervisor", {"role": "Supervisor", "input": {}}, workflow.CoderOutput)
+        session.call("Planner", {"role": "Planner", "input": {}}, workflow.CoderOutput)
+        self.assertEqual(calls, ["Supervisor", "Planner", "Planner"])
+        retry_dir = self.root / "loop/requests_round_01/attempt_02"
+        self.assertTrue((retry_dir / "prefix_reuse.json").is_file())
+        self.assertIn('"reused": true', (retry_dir / "calls.jsonl").read_text())
+        self.assertEqual(session.summary()["prefix_reused"], 1)
+
     def test_role_requests_carry_structured_diagnostics(self):
         state = {"start_construction": {}, "diagnostics": {"start": {"perf": {"status": "ok"}}, "recent": []}, "route": {}}
         request = workflow.supervisor_request(workflow.tasks.contract(82), {"cpu": {}}, state)

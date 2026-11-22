@@ -5,6 +5,7 @@ from copy import deepcopy
 import json
 from pathlib import Path
 import tempfile
+import time
 from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -60,10 +61,130 @@ def _text(response):
     return response, {"mode": "mock", "usage": None}
 
 
-def _call(provider, request, model):
-    raw, metadata = _text(provider(request))
-    parsed = json.loads(raw) if isinstance(raw, str) else raw
-    return model.model_validate(parsed), metadata, raw
+class KernelBenchProviderSession:
+    """Persist role calls and retry one failed stage without repeating its prefix."""
+
+    def __init__(self, provider, loop_dir, round_number, *, max_attempts=3):
+        self.provider = provider
+        self.base = Path(loop_dir) / f"requests_round_{round_number:02d}"
+        self.base.mkdir(parents=True, exist_ok=True)
+        self.max_attempts = max_attempts
+        self.attempt = 0
+        self.target = None
+        self.records = []
+        self.prefix = []
+        self.calls = 0
+        self.reused = 0
+        self.provider_input_tokens = 0
+        self.provider_output_tokens = 0
+        self.usage_unknown = 0
+        self._open_attempt()
+
+    def _open_attempt(self):
+        self.attempt += 1
+        if self.attempt > self.max_attempts:
+            raise role_context.ProviderCallError("KernelBench provider attempt budget exhausted")
+        self.target = self.base / f"attempt_{self.attempt:02d}"
+        self.target.mkdir(parents=True, exist_ok=False)
+        self.records = []
+        (self.target / "prefix_reuse.json").write_text(json.dumps([
+            {"role": row["role"], "artifact_role": row["artifact_role"],
+             "request_sha256": row["request_sha256"], "response_sha256": row["response_sha256"]}
+            for row in self.prefix], indent=2) + "\n")
+
+    def _write(self):
+        (self.target / "calls.jsonl").write_text("".join(
+            json.dumps(row, ensure_ascii=False) + "\n" for row in self.records))
+
+    @staticmethod
+    def _digest(value):
+        import hashlib
+        return hashlib.sha256(value.encode()).hexdigest()
+
+    def _reuse_prefix(self):
+        for row in self.prefix:
+            self.records.append({"role": row["role"], "artifact_role": row["artifact_role"],
+                                 "status": "ok", "reused": True,
+                                 "request_sha256": row["request_sha256"],
+                                 "response_sha256": row["response_sha256"],
+                                 "provider": row.get("provider"), "model": row.get("model")})
+            self.reused += 1
+
+    def call(self, role, request, model, *, artifact_role=None, check=None):
+        artifact_role = artifact_role or role
+        while True:
+            if self.attempt > 1 and not self.records:
+                self._reuse_prefix()
+            request_text = json.dumps(request, ensure_ascii=False, sort_keys=True)
+            request_sha256 = self._digest(request_text)
+            request_path = self.target / f"{artifact_role}.request.json"
+            request_path.write_text(json.dumps(request, ensure_ascii=False, indent=2) + "\n")
+            started = time.monotonic()
+            try:
+                response = self.provider(request)
+                output, metadata = _text(response)
+                parsed = json.loads(output) if isinstance(output, str) else output
+                value = model.model_validate(parsed)
+            except Exception as exc:
+                record = {"role": role, "artifact_role": artifact_role, "status": "error",
+                          "reused": False, "elapsed_seconds": time.monotonic() - started,
+                          "request_sha256": request_sha256, "error_type": type(exc).__name__,
+                          "error": str(exc)[:1000]}
+                self.records.append(record); self._write()
+                if self.attempt >= self.max_attempts:
+                    failure = role_context.ProviderCallError(
+                        f"{role} provider/validation failed: {str(exc)[:500]}")
+                    failure.retryable = getattr(exc, "retryable", True)
+                    raise failure from exc
+                self._open_attempt()
+                continue
+            response_text = output if isinstance(output, str) else json.dumps(output, ensure_ascii=False, sort_keys=True)
+            response_sha256 = self._digest(response_text)
+            (self.target / f"{artifact_role}.response.json").write_text(response_text + "\n")
+            usage = metadata.get("usage") if isinstance(metadata, dict) else None
+            record = {"role": role, "artifact_role": artifact_role, "status": "ok",
+                      "reused": False, "elapsed_seconds": time.monotonic() - started,
+                      "request_sha256": request_sha256, "response_sha256": response_sha256,
+                      "provider": metadata.get("provider", "local") if isinstance(metadata, dict) else "local",
+                      "model": metadata.get("model") if isinstance(metadata, dict) else None,
+                      "response_id": metadata.get("response_id") if isinstance(metadata, dict) else None,
+                      "provider_input_tokens": usage.get("input_tokens") if usage else None,
+                      "provider_output_tokens": usage.get("output_tokens") if usage else None,
+                      "provider_total_tokens": usage.get("total_tokens") if usage else None}
+            self.records.append(record); self._write(); self.calls += 1
+            if usage:
+                self.provider_input_tokens += usage.get("input_tokens") or 0
+                self.provider_output_tokens += usage.get("output_tokens") or 0
+            else:
+                self.usage_unknown += 1
+            if check is not None:
+                try:
+                    check(value)
+                except Exception as exc:
+                    record["status"] = "rejected"
+                    record["error_type"] = type(exc).__name__
+                    record["error"] = str(exc)[:1000]
+                    self._write()
+                    if self.attempt >= self.max_attempts:
+                        failure = role_context.ProviderCallError(
+                            f"{role} contract validation failed: {str(exc)[:500]}")
+                        failure.retryable = True
+                        raise failure from exc
+                    self._open_attempt()
+                    continue
+            if role != "Coder" and not artifact_role.startswith("Coder."):
+                self.prefix.append({"role": role, "artifact_role": artifact_role,
+                                    "request_sha256": request_sha256,
+                                    "response_sha256": response_sha256,
+                                    "provider": record["provider"], "model": record["model"]})
+            return value, metadata, output
+
+    def summary(self):
+        return {"attempt_count": self.attempt, "request_path": str(self.target.parent),
+                "provider_calls": self.calls, "prefix_reused": self.reused,
+                "provider_input_tokens": self.provider_input_tokens,
+                "provider_output_tokens": self.provider_output_tokens,
+                "usage_unknown_calls": self.usage_unknown}
 
 
 def _request(role, system, payload, model):
@@ -304,21 +425,29 @@ def run(problem, args, provider, reserve_run):
     }
     (base / "loop").mkdir(exist_ok=True)
     while state["round"] < state["budget"]:
+        session = KernelBenchProviderSession(provider, base / "loop", state["round"] + 1)
         parent_source_sha256 = state.get("best_source_sha256")
-        decision, dmeta, draw = _call(provider, supervisor_request(contract, architector._hardware(environment), state), SupervisorDecision)
-        if decision.parent not in ("start", "best"):
-            raise ValueError("Supervisor parent must be start or best")
-        if state.get("must_switch_route") and decision.action != "switch":
-            raise ValueError("Supervisor must switch route after two rounds without improvement")
+        def check_supervisor(value):
+            if value.parent not in ("start", "best"):
+                raise ValueError("Supervisor parent must be start or best")
+            if state.get("must_switch_route") and value.action != "switch":
+                raise ValueError("Supervisor must switch route after two rounds without improvement")
+        decision, dmeta, draw = session.call(
+            "Supervisor", supervisor_request(contract, architector._hardware(environment), state),
+            SupervisorDecision, check=check_supervisor)
         route = decision.route or architector.Route.model_validate(state["route"])
         route_meta = None
         if decision.action == "switch":
             if decision.planner is not None or decision.focus is not None or decision.route is not None:
                 raise ValueError("switch Supervisor decision must defer planner and route to P3")
-            route, route_meta, _ = _call(provider, p3_request(contract, architector._hardware(environment), state, decision), architector.Route)
-            if route.route_id == state["route"]["route_id"]:
-                raise ValueError("P3 switch must select a different route")
-            dispatch, dispatch_meta, _ = _call(provider, dispatch_request(contract, architector._hardware(environment), state, decision, route), SupervisorDispatch)
+            route, route_meta, _ = session.call(
+                "P3", p3_request(contract, architector._hardware(environment), state, decision),
+                architector.Route,
+                check=lambda value: (_ for _ in ()).throw(ValueError("P3 switch must select a different route"))
+                if value.route_id == state["route"]["route_id"] else None)
+            dispatch, dispatch_meta, _ = session.call(
+                "Supervisor", dispatch_request(contract, architector._hardware(environment), state, decision, route),
+                SupervisorDispatch, artifact_role="SupervisorDispatch")
             planner, focus = dispatch.planner, dispatch.focus
         else:
             if decision.planner is None or not decision.focus or decision.route is None:
@@ -326,11 +455,14 @@ def run(problem, args, provider, reserve_run):
             planner, focus = decision.planner, decision.focus
             dispatch_meta = None
         round_decision = decision.model_copy(update={"planner": planner, "focus": focus, "route": route})
-        plan, pmeta, praw = _call(provider, planner_request(contract, architector._hardware(environment), state, round_decision), Plan)
-        if plan.task != contract["task"] or plan.planner != planner:
-            raise ValueError("Planner task or role differs from Supervisor")
-        if plan.route.route_id != route.route_id:
-            raise ValueError("Planner changed Supervisor route")
+        def check_plan(value):
+            if value.task != contract["task"] or value.planner != planner:
+                raise ValueError("Planner task or role differs from Supervisor")
+            if value.route.route_id != route.route_id:
+                raise ValueError("Planner changed Supervisor route")
+        plan, pmeta, praw = session.call(
+            planner, planner_request(contract, architector._hardware(environment), state, round_decision),
+            Plan, check=check_plan)
         repair_meta = None
         result = None
         failure = None
@@ -339,8 +471,11 @@ def run(problem, args, provider, reserve_run):
             outcome = "declined"
             coder = None; cmeta = None; craw = None
         else:
-            coder, cmeta, craw = _call(provider, coder_request(contract, architector._hardware(environment), state, round_decision, plan), CoderOutput)
-            if coder.task != contract["task"] or coder.status == "blocked":
+            coder, cmeta, craw = session.call(
+                "Coder", coder_request(contract, architector._hardware(environment), state, round_decision, plan),
+                CoderOutput, check=lambda value: (_ for _ in ()).throw(ValueError("Coder task differs from contract"))
+                if value.task != contract["task"] else None)
+            if coder.status == "blocked":
                 outcome = "coder_blocked"
             else:
                 candidate_source = coder.source
@@ -352,8 +487,11 @@ def run(problem, args, provider, reserve_run):
                     repair_request = coder_repair_request(
                         contract, architector._hardware(environment), state,
                         round_decision, plan, coder.source, failure)
-                    repaired, repair_meta, _ = _call(provider, repair_request, CoderOutput)
-                    if repaired.task != contract["task"] or repaired.status == "blocked":
+                    repaired, repair_meta, _ = session.call(
+                        "Coder", repair_request, CoderOutput, artifact_role="Coder.repair_01",
+                        check=lambda value: (_ for _ in ()).throw(ValueError("Coder repair task differs from contract"))
+                        if value.task != contract["task"] else None)
+                    if repaired.status == "blocked":
                         outcome = "invalid_candidate"
                         failure = {**failure, "repair": "blocked"}
                     elif repaired.language != coder.language:
@@ -427,7 +565,8 @@ def run(problem, args, provider, reserve_run):
                                  "diagnostic": round_diagnostic,
                                  "calls": {"Supervisor": dmeta, "P3": route_meta, "SupervisorDispatch": dispatch_meta,
                                            "Planner": pmeta, "Coder": cmeta,
-                                           "CoderRepair": repair_meta}})
+                                           "CoderRepair": repair_meta,
+                                           "ProviderSession": session.summary()}})
         state["round"] += 1
         (base / "loop/state.json").write_text(json.dumps(state, indent=2) + "\n")
     (base / "loop/report.md").write_text(json.dumps(state, indent=2) + "\n")

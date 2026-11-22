@@ -1,7 +1,7 @@
 # KernelBench L1 硬件感知 Workflow 计划
 
 日期：2026-11-22
-状态：PMU、硬件目标、有限修复和两轮无提升换路已接入；Opening Book 和独立路线 A/B 仍待后续确认。
+状态：PMU、硬件目标、有限修复、两轮无提升换路和 provider 重试/前缀复用已接入；Opening Book 和独立路线 A/B 仍待后续确认。
 
 ## 已对齐的边界
 
@@ -95,7 +95,14 @@ L1/12 原尺寸 candidate/reference profile，以及 L1/10 semantic smoke 的正
 
 证据：`tests/test_kernelbench_workflow.py` 的修复和强制换路回归；ARM 上 KernelBench、PMU、workflow 和 route-state 联合回归通过。
 
-### 6. 文档与交付治理（TODO）
+### 6. KernelBench provider 重试与调用记录（DONE）
+
+- 每轮角色调用保存到 `loop/requests_round_NN/attempt_MM/`，包括 request、response、`calls.jsonl` 和 request/response SHA。
+- provider 异常或结构化/阶段契约校验失败时，最多使用三次 attempt；已验证的 Supervisor/P3/Planner 前缀在后续 attempt 中标记复用，不重复调用模型。
+- Coder 和 Coder repair 不复用响应；每轮候选修复额度仍独立保持一次。
+- 这套记录用于审计和成本核对，不改变候选轮数、性能接纳或路线状态。
+
+### 7. 文档与交付治理（TODO）
 
 - 每个阶段记录状态、命令、输入、预期判据、结果和证据路径。
 - 代码修改进入独立 `codex/<功能名>` 分支；实验代码放 `experiments/local/<实验名>/`，不提交临时产物。
