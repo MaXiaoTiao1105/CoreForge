@@ -28,6 +28,8 @@ class OpeningBookTests(unittest.TestCase):
         self.assertEqual(opening_book.family_for(tasks.contract(41)), "pooling")
         self.assertEqual(opening_book.family_for(tasks.contract(97)), "sdpa_attention")
         self.assertEqual(opening_book.family_for(tasks.contract(94)), "reduction")
+        self.assertEqual(opening_book.family_for(tasks.contract(23)), "softmax")
+        self.assertEqual(opening_book.family_for(tasks.contract(40)), "rowwise_bandwidth")
         unknown = dict(tasks.contract(1), semantics={"forward_body": "return custom_kernel(x)"})
         self.assertIsNone(opening_book.family_for(unknown))
 
