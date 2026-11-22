@@ -44,10 +44,9 @@
 压缩后的诊断传给 Supervisor/P3/P1/P2/Coder，并按 parent/candidate SHA 绑定。
 事件包括 cycles、
 instructions、generic cache、L1-dcache-load-misses 和目标机可用的
-`l2d_cache_refill`。本地 18 项协议/降级测试通过；ARM 已完成 driver 编译，
-L1/12 原尺寸 candidate/reference profile，以及 L1/10 semantic smoke 的正确性
-和 profile 验证。KernelBench 完整 evaluate 生命周期和 L1/10 原尺寸 profile 仍需
-在明确的远程预算下继续验证。
+`l2d_cache_refill`。本地协议/降级测试和 ARM workflow 联合回归通过；L1/10
+原尺寸八轮 evaluate、candidate/reference profile 和角色反馈闭环已在 `run_11`
+完成。后续仍需用独立单变量实验验证具体循环路线的因果收益。
 
 ### 2. 角色硬件目标（DONE）
 
@@ -87,6 +86,19 @@ L1/12 原尺寸 candidate/reference profile，以及 L1/10 semantic smoke 的正
 验收：实验报告说明计时差异、计数器可用性、证据边界和下一步选择；不能把一次短测直接写成正式性能结论。
 
 当前证据：`run_10` 已完成原尺寸四轮 workflow。PMU 证据支持“候选存在明显缓存/访存压力”这一诊断方向，且后续角色据此调整了 tile、packing 和 unroll；尚未完成只改变循环顺序的独立 A/B 因果实验。
+
+#### L1/10 八轮闭环记录（2026-11-22，DONE）
+
+- 运行目录：`/home/cnndev/coreforge-coordinator/runs/armv8_sve_codex/KERNELBENCH_L1_010/run_11/`。
+- 拓扑：`global_out` 调用 `gpt-6.1-terra/high`；`armv8_sve_codex` 完成编译、正确性、计时和 PMU；没有使用 Mac 正式测速。
+- Start 候选为 1428.315 ms，PyTorch 为 1177.418 ms，speedup 为 0.8243×。
+- 八轮候选 speedup 依次为：0.9397×、0.9627×、0.7524×、0.5052×、0.9220×、0.9191×、0.7392×、0.9301×。
+- 原始运行的相对最好是第 2 轮（0.9627×）；绝对候选耗时最好是第 6 轮（1170.915 ms）。第 2/6 轮的排名冲突促成了配对复测逻辑。
+- 第 2、6 轮候选在新 ARM 评测中的 speedup 分别为 0.9204× 和 0.9291×，排序发生翻转，证明单次 reference 波动不能直接确定全局最优。
+- 第 6 轮候选第一次复测遇到自适应 timeout，放宽候选慢速 allowance 后通过；这是测量阻断证据，不是正确性失败。
+- 所有八轮 PMU comparison 均为 `comparable`；最佳路线相对 PyTorch 仍有约 31% instruction、约 155% L1 miss 和约 191% L2 refill 增量。PMU 只用于诊断，不能替代 timing。
+- 本次共 28 次模型调用，无 provider retry、Coder repair 或 Opening Book；每轮请求已保存 `optimization_history`、PMU 和 timing 摘要。
+- 配对复测实验目录：`/home/cnndev/coreforge-coordinator/experiments/local/l1_10_pairwise_replay_01/`；该实验不进入正式 `runs/`，不提交临时产物。
 
 ### 5. KernelBench 有效性修复与路线状态（DONE）
 
