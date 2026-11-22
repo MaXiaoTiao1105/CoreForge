@@ -209,9 +209,33 @@ def _diagnostic_record(result, *, parent_source_sha256=None):
         perf = {side: perf_harness.compact(value) for side, value in raw_perf.items()}
     else:
         perf = {"status": "unknown", "reason": "no KernelBench PMU record"}
+    timing = result.get("timing") if isinstance(result.get("timing"), dict) else {}
+    candidate_ns = timing.get("candidate_median_ns")
+    reference_ns = timing.get("reference_median_ns")
+    speedup = timing.get("speedup")
+    if candidate_ns is not None and reference_ns is not None:
+        timing_comparison = {
+            "status": "comparable",
+            "candidate_median_ns": candidate_ns,
+            "reference_median_ns": reference_ns,
+            "candidate_over_reference": speedup if speedup is not None else candidate_ns / reference_ns,
+            "interpretation": (
+                "Timing medians are the only evidence for confirmed improvement or a faster claim; "
+                "values below 1.0 mean the candidate is faster."
+            ),
+        }
+    else:
+        timing_comparison = {
+            "status": "unknown",
+            "candidate_median_ns": candidate_ns,
+            "reference_median_ns": reference_ns,
+            "candidate_over_reference": speedup,
+            "interpretation": "Missing timing medians cannot support a faster or slower claim.",
+        }
     return {
         "parent_source_sha256": parent_source_sha256,
         "candidate_source_sha256": candidate.get("source_sha256"),
+        "timing_comparison": timing_comparison,
         "perf": perf,
         "comparison": result.get("perf_comparison", {"status": "unknown", "reason": "no PMU comparison"}),
     }
@@ -222,7 +246,12 @@ def diagnostic_feedback(state):
     return {
         "start": deepcopy(diagnostics.get("start", {"status": "unknown", "reason": "start diagnostics unavailable"})),
         "recent": deepcopy(diagnostics.get("recent", [])[-3:]),
-        "usage": "Use matching source SHA, context and event quality. PMU differences are diagnostic evidence, not causal proof; unknown means unavailable.",
+        "usage": (
+            "Use timing_comparison for all faster/slower and confirmed-improvement claims. "
+            "PMU differences are diagnostic evidence about hardware behavior only, not wall-clock "
+            "time, acceptance, or causal proof; never infer that a candidate is faster from PMU cycles. "
+            "Unknown means unavailable."
+        ),
     }
 
 
@@ -259,6 +288,7 @@ def optimization_history(state, role):
             "outcome": event.get("outcome"), "performance": event.get("performance"),
             "route_control": event.get("route_control"),
             "pmu_comparison": comparison.get("events", {}),
+            "timing_comparison": diagnostic.get("timing_comparison", {"status": "unknown"}),
             "failure": diagnostic.get("failure"),
             "calls": event.get("calls", {}).get("ProviderSession"),
         })
@@ -303,7 +333,10 @@ planner/focus/route empty so the separate P3 can choose a new open route. Do not
 code. Keep task, dtype, state and evaluation conditions fixed. The objective is to
 strictly exceed PyTorch CPU within the finite round budget while using available
 vector, register, cache, bandwidth and applicable NUMA resources efficiently. Use
-matching PMU feedback as diagnostic evidence, not as causal proof. Use the attempt
+timing medians as the only evidence for a faster or confirmed-improvement claim.
+PMU cycles are not wall-clock time and must never be used to claim that a candidate
+is faster; use matching PMU feedback only as diagnostic evidence, not as causal proof.
+Use the attempt
 history to avoid repeating an earlier plan without a new reason.""", {
         "task": contract, "hardware": hardware, "workflow_state": workflow_state_view(state, "Supervisor"),
         "bound_start": state["start_construction"],
@@ -319,7 +352,8 @@ Choose one suitable route for this fixed KernelBench task from your own knowledg
 the supplied hardware/evidence. There is no route allow-list. Return a route name,
 applicability and reason; do not write code or change the task contract. Prefer a
 route that can exceed PyTorch CPU within the finite budget and use the supplied
-hardware effectively; preserve uncertainty in PMU interpretation. Avoid previously
+hardware effectively; use timing medians for performance claims and preserve
+uncertainty in PMU interpretation. Avoid previously
 attempted route signatures unless the new evidence justifies a materially different
 route.""", {
         "task": contract, "hardware": hardware, "workflow_state": workflow_state_view(state, "P3"),
@@ -335,7 +369,9 @@ def dispatch_request(contract, hardware, state, decision, route):
 The Harness has bound the route selected by P3. Select P1 or P2 and one optimization
 focus for this round. Keep the bound route fixed and cite the supplied evidence; do
 not write code. The objective remains to exceed PyTorch CPU while improving effective
-use of the available hardware; use PMU only when source and context match.""", {
+use of the available hardware; use timing medians for performance claims and PMU
+only when source and context match as diagnostic evidence. Never call a candidate
+faster from PMU cycles alone.""", {
         "task": contract, "hardware": hardware, "workflow_state": workflow_state_view(state, "Supervisor"),
         "supervisor_decision": decision.model_dump(), "bound_route": route.model_dump(),
         "diagnostic_feedback": diagnostic_feedback(state),
@@ -348,9 +384,10 @@ def planner_request(contract, hardware, state, decision):
     request = _request(decision.planner, """You are a route-local planner. Propose one
 specific implementation direction for the selected task and route. Use fixed values,
 one plan, and explain expected effect and risks. Do not emit source code or a search
-grid; Coder will implement the plan. Seek a confirmed speedup over PyTorch CPU and
-improve effective vector, register, cache, bandwidth and applicable NUMA use. Use
-matching PMU evidence to refine the hypothesis without claiming causality. Do not
+grid; Coder will implement the plan. Seek a confirmed speedup over PyTorch CPU based
+on timing medians and improve effective vector, register, cache, bandwidth and
+applicable NUMA use. Use matching PMU evidence to refine the hardware hypothesis
+without claiming causality or a speed result. Do not
 repeat a prior focus or change signature without explaining the new evidence.""", {
         "task": contract, "hardware": hardware, "workflow_state": workflow_state_view(state, decision.planner),
         "decision": decision.model_dump(), "parent_source": state["best_source_text"],
@@ -370,9 +407,9 @@ candidate for the supplied typed KernelBench ABI and selected plan. Preserve eve
 input, state buffer, output, dtype, shape, tolerance and state update. Handwrite the
 operator; no external optimized libraries, PyTorch, dynamic loading or subprocesses.
 Implement the fixed task specialization correctly and pursue the selected hardware
-utilization hypothesis. Use the attempt history to avoid repeating failed
-organizations. Return one source file or blocked. The full parent source is supplied
-only here.""", {
+utilization hypothesis. Timing medians, not PMU cycles, determine whether the result
+is faster. Use the attempt history to avoid repeating failed organizations. Return
+one source file or blocked. The full parent source is supplied only here.""", {
         "task": contract, "hardware": hardware, "workflow_state": workflow_state_view(state, "Coder"),
         "decision": decision.model_dump(), "plan": plan.model_dump(),
         "parent_source": state["best_source_text"],

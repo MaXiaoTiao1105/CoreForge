@@ -12,6 +12,7 @@
 - 专门化必须满足该题目的语义、ABI、输入/输出合同和评测边界。只有需要跨 workload 复用时，才要求额外的 fallback。
 - 有限轮次内的首要性能目标是严格超过 PyTorch CPU；同时尽可能提高已知硬件资源的有效利用率。
 - PMU 是诊断证据，不能替代正确性、计时接纳或 best 保护；事件不可用时记录 `unknown`。
+- 只有 candidate/reference 的 timing median 能支持“更快”或 `confirmed_improvement`；PMU cycles 不是墙钟时间，不能单独支撑超过 PyTorch 的表述。
 
 ## 待办清单
 
