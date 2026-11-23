@@ -95,7 +95,7 @@ def evaluate(request):
                     "evaluation_dir": str(base) if base else str(evaluation_dir),
                     "results": result}
         if status == "failed":
-            response["error"] = error
+            response["error"] = {**error, "stage": getattr(exc, "stage", type(exc).__name__)}
         return response
 
 

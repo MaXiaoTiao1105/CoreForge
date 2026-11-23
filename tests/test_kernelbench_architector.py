@@ -83,8 +83,10 @@ class KernelBenchArchitectorTests(unittest.TestCase):
                 (run / "admission").mkdir()
                 (run / "admission/state.json").write_text(json.dumps(admission))
                 return run
+            next_run = [0]
             def reserve(root, name):
-                path = Path(root) / name / "run_01"
+                next_run[0] += 1
+                path = Path(root) / name / f"run_{next_run[0]:02d}"
                 path.mkdir(parents=True)
                 return path
             args = SimpleNamespace(evaluation_seconds=30, memory_limit_mib=1024, cores="0")
@@ -97,6 +99,74 @@ class KernelBenchArchitectorTests(unittest.TestCase):
             self.assertEqual(construction["algorithm"]["route_id"], "shape_specific")
             saved = json.loads((result / "admission/state.json").read_text())
             self.assertEqual(saved["initial_algorithm_route"]["family"], "unregistered_family")
+
+    def test_start_budget_scales_with_original_input_resources(self):
+        small = arch.recommended_start_budget(tasks.contract(10), 120, 8)
+        large = arch.recommended_start_budget(tasks.contract(97), 120, 8)
+        self.assertEqual(small["total_seconds"], 180.0)
+        self.assertEqual(small["command_seconds"], 30.0)
+        self.assertEqual(large["total_seconds"], 900.0)
+        self.assertEqual(large["command_seconds"], 90.0)
+
+    def test_start_compile_failure_gets_one_repair_and_preserves_attempt(self):
+        with tempfile.TemporaryDirectory() as directory:
+            calls = []
+            def provider(request):
+                calls.append(request)
+                return role_context.ProviderResult(output=self.response(82), metadata={"mode": "mock", "usage": None})
+
+            class Failure(RuntimeError):
+                stage = "compile"
+
+            class Evaluator:
+                def __init__(self): self.calls = 0
+                def start(self, problem, args, reserve, source, language):
+                    self.calls += 1
+                    base = reserve(Path(directory) / "runs", "KERNELBENCH_L1_082")
+                    (base / "start/candidate").mkdir(parents=True)
+                    (base / "start/candidate/candidate.cpp").write_text(source)
+                    if self.calls == 1:
+                        raise Failure("bad SVE prototype")
+                    (base / "admission").mkdir()
+                    (base / "admission/state.json").write_text(json.dumps({"context": {}, "workloads": {}}))
+                    return base
+
+            next_run = [0]
+            def reserve(root, name):
+                next_run[0] += 1
+                path = Path(root) / name / f"run_{next_run[0]:02d}"
+                path.mkdir(parents=True)
+                return path
+
+            args = SimpleNamespace(evaluation_seconds=30, timeout=8, memory_limit_mib=1024,
+                                   cores="0", opening_book=True)
+            with patch.object(arch, "_hardware", return_value={"role": "Architector"}):
+                result = arch.construct(82, self.environment, provider, args, reserve, evaluator=Evaluator())
+            self.assertEqual(len(calls), 2)
+            self.assertEqual(calls[1]["input"]["start_repair"]["failure"]["stage"], "compile")
+            state = json.loads((result / "start/construction.json").read_text())
+            self.assertEqual(len(state["start_attempts"]), 2)
+            self.assertEqual(state["start_attempts"][0]["status"], "failed")
+            self.assertEqual(state["start_attempts"][1]["status"], "passed")
+
+    def test_start_resource_block_does_not_spend_repair_call(self):
+        with tempfile.TemporaryDirectory() as directory:
+            calls = []
+            def provider(request):
+                calls.append(request)
+                return role_context.ProviderResult(output=self.response(82), metadata={"mode": "mock", "usage": None})
+            class Failure(RuntimeError):
+                stage = "resource_blocked"
+            def evaluator(problem, args, reserve, source, language):
+                reserve(Path(directory) / "runs", "KERNELBENCH_L1_082")
+                raise Failure("budget")
+            args = SimpleNamespace(evaluation_seconds=30, timeout=8, memory_limit_mib=1024,
+                                   cores="0", opening_book=False)
+            with patch.object(arch, "_hardware", return_value={"role": "Architector"}), self.assertRaises(Failure):
+                arch.construct(82, self.environment, provider, args,
+                               lambda root, name: None,
+                               evaluator=SimpleNamespace(start=evaluator))
+            self.assertEqual(len(calls), 1)
 
 
 if __name__ == "__main__":

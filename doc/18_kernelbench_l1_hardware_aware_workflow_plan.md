@@ -137,5 +137,5 @@ instructions、generic cache、L1-dcache-load-misses 和目标机可用的
 - KernelBench 通用 driver 已接入 PMU 诊断，事件不可用时降级为 `unknown`。
 - 角色 Prompt 已写入新的硬件目标，并通过 KernelBench workflow mock/远程测试。
 - KernelBench workflow 已接入每轮一次候选修复和两轮无提升强制换路。
-- Opening Book advisory 已在 `codex/opening-book` feature branch 接入 Architector；自适应 grace 尚未接入 route_state，SCRS 暂不实现。
+- Opening Book advisory 已在 `codex/opening-book` feature branch 接入 Architector；Architector 起点已加入按原尺寸资源分级的预算和一次有限 repair attempt；自适应 grace 尚未接入 route_state，SCRS 暂不实现。
 - L1/10 循环顺序的独立 ARM 对照实验尚未执行；`run_10` 是闭环验证，不是单变量因果实验。

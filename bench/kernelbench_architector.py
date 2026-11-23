@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 import json
+import math
 from pathlib import Path
 import tempfile
 from typing import Literal, Optional
@@ -149,44 +150,127 @@ def validate(value, problem: int) -> Output:
     return output
 
 
-def construct(problem: int, environment, provider, args, reserve_run, evaluator=None):
-    """Call Architector once, validate its source, and hand it to the evaluator.
+def recommended_start_budget(contract, requested_seconds, requested_timeout):
+    """Scale start budgets for original-size tasks without resizing workloads."""
+    if requested_seconds is None or requested_seconds <= 0:
+        raise ValueError("positive start evaluation seconds required")
+    resources = contract.get("resources", {})
+    payload = float(resources.get("single_case_tensor_payload_bytes", 0))
+    gib = payload / 2**30
+    if gib >= 6:
+        minimum_total, minimum_command = 900.0, 90.0
+    elif gib >= 1.5:
+        minimum_total, minimum_command = 600.0, 60.0
+    elif gib >= .5:
+        minimum_total, minimum_command = 300.0, 45.0
+    else:
+        minimum_total, minimum_command = 180.0, 30.0
+    return {"total_seconds": max(float(requested_seconds), minimum_total),
+            "command_seconds": max(float(requested_timeout), minimum_command),
+            "payload_gib": gib, "adaptive": True}
 
-    Provider failures are preserved in the run directory. The evaluator alone decides
-    whether the source becomes a valid frozen start; no model text can force admission.
+
+def _repairable_start_failure(failure):
+    stage = str(failure.get("stage", "unknown"))
+    return stage in {"compile", "abi", "correctness", "runtime", "timeout", "candidate"}
+
+
+def _failure(exc):
+    stage = getattr(exc, "stage", None) or type(exc).__name__
+    return {"stage": str(stage), "reason": str(exc)[:4000]}
+
+
+def _repair_request(base_request, failure, attempt):
+    request = deepcopy(base_request)
+    request["system"] += """
+This is a bounded Architector start repair. The previous candidate reached the
+ARM Harness but failed before a valid frozen start. Preserve the exact task,
+typed ABI, shapes, dtypes, tolerance and state semantics. Repair the concrete
+failure below; you may change the implementation organization or route only
+when needed to make this start valid. Return one complete candidate.
+"""
+    request["input"] = deepcopy(request["input"])
+    request["input"]["start_repair"] = {"attempt": attempt, "failure": failure,
+                                         "rule": "one repair only; do not resize or omit the original workload"}
+    return role_context.fit_budget(request, 6000)
+
+
+def construct(problem: int, environment, provider, args, reserve_run, evaluator=None):
+    """Construct a start with one bounded repair opportunity.
+
+    Provider failures, candidate failures and repair attempts are preserved. Reference,
+    driver, resource and total-budget failures are not handed to the repair model.
     """
+    contract = tasks.contract(problem)
+    budget = recommended_start_budget(contract, args.evaluation_seconds,
+                                      getattr(args, "timeout", 8.0))
+    effective_args = deepcopy(args)
+    effective_args.evaluation_seconds = budget["total_seconds"]
+    effective_args.timeout = budget["command_seconds"]
     request_value = request(problem, environment,
-                            evaluation_seconds=args.evaluation_seconds,
-                            memory_limit_bytes=args.memory_limit_mib * 2**20,
-                            cores=args.cores,
+                            evaluation_seconds=effective_args.evaluation_seconds,
+                            memory_limit_bytes=effective_args.memory_limit_mib * 2**20,
+                            cores=effective_args.cores,
                             opening_book_enabled=getattr(args, "opening_book", False))
+    attempts = []
+    current_request = request_value
     with tempfile.TemporaryDirectory(prefix="coreforge-kb-architector-") as directory:
-        response = provider(request_value)
-        raw = response.output if isinstance(response, role_context.ProviderResult) else response
-        metadata = response.metadata if isinstance(response, role_context.ProviderResult) else {"mode": "mock", "usage": None}
-        output = validate(raw, problem)
-        if output.status == "blocked":
-            raise ValueError(f"Architector blocked KERNELBENCH_L1_{problem:03d}: {output.reason}")
-        source = Path(directory) / ("candidate.cpp" if output.language == "cpp" else "candidate.c")
-        source.write_text(output.source)
-        kernelbench_cpu.kernelbench_tasks = tasks
-        if evaluator is None:
-            base = kernelbench_cpu.execute(args, environment[1], reserve_run, candidate_override=source)
+        for attempt in (1, 2):
+            captured = {}
+            try:
+                response = provider(current_request)
+                raw = response.output if isinstance(response, role_context.ProviderResult) else response
+                metadata = response.metadata if isinstance(response, role_context.ProviderResult) else {"mode": "mock", "usage": None}
+                output = validate(raw, problem)
+                if output.status == "blocked":
+                    raise ValueError(f"Architector blocked KERNELBENCH_L1_{problem:03d}: {output.reason}")
+                source = Path(directory) / ("candidate.cpp" if output.language == "cpp" else "candidate.c")
+                source.write_text(output.source)
+                kernelbench_cpu.kernelbench_tasks = tasks
+
+                def reserve_attempt(root, name):
+                    path = reserve_run(root, name)
+                    captured["base"] = path
+                    return path
+
+                if evaluator is None:
+                    base = kernelbench_cpu.execute(effective_args, environment[1], reserve_attempt,
+                                                   candidate_override=source)
+                else:
+                    base = evaluator.start(problem, effective_args, reserve_attempt,
+                                           output.source, output.language)
+                attempts.append({"attempt": attempt, "status": "passed",
+                                 "run_dir": str(base), "algorithm": output.algorithm.model_dump()})
+                break
+            except Exception as exc:
+                failure = _failure(exc)
+                attempt_row = {"attempt": attempt, "status": "failed", "failure": failure}
+                if captured.get("base"):
+                    failed_base = Path(captured["base"])
+                    attempt_row["run_dir"] = str(failed_base)
+                    (failed_base / "start" / f"attempt_{attempt:02d}_failure.json").write_text(
+                        json.dumps(failure, indent=2) + "\n")
+                attempts.append(attempt_row)
+                if attempt == 2 or not _repairable_start_failure(failure):
+                    raise
+                current_request = _repair_request(request_value, failure, attempt)
         else:
-            base = evaluator.start(problem, args, reserve_run, output.source, output.language)
+            raise RuntimeError("start attempt loop exhausted")
     construction = {
         "role": "Architector", "problem": problem, "task": output.task,
         "algorithm": output.algorithm.model_dump(), "workspace_bytes": output.workspace_bytes,
         "source_sha256": tasks.digest(base / "start/candidate" / ("candidate.cpp" if output.language == "cpp" else "candidate.c")),
-        "request": request_value, "response_metadata": metadata,
+        "request": current_request, "response_metadata": metadata,
         "search_rounds_consumed": 0,
+        "start_budget": budget,
+        "start_attempts": attempts,
         "opening_book": {
             "enabled": bool(getattr(args, "opening_book", False)),
             "catalog_id": request_value.get("input", {}).get("advisory_route_prior", {}).get("catalog_id"),
             "family": request_value.get("input", {}).get("advisory_route_prior", {}).get("family"),
         },
     }
-    (base / "start" / "Architector.request.json").write_text(json.dumps(request_value, indent=2) + "\n")
+    (base / "start" / "Architector.request.json").write_text(json.dumps(current_request, indent=2) + "\n")
     (base / "start" / "Architector.response.json").write_text(
         json.dumps({"output": raw, "metadata": metadata}, indent=2) + "\n")
     (base / "start" / "construction.json").write_text(json.dumps(construction, indent=2) + "\n")

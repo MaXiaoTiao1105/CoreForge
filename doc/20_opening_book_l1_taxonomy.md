@@ -31,3 +31,9 @@
 ```
 
 当前验收重点是目录契约、典型路线存在性、100/100 L1 family 映射、证据降权和 Architector-only 注入；真实 ARM A/B 另行进行。
+
+## Architector 起点预算与恢复
+
+起点评测现在按原尺寸资源自动设置最低预算：小题至少 180 秒/30 秒子步骤，中等内存题至少 300 秒/45 秒，较大题至少 600 秒/60 秒，超大题至少 900 秒/90 秒；用户显式给出更大预算时保留更大值。输入不缩小，`evaluation_seconds` 仍是整个 start 的硬上限。
+
+候选编译、ABI、正确性、runtime 或候选 timeout 失败时，Architector 获得一次带失败诊断的 repair attempt。每次 attempt 使用独立 run/artifact，只有通过 Harness 的候选才写入最终 `start/frozen.json`。reference、driver、资源不足、总预算耗尽和远程基础设施失败不会交给模型修复，而是记录为 blocked。
