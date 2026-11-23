@@ -1,5 +1,6 @@
 """Regression for remote failure transport and source-bearing start repair."""
 import json
+import io
 from pathlib import Path
 import sys
 import tempfile
@@ -13,6 +14,20 @@ import remote_harness_worker as worker
 
 
 class RemoteFailureTests(unittest.TestCase):
+    def test_worker_main_serializes_unexpected_setup_failure(self):
+        request = {"run_dir": "/remote/run", "evaluation_dir": "/remote/eval"}
+        output = io.StringIO()
+        with patch('sys.stdin', io.StringIO(json.dumps(request))), \
+             patch('sys.stdout', output), \
+             patch('sys.argv', ['remote_harness_worker', '--request']), \
+             patch.object(worker, 'evaluate', side_effect=RuntimeError('setup exploded')):
+            worker.main()
+        response = json.loads(output.getvalue())
+        self.assertEqual(response['status'], 'failed')
+        self.assertEqual(response['error']['stage'], 'remote_harness')
+        self.assertIn('setup exploded', response['error']['reason'])
+        self.assertEqual(response['remote_run_dir'], '/remote/run')
+
     def test_worker_failure_survives_exception_scope_and_round_trips(self):
         for stage in ('compile','correctness','reference_failure','resource_blocked','evaluation_budget'):
             with self.subTest(stage=stage), tempfile.TemporaryDirectory() as tmp:

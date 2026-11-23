@@ -101,8 +101,27 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--request", action="store_true")
     parser.parse_args()
-    request = json.load(__import__("sys").stdin)
-    print(json.dumps(evaluate(request), separators=(",", ":")), flush=True)
+    request = None
+    try:
+        request = json.load(__import__("sys").stdin)
+        response = evaluate(request)
+    except Exception as exc:
+        # Keep coordinator-side repair and infrastructure classification alive
+        # even when profile/driver setup fails before evaluate() can construct
+        # its normal response. Never let an ARM traceback become an empty SSH
+        # stderr and an unclassifiable RemoteHarnessError.
+        response = {
+            "status": "failed",
+            "remote_run_dir": request.get("run_dir") if isinstance(request, dict) else None,
+            "evaluation_dir": request.get("evaluation_dir") if isinstance(request, dict) else None,
+            "results": {},
+            "error": {
+                "type": type(exc).__name__,
+                "stage": getattr(exc, "stage", "remote_harness"),
+                "reason": str(exc)[:4000],
+            },
+        }
+    print(json.dumps(response, separators=(",", ":")), flush=True)
 
 
 if __name__ == "__main__":
