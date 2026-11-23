@@ -1,0 +1,58 @@
+{
+  "hostname": "Altas-900-RCK-A3-4",
+  "api_calls": 0,
+  "problem": 97,
+  "status": "passed",
+  "stages": [
+    {
+      "stage": "prepare",
+      "seconds": 52.332039206754416
+    },
+    {
+      "stage": "reference",
+      "seconds": 196.76214866526425
+    },
+    {
+      "stage": "compare",
+      "seconds": 5.144873852841556
+    }
+  ],
+  "active_stage": "compare",
+  "native_reference": {
+    "side": "reference",
+    "mode": "sample",
+    "problem": 97,
+    "case_kind": "original",
+    "process": {
+      "command": [
+        "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/start_repair_validation_01/source/runs/armv8_sve_codex/kernelbench_driver_cache/kernelbench_driver",
+        "reference",
+        "sample",
+        "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/opening_book_gates_ab_01/reference97/case",
+        "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/opening_book_gates_ab_01/reference97/native",
+        "unused",
+        "0.05"
+      ],
+      "timeout_seconds": 300,
+      "memory_limit_bytes": 68719476736,
+      "cpus": [
+        0
+      ],
+      "thread_env": {
+        "OMP_NUM_THREADS": "1",
+        "MKL_NUM_THREADS": "1",
+        "OPENBLAS_NUM_THREADS": "1",
+        "OMP_DYNAMIC": "FALSE"
+      },
+      "status": "passed",
+      "returncode": 0,
+      "seconds": 196.74773222394288
+    },
+    "threads": 1,
+    "interop_threads": 1,
+    "blas_threads": 1,
+    "ns": 32285186136.14142,
+    "iterations": 1
+  },
+  "seconds": 254.2430747980252
+}

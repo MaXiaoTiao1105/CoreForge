@@ -24,6 +24,8 @@ ABI 描述每个 tensor 的名字、dtype、rank、shape、连续 strides、字�
 
 正式计时使用官方输入分布和固定 seed：5 组正确性输入，另 1 组计时输入；计时样本奇偶交替 candidate/reference，默认 9 组取中位数。两边都先完整 warmup，再自适应迭代到目标时长；输出分配/释放和候选 scratch 计入，输入/状态 mmap、状态 reset 与输出序列化不计入。参考使用同一 native driver，不使用 Python/ctypes 计时。
 
+2026-11-23 验收边界调整：正式接纳仅使用上述 6 组 `original` 输入，记录 `correctness_policy=official_inputs_only`。`robustness` 会改变输入值或模型参数，只能作为显式额外诊断，不再加入正式候选接纳循环。计时组数是运行配置，不是题目规格要求；可用 `--samples 3` 对几十秒一次的大算子采样。新旧协议结果分别保留，不能静默替换。
+
 ## 时间和资源
 
 `bench/kernelbench_cpu.py` 的 `--stage evaluate` 需要显式 `--evaluation-seconds`、`--memory-limit-mib`、`--timeout`、CPU 和 samples。每个子进程有进程组超时、RLIMIT_AS、CPU affinity、线程环境；总预算在每阶段前检查。参考耗时先以 probe 实测，再用任务自己的参考时间和可配置慢倍率安排候选等待；输入大小只影响静态资源筛选，不单独推导秒数。

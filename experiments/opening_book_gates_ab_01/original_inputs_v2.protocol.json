@@ -1,0 +1,16 @@
+{
+  "kind": "user_confirmed_original_inputs_v2",
+  "problem": 97,
+  "api_calls": 0,
+  "source_sha256": "2ed2bb33c1449fce2dcadd96f0d3e1fa2a1ab2ecfee214d146a1b0a96b28c843",
+  "correctness_inputs": "official get_inputs; seeds1000,1007,1014,1021,1028,42",
+  "robustness_is_acceptance_gate": false,
+  "samples": 3,
+  "total_seconds": 4800,
+  "command_seconds": 600,
+  "memory_limit_mib": 65536,
+  "cpu": "0",
+  "source_provenance": "unchanged paid Architector repair response, L1_097_opening_book attempt2 (model call14)",
+  "old_protocol": "preserve9sample control, previousrobustness outcomes and interruptedOB repair; do not classify user interruption as candidate invalidity",
+  "budget_reason": "6 official correctness cases and3 pairedsamples; estimate from previous fullsize stage timings, total80minutes hardcap; diagnostics remain optional and degradable"
+}

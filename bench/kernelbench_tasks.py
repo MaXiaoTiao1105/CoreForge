@@ -240,7 +240,7 @@ def load_case(directory,*,formal=False):
     current=contract(case['problem'])
     if not case.get('complete') or case['source']!=current['source'] or case['inventory_sha256']!=current['inventory_sha256'] or case['abi_sha256']!=current['abi_sha256']:
         raise ValueError('case source/ABI/inventory identity mismatch')
-    if formal and case['kind']!='original':raise ValueError('semantic smoke cases cannot produce formal scores')
+    if formal and case['kind']!='original':raise ValueError(f"only original cases can produce formal scores (got {case['kind']})")
     if case['kind'] in ('original','robustness'):
         for key in ('inputs','state'):
             if len(case[key])!=len(current[key]):raise ValueError('original tensor counts changed')

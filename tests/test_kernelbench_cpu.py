@@ -60,6 +60,8 @@ class KernelBenchContractTests(unittest.TestCase):
             case.update(model_sha256=cpu.tasks.digest(root/'model.pt'),native_manifest_sha256=cpu.tasks.digest(root/'native.txt'))
             cpu.save(root/'case.json',case)
             with self.assertRaisesRegex(ValueError,'smoke'):cpu.tasks.load_case(root,formal=True)
+            case['kind']='robustness';cpu.save(root/'case.json',case)
+            with self.assertRaisesRegex(ValueError,'only original'):cpu.tasks.load_case(root,formal=True)
             case['kind']='original';cpu.save(root/'case.json',case)
             with self.assertRaisesRegex(ValueError,'counts|shape'):cpu.tasks.load_case(root,formal=True)
             case['kind']='semantic_smoke';case['inputs'][0]['shape']=[1,2];cpu.save(root/'case.json',case)
@@ -159,17 +161,20 @@ class KernelBenchEvaluationLifecycleTests(unittest.TestCase):
             return '',dict(status='passed')
         with patch.object(cpu,'verify_driver',return_value={}),patch.object(cpu,'compile_candidate',side_effect=compile_source), \
              patch.object(cpu,'native',side_effect=native),patch.object(cpu,'spawn',side_effect=child), \
-             patch.object(cpu.tasks,'load_case',side_effect=lambda path,formal=False: dict(case,kind='robustness' if Path(path).name=='case_05' else 'original')):
+             patch.object(cpu.tasks,'load_case',side_effect=lambda path,formal=False: dict(case,kind='original')) as load_case:
             if fail_at:
                 with self.assertRaises(cpu.harness.StageError):cpu.execute(args,dict(profile_id='fixture'),reserve)
             else:cpu.execute(args,dict(profile_id='fixture'),reserve)
+            self.assertTrue(all(call.kwargs.get('formal') is True for call in load_case.call_args_list))
         return root/'runs'/case['task']/'run_01'
 
     def test_all_seeds_alternating_samples_and_slower_candidate_are_valid(self):
         base=self.run_controlled();record=json.loads((base/'results.json').read_text())
         self.assertEqual(record['status'],'passed')
         self.assertEqual(record['perf']['status'],'unknown')
-        self.assertEqual([c['seed'] for c in record['cases']],[1000,1007,1014,1021,1028,1000,42])
+        self.assertEqual(record['correctness_policy'],'official_inputs_only')
+        self.assertEqual([c['seed'] for c in record['cases']],[1000,1007,1014,1021,1028,42])
+        self.assertTrue(all(c['kind']=='original' for c in record['cases']))
         self.assertEqual(record['timing']['order'],[['candidate','reference'],['reference','candidate'],['candidate','reference']])
         self.assertEqual(record['timing']['speedup'],.5)
         self.assertTrue((base/'start/frozen.json').exists())
