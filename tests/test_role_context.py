@@ -120,6 +120,10 @@ class RoleContextTests(unittest.TestCase):
         self.assertEqual([r['role'] for r in requests], ['Supervisor', 'P3', 'Supervisor', 'P2', 'Coder', 'Coder'])
         repair = requests[-1]['input']['errors']
         self.assertEqual(repair['stage'], 'compile')
+        for request in requests:
+            if request['role'] == 'Coder':
+                self.assertEqual(request['input']['candidate_constraints'],
+                                 round_loop.accept.harness.candidate_policy.model_contract())
         self.assertNotIn('failed_source', repair)
         self.assertEqual(list(requests[-1]['input']['sources'].values()), [bad])
         self.assertEqual(repair['source_sha256'], round_loop.sweep.sha256(bad))
@@ -158,6 +162,10 @@ class RoleContextTests(unittest.TestCase):
             request = self.request(role)
             self.assertEqual(request['system'], roles.prompt(role))
             self.assertEqual('sources' in request['input'], role == 'Coder')
+            self.assertEqual('candidate_constraints' in request['input'], role == 'Coder')
+            if role == 'Coder':
+                self.assertEqual(request['input']['candidate_constraints'],
+                                 round_loop.accept.harness.candidate_policy.model_contract())
             self.assertNotIn('candidate_ns', json.dumps(request['input'].get('history', {})))
             self.assertNotIn('candidate_ns"', json.dumps(request['input'].get('workloads', {})))
             self.assertNotIn(self.naive, roles.dumps(request) if role != 'Coder' else '')

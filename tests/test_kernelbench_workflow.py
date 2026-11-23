@@ -71,6 +71,20 @@ class ContinuousWorkflowTests(unittest.TestCase):
         self.assertNotIn("advisory_route_prior", request["input"])
         self.assertEqual(request["input"]["task"]["route_policy"], "open")
 
+    def test_coder_generation_and_repair_receive_actual_gate_contract(self):
+        state = {"start_construction": {}, "diagnostics": {"start": {}, "recent": []},
+                 "route": {}, "history": [], "best_source_text": "parent"}
+        decision = workflow.SupervisorDecision(parent="best", action="switch", diagnosis="fixture")
+        plan = SimpleNamespace(model_dump=lambda: {"changes": ["fixture"]})
+        requests = [workflow.coder_request(tasks.contract(50), {}, state, decision, plan),
+                    workflow.coder_repair_request(tasks.contract(50), {}, state, decision,
+                                                 plan, "failed", {"stage": "compile"})]
+        for request in requests:
+            self.assertEqual(request["input"]["candidate_constraints"],
+                             workflow.harness.candidate_policy.model_contract())
+            self.assertNotIn("advisory_route_prior", request["input"])
+        self.assertEqual(requests[1]["input"]["failed_source"], "failed")
+
     def test_timing_score_direction_matches_kernelbench_speedup(self):
         candidate, reference, speedup = workflow._timing_values({
             "candidate_median_ns": 120, "reference_median_ns": 100})

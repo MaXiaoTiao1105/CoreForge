@@ -139,3 +139,9 @@ instructions、generic cache、L1-dcache-load-misses 和目标机可用的
 - KernelBench workflow 已接入每轮一次候选修复和两轮无提升强制换路。
 - Opening Book advisory 已在 `codex/opening-book` feature branch 接入 Architector；Architector 起点已加入按原尺寸资源分级的预算和一次有限 repair attempt；自适应 grace 尚未接入 route_state，SCRS 暂不实现。
 - L1/10 循环顺序的独立 ARM 对照实验尚未执行；`run_10` 是闭环验证，不是单变量因果实验。
+
+## 2026-11-23：实际门禁规则进入生成/修复上下文
+
+Architector 与 Coder 的首次生成及 repair 请求已携带从实际 candidate policy 生成的头文件、外部符号和动态执行约束；允许头文件不代表允许其中所有函数，`strcmp` 等当前未允许符号被明确提示。规则共用同一份常量，未放宽门禁。Opening Book 起点边界、P3 开放探索及 paired timing 排序保持原实现。
+
+三端离线回归和五题历史候选的 ARM 编译预检已完成，无新增 API 调用；这只验证约束传递，不构成新模型生成效果或 Opening Book 收益证据。详见 [门禁上下文验证](../experiments/candidate_policy_context_01/report.md)；下一批五题付费对照的轮数、预算仍需另行对齐。

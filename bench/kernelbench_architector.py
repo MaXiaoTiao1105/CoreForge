@@ -118,6 +118,7 @@ def request(problem: int, environment, *, baseline=None, evaluation_seconds=None
         "task": contract,
         "hardware": _hardware(environment),
         "interface": {"header": "bench/kernelbench_abi.h",
+                       "header_delivery": "Harness force-includes this ABI header; do not include it in candidate source.",
                        "entry": "coreforge_kernel",
                        "compiler": compiler, "flags": flags,
                        "language_options": ["c11", "c++17"]},
@@ -130,6 +131,7 @@ def request(problem: int, environment, *, baseline=None, evaluation_seconds=None
                     "cores": cores, "threads": 1},
         "algorithm_policy": "open description; no finite route enumeration",
         "candidate_policy": contract["implementation_policy"],
+        "candidate_constraints": harness.candidate_policy.model_contract(),
     }
     # The book is intentionally injected only for Architector cold starts.
     # P3 remains an independent open route selector in later rounds.

@@ -98,6 +98,9 @@ class ArchitectorTests(unittest.TestCase):
         self.assertEqual(len(self.calls),2)
         self.assertEqual(self.calls[1]["input"]["repair"]["failure"]["stage"],"compile")
         self.assertIn("source",self.calls[1]["input"]["repair"])
+        for call in self.calls:
+            self.assertEqual(call["input"]["candidate_constraints"],
+                             arch.harness.candidate_policy.model_contract())
 
     def test_full_timeout_repaired_once_and_separate_from_correctness(self):
         self.measurements=[arch.harness.StageError("runtime","command timed out"),self.row(),self.row()]

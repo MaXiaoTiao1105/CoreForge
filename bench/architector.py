@@ -111,6 +111,7 @@ def request(environment, baseline, budget, memory_bytes, error=None, previous=No
     hardware["toolchain"] = {"fixed_flags": flags, "language": "c++17",
                               "compiler": environment[2]}
     payload = dict(task=role_context.task_view(task), hardware=hardware,
+                   candidate_constraints=harness.candidate_policy.model_contract(),
                    interface=dict(entry=task.KERNEL_ENTRY, prototype=task.PROTOTYPE),
                    pytorch_cpu=baseline, evaluation_budget=budget.record(), memory_limit_bytes=memory_bytes)
     if error is not None:

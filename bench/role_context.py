@@ -847,6 +847,8 @@ def build_request(role, state, admission, directory, environment, *, decision=No
             else:
                 contract = sweep.CARD.json_schema()
     payload["optimization_contract"] = optimization_contract(state, role)
+    if role == "Coder":
+        payload["candidate_constraints"] = round_loop.accept.harness.candidate_policy.model_contract()
     system = prompt(role)
     if language == "cpp":
         system += '\nThis run uses C++17 candidates (language="cpp"). Export the exact task entry with extern "C". Preserve the fixed ABI, plan and timing scope; Full source only for Coder.'

@@ -41,6 +41,8 @@ class KernelBenchArchitectorTests(unittest.TestCase):
                 self.assertEqual(request["input"]["task"]["route_policy"], "open")
                 self.assertNotIn("candidates", request["input"]["task"])
                 self.assertIn("kernelbench_abi.h", request["input"]["interface"]["header"])
+                self.assertEqual(request["input"]["candidate_constraints"],
+                                 arch.harness.candidate_policy.model_contract())
 
     def test_opening_book_is_architector_only_and_directory_route_remains_valid(self):
         with patch.object(arch, "_hardware", return_value={"role": "Architector", "target": "fixture"}):
@@ -145,6 +147,9 @@ class KernelBenchArchitectorTests(unittest.TestCase):
             self.assertEqual(len(calls), 2)
             self.assertEqual(calls[1]["input"]["start_repair"]["failure"]["stage"], "compile")
             self.assertEqual(calls[1]["input"]["start_repair"]["failed_source"], self.response(82)["source"])
+            for call in calls:
+                self.assertEqual(call["input"]["candidate_constraints"],
+                                 arch.harness.candidate_policy.model_contract())
             self.assertTrue((result.parent/"run_01/architector_attempts/attempt_01/response.json").is_file())
             state = json.loads((result / "start/construction.json").read_text())
             self.assertEqual(len(state["start_attempts"]), 2)
