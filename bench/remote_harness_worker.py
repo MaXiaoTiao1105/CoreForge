@@ -7,6 +7,7 @@ that imports PyTorch or runs the native Harness, and emits one JSON response.
 from __future__ import annotations
 
 import argparse
+import inspect
 import json
 from pathlib import Path
 import shutil
@@ -78,9 +79,10 @@ def evaluate(request):
             return base
 
         try:
-            base = kernelbench_cpu.execute(
-                args, hardware, reserve,
-                allow_slow_candidate=bool(request.get("allow_slow_candidate", False)))
+            execute_kwargs = {}
+            if "allow_slow_candidate" in inspect.signature(kernelbench_cpu.execute).parameters:
+                execute_kwargs["allow_slow_candidate"] = bool(request.get("allow_slow_candidate", False))
+            base = kernelbench_cpu.execute(args, hardware, reserve, **execute_kwargs)
             status = "passed"
         except Exception as exc:
             base = created[-1] if created else None

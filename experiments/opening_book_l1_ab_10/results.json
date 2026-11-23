@@ -1,0 +1,12 @@
+{
+  "status": "completed_partial",
+  "scope": "Architector start only; no SCRS or workflow rounds",
+  "planned_tasks": [10, 40, 50, 82, 97],
+  "planned_cells": 20,
+  "api_generated_remaining_candidates": 18,
+  "api_tokens_remaining_candidates": 245008,
+  "valid_timing_pairs": 1,
+  "valid_treatment_timings": 2,
+  "blocked_or_invalid_tasks": [40, 50, 82, 97],
+  "conclusion": "No Opening Book performance claim; topology and open-route behavior verified, but valid paired evidence is insufficient and mostly blocked by candidate policy/compile/correctness or original-size budgets."
+}
