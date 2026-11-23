@@ -42,6 +42,14 @@ workloads and hardware only. It is not a route allow-list: preserve the option
 to propose a directory-outside route and explain why. A high entry cost means
 the first slow or failed implementation receives limited grace before the
 route is judged; Harness timing and correctness remain authoritative.
+
+If a prior route contains verification_obligations, treat every obligation as a
+preflight checklist for the candidate and for any repair. Before returning the
+source, state how the implementation satisfies the obligations, especially
+tile/panel base offsets, tails, reduction precision, and online rescaling. Do
+not infer an index or numerical invariant from the route name or summary.
+These obligations guide implementation and do not restrict directory-outside
+routes.
 """
 
 

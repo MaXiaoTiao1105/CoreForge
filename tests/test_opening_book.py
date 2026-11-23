@@ -82,7 +82,18 @@ class OpeningBookTests(unittest.TestCase):
         panel = next(row for row in prior["routes"] if row["route_id"] == "packed_panel")
         for field in ("b_panel_reuse", "loop_order", "l2_tile", "packing_cost", "register_vector"):
             self.assertIn(field, panel["structure"])
+        self.assertGreaterEqual(len(panel["verification_obligations"]), 2)
+        self.assertTrue(any("base offset" in item for item in panel["verification_obligations"]))
         self.assertIn("grace_rounds", panel["entry_cost"])
+
+    def test_online_attention_prior_exposes_rescaling_obligation(self):
+        prior = opening_book.prior_for(
+            tasks.contract(97),
+            {"target": "armv8_sve_codex", "profile_id": "fixture", "isa": {"sve": True}},
+            today=date(2026, 11, 23),
+        )
+        online = next(row for row in prior["routes"] if row["route_id"] == "sdpa_online")
+        self.assertTrue(any("running output accumulator" in item for item in online["verification_obligations"]))
 
     def test_stale_mismatched_and_synthetic_evidence_is_downweighted(self):
         catalog = opening_book.load()

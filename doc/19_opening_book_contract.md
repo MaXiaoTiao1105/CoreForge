@@ -25,6 +25,10 @@
 
 目录只在 Architector 冷启动使用。Supervisor 的 `optimization_history`、paired timing ranking、两轮无提升换路和 best 保护保持原逻辑；P3 仍独立开放选路，不读取目录作为白名单。Architector 可以返回目录外路线，且原有开放 `Route` schema 会照常接受。高 entry cost 只提供 `grace_rounds` 线索，实际失败/换路仍由现有 workflow 和 Harness 记录。
 
+## 结构路线的 repair guard
+
+路线摘要不能直接替代实现不变量。`bench/opening_book.py` 会为每条 advisory route 生成 `verification_obligations`，并随 `advisory_route_prior` 传给 Architector；Architector system prompt 要求首次候选和 repair 都逐条检查这些义务。GEMM 条目覆盖 tile/panel base offset、packing 映射、尾块和累加精度；normalization 条目覆盖归约组边界、统计精度和 affine offset；`sdpa_online` 覆盖 running output/sum 的 max-rescale、首中尾 KV block 和最终归一化。它们只减少结构性漏项，仍不改变目录的 advisory 性质；最终正确性、计时和资源结论仍由 Harness 裁决。
+
 ## 离线验收
 
 ```bash

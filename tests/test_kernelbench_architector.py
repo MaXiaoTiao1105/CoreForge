@@ -57,6 +57,17 @@ class KernelBenchArchitectorTests(unittest.TestCase):
         value["algorithm"]["route_id"] = "directory_outside_route"
         self.assertEqual(arch.validate(value, 1).algorithm.route_id, "directory_outside_route")
 
+    def test_opening_book_request_carries_route_verification_obligations(self):
+        with patch.object(arch, "_hardware", return_value={"role": "Architector", "target": "fixture"}):
+            request = arch.request(97, self.environment, evaluation_seconds=30,
+                                   memory_limit_bytes=2**30, cores="0",
+                                   opening_book_enabled=True)
+        prior = request["input"]["advisory_route_prior"]
+        online = next(row for row in prior["routes"] if row["route_id"] == "sdpa_online")
+        self.assertTrue(any("running output accumulator" in item
+                            for item in online["verification_obligations"]))
+        self.assertIn("verification_obligations", request["system"])
+
     def test_output_validation_preserves_custom_route_and_rejects_cross_task(self):
         value = self.response(82)
         parsed = arch.validate(value, 82)

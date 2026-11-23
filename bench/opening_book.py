@@ -26,6 +26,69 @@ REQUIRED_EVIDENCE_FIELDS = {
     "pmu_summary", "repetitions", "observed_at", "max_age_days", "confidence",
 }
 
+# A route summary is useful for choosing a starting point, but it is not enough
+# to make a structurally complex first candidate safe.  These obligations turn
+# the failure-prone parts of a route into explicit model-facing checks.  They
+# are advisory constraints for generation and repair; Harness correctness and
+# timing remain authoritative.
+ROUTE_VERIFICATION_OBLIGATIONS = {
+    "blocked_ikj": [
+        "For every output tile, verify A/B/C base offsets and row/column strides before vectorizing.",
+        "Handle M/N tails with predicates or scalar cleanup and state the accumulation precision.",
+    ],
+    "packed_panel": [
+        "Define packed A/B panel shapes and source-to-packed index maps; verify the current tile's base offset includes its M/N origin.",
+        "Account for packing allocation and copy cost, and test both full tiles and M/N edge tiles.",
+        "Keep accumulator initialization and output stores tied to the same C tile; do not reuse a register tile across unrelated panels.",
+    ],
+    "split_k_partial": [
+        "Define partial-C ownership and the K chunk bounds; verify each partial uses the correct A/B offsets.",
+        "Specify the reduction order and accumulator precision before the final C store.",
+    ],
+    "norm_fused_two_pass": [
+        "Use the tolerance to choose statistics precision; verify sum/sumsq reduction and variance cancellation before converting to output dtype.",
+        "Keep normalized-group boundaries and affine parameter offsets identical in both passes.",
+    ],
+    "norm_single_pass_fused": [
+        "Verify the cached block covers the same normalized group as the statistics and affine pass.",
+        "State the statistics precision and variance stabilization used for the task tolerance.",
+    ],
+    "norm_transposed_layout": [
+        "Map every transpose/reorder index back to the original tensor and verify the final output layout and affine offsets.",
+        "Include reorder workspace and edge handling in the correctness plan.",
+    ],
+    "sdpa_online": [
+        "When a new block maximum is found, rescale both the running output accumulator and running normalization sum by the old/new factors.",
+        "Normalize only after all KV blocks; verify first, middle, last, and partial blocks with the stated tolerance.",
+        "Keep score, value, block, head, and sequence offsets explicit; do not infer contiguity from the route summary alone.",
+    ],
+}
+
+
+def verification_obligations(entry: dict[str, Any]) -> list[str]:
+    """Return deterministic route checks for model generation and repair."""
+    route_id = entry.get("route_id")
+    obligations = ROUTE_VERIFICATION_OBLIGATIONS.get(route_id)
+    if obligations is not None:
+        return list(obligations)
+    family = entry.get("family")
+    if family == "gemm":
+        return [
+            "Verify every matrix view's base offset, stride, tile origin, and tail before emitting vector code.",
+            "State accumulator precision and the cost/shape of any packing or partial-C workspace.",
+        ]
+    if family in {"sdpa_attention", "softmax"}:
+        return [
+            "Verify stable max/sum bookkeeping, block or row tails, and final normalization against the task tolerance.",
+        ]
+    if family == "normalization":
+        return [
+            "Verify reduction-group boundaries, affine offsets, and numerical precision against the task tolerance.",
+        ]
+    return [
+        "State the index/stride and boundary invariants that make the proposed route preserve the exact task contract.",
+    ]
+
 
 class OpeningBookError(ValueError):
     """Raised when the offline catalog violates its small schema."""
@@ -165,6 +228,7 @@ def prior_for(contract: dict[str, Any], hardware: dict[str, Any] | None = None,
         weight, factors = _weight(entry, hardware, today)
         route = {key: entry[key] for key in
                  ("entry_id", "route_id", "workload", "hardware", "structure", "applicability", "entry_cost", "evidence")}
+        route["verification_obligations"] = verification_obligations(entry)
         route["advisory_weight"] = weight
         route["weight_factors"] = factors
         route["exploration_hint"] = "probe_or_reopen" if weight < 0.45 else "eligible_for_cold_start"
