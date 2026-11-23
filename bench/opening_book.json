@@ -1,15 +1,29 @@
 {
   "schema_version": 2,
-  "catalog_id": "opening_book_v2_advisory",
-  "policy": "advisory prior only; this catalog is not a route allow-list and does not replace independent P3 exploration",
+  "catalog_id": "opening_book_v2_l1_taxonomy",
+  "policy": "advisory prior only; typical routes are suggestions, not a finite route allow-list; P3 and Architector may propose any justified route outside the book",
+  "scope_note": "Expanded from opening_book_v2_draft.json to cover the 100-task L1 taxonomy: GEMM/tensor contraction, elementwise activation, normalization, softmax, pooling, reduction, Conv1D/2D/3D/Transpose, SDPA/FlashAttention-style routes, scan, and losses. Route evidence remains explicitly classified and unmeasured draft claims retain null timing fields.",
+  "families": [
+    "gemm",
+    "elementwise_activation",
+    "normalization",
+    "softmax",
+    "pooling",
+    "reduction",
+    "conv2d",
+    "sdpa_attention",
+    "scan",
+    "loss"
+  ],
   "entries": [
     {
-      "entry_id": "gemm-packed-panel",
+      "entry_id": "gemm-blocked_ikj",
       "family": "gemm",
-      "route_id": "packed_panel",
+      "route_id": "blocked_ikj",
       "workload": {
-        "operator": "matmul",
-        "conditions": "dense fp32 row-major; M,N>=128 and K>=64"
+        "operator_family": "gemm",
+        "when": "C = A @ B in fp32, single thread: 2D row-major, batched (Bmm/einsum), or with A/B transposed views (L1/1-18)",
+        "wins_when": "Moderate sizes that fit in cache; skinny or single-row GEMM (M<=8) where packing overhead never amortizes."
       },
       "hardware": {
         "target": "armv8_sve_codex",
@@ -20,29 +34,87 @@
         ]
       },
       "structure": {
-        "b_panel_reuse": "reuse packed B panels across M tiles",
-        "loop_order": "M-tile -> N-tile -> K-panel",
-        "l2_tile": "fit A/B panels and C tile in L2",
-        "packing_cost": "pack A/B once per reusable panel; amortize over K/N",
-        "register_vector": "SVE vectors accumulate a small C micro-tile"
+        "algorithm_summary": "Cache-blocked triple loop (ikj order) with SVE/NEON vectorized innermost row; no explicit packing.",
+        "reuse": "follow route summary and workload guidance; validate with paired timing",
+        "loop_order": "i -> k -> j",
+        "workspace": "route-specific; include allocation and footprint in the plan",
+        "vectorization": "handwritten NEON/SVE or scalar fallback under the candidate policy",
+        "b_panel_reuse": "reuse B within K blocks without explicit packing",
+        "l2_tile": "moderate K/J blocks",
+        "packing_cost": "none",
+        "register_vector": "vectorize contiguous j row"
       },
       "applicability": {
-        "when": "dense square or rectangular GEMM with reusable panels",
-        "avoid_when": "skinny M or one-shot tiny matrices where packing dominates"
+        "when": "Moderate sizes that fit in cache; skinny or single-row GEMM (M<=8) where packing overhead never amortizes.",
+        "avoid_when": "low: usually correct and reasonably fast on the first attempt."
       },
       "entry_cost": {
-        "level": "medium_high",
-        "probe_rounds": 2,
-        "grace_rounds": 1
+        "level": "low",
+        "probe_rounds": 1,
+        "grace_rounds": 0,
+        "note": "low: usually correct and reasonably fast on the first attempt."
       },
       "evidence": {
-        "kind": "real_arm",
-        "source": "proposal_A/opening_book.json aggregate ARM runs; per-entry paired timing not retained",
+        "kind": "engineering_prior",
+        "source": "proposal_A/opening_book_v2_draft.json; per-route paired timing/PMU not retained",
         "paired_speedup": null,
         "absolute_candidate_ns": null,
         "pmu_summary": {
           "status": "unknown",
-          "reason": "aggregate source has no per-entry PMU"
+          "reason": "draft has no per-route PMU record"
+        },
+        "repetitions": 0,
+        "observed_at": "2026-11-20",
+        "max_age_days": 60,
+        "confidence": 0.3
+      }
+    },
+    {
+      "entry_id": "gemm-packed_panel",
+      "family": "gemm",
+      "route_id": "packed_panel",
+      "workload": {
+        "operator_family": "gemm",
+        "when": "C = A @ B in fp32, single thread: 2D row-major, batched (Bmm/einsum), or with A/B transposed views (L1/1-18)",
+        "wins_when": "M,N >= ~128 and K >= ~64 (panel reuse pays off); square or rectangular dense GEMM."
+      },
+      "hardware": {
+        "target": "armv8_sve_codex",
+        "threads": 1,
+        "isa": [
+          "sve",
+          "neon"
+        ]
+      },
+      "structure": {
+        "algorithm_summary": "Pack A/B into blocked panels, then a vectorized microkernel accumulates tiles; packing cost amortized over K/N reuse.",
+        "reuse": "follow route summary and workload guidance; validate with paired timing",
+        "loop_order": "M-tile -> N-tile -> K-panel",
+        "workspace": "route-specific; include allocation and footprint in the plan",
+        "vectorization": "handwritten NEON/SVE or scalar fallback under the candidate policy",
+        "b_panel_reuse": "reuse packed B panels across M tiles",
+        "l2_tile": "fit A/B panels and C tile in L2",
+        "packing_cost": "pack A/B once per reusable panel; amortize over K/N",
+        "register_vector": "SVE/NEON vectors accumulate a small C micro-tile"
+      },
+      "applicability": {
+        "when": "M,N >= ~128 and K >= ~64 (panel reuse pays off); square or rectangular dense GEMM.",
+        "avoid_when": "medium-high: packing layout and edge tiles are easy to get wrong; first attempt is often slower than blocked loops - judge the route after 2-3 rounds, not the first."
+      },
+      "entry_cost": {
+        "level": "high",
+        "probe_rounds": 3,
+        "grace_rounds": 2,
+        "note": "medium-high: packing layout and edge tiles are easy to get wrong; first attempt is often slower than blocked loops - judge the route after 2-3 rounds, not the first."
+      },
+      "evidence": {
+        "kind": "real_arm",
+        "source": "proposal_A/opening_book_v2_draft.json; per-route paired timing/PMU not retained",
+        "paired_speedup": null,
+        "absolute_candidate_ns": null,
+        "pmu_summary": {
+          "status": "unknown",
+          "reason": "draft has no per-route PMU record"
         },
         "repetitions": 0,
         "observed_at": "2026-11-20",
@@ -51,12 +123,13 @@
       }
     },
     {
-      "entry_id": "gemm-blocked-ikj",
+      "entry_id": "gemm-split_k_partial",
       "family": "gemm",
-      "route_id": "blocked_ikj",
+      "route_id": "split_k_partial",
       "workload": {
-        "operator": "matmul",
-        "conditions": "moderate or skinny GEMM; M<=8 favors low setup cost"
+        "operator_family": "gemm",
+        "when": "C = A @ B in fp32, single thread: 2D row-major, batched (Bmm/einsum), or with A/B transposed views (L1/1-18)",
+        "wins_when": "Single-thread with very large K and tiny M, when the K-stream is the bottleneck; two extra passes over C are cheap only if M*N is small."
       },
       "hardware": {
         "target": "armv8_sve_codex",
@@ -67,75 +140,34 @@
         ]
       },
       "structure": {
-        "b_panel_reuse": "reuse B within K blocks without explicit packing",
-        "loop_order": "i -> k -> j",
-        "l2_tile": "moderate K/J blocks",
-        "packing_cost": "none",
-        "register_vector": "vectorize contiguous j row"
-      },
-      "applicability": {
-        "when": "skinny or moderate matrices where packing cannot amortize",
-        "avoid_when": "large dense matrices with repeated B-panel reuse"
-      },
-      "entry_cost": {
-        "level": "low",
-        "probe_rounds": 1,
-        "grace_rounds": 0
-      },
-      "evidence": {
-        "kind": "real_arm",
-        "source": "proposal_A/opening_book.json aggregate ARM runs; per-entry paired timing not retained",
-        "paired_speedup": null,
-        "absolute_candidate_ns": null,
-        "pmu_summary": {
-          "status": "unknown",
-          "reason": "aggregate source has no per-entry PMU"
-        },
-        "repetitions": 0,
-        "observed_at": "2026-11-20",
-        "max_age_days": 90,
-        "confidence": 0.5
-      }
-    },
-    {
-      "entry_id": "gemm-split-k",
-      "family": "gemm",
-      "route_id": "split_k_partial",
-      "workload": {
-        "operator": "matmul",
-        "conditions": "very large K with small C footprint"
-      },
-      "hardware": {
-        "target": "armv8_sve_codex",
-        "threads": 1,
-        "isa": [
-          "sve"
-        ]
-      },
-      "structure": {
-        "b_panel_reuse": "stream K chunks and reduce partial C once",
+        "algorithm_summary": "Partition K into chunks, accumulate partial C per chunk, reduce once at the end.",
+        "reuse": "follow route summary and workload guidance; validate with paired timing",
         "loop_order": "K-chunk -> M/N tile",
+        "workspace": "route-specific; include allocation and footprint in the plan",
+        "vectorization": "handwritten NEON/SVE or scalar fallback under the candidate policy",
+        "b_panel_reuse": "stream K chunks and reduce partial C once",
         "l2_tile": "partial C fits L2",
         "packing_cost": "chunk-local packing",
         "register_vector": "vectorized partial accumulators"
       },
       "applicability": {
-        "when": "K-stream is limiting and M*N is small",
-        "avoid_when": "large C makes partial-sum traffic dominate"
+        "when": "Single-thread with very large K and tiny M, when the K-stream is the bottleneck; two extra passes over C are cheap only if M*N is small.",
+        "avoid_when": "medium: partial-sum traffic doubles the C passes; easy to make it slower than it looks."
       },
       "entry_cost": {
         "level": "medium",
         "probe_rounds": 2,
-        "grace_rounds": 1
+        "grace_rounds": 1,
+        "note": "medium: partial-sum traffic doubles the C passes; easy to make it slower than it looks."
       },
       "evidence": {
         "kind": "engineering_prior",
-        "source": "proposal_A/opening_book.json route hypothesis",
+        "source": "proposal_A/opening_book_v2_draft.json; per-route paired timing/PMU not retained",
         "paired_speedup": null,
         "absolute_candidate_ns": null,
         "pmu_summary": {
           "status": "unknown",
-          "reason": "not separately measured"
+          "reason": "draft has no per-route PMU record"
         },
         "repetitions": 0,
         "observed_at": "2026-11-20",
@@ -144,12 +176,13 @@
       }
     },
     {
-      "entry_id": "conv2d-direct",
-      "family": "conv2d",
-      "route_id": "conv2d_direct",
+      "entry_id": "elementwise_activation-activation_fused_chain",
+      "family": "elementwise_activation",
+      "route_id": "activation_fused_chain",
       "workload": {
-        "operator": "Conv2d",
-        "conditions": "depthwise, grouped, dilated, 1x1, or small spatial extent"
+        "operator_family": "elementwise_activation",
+        "when": "L1/5, L1/19-32, L1/88",
+        "wins_when": "Activation plus scale/bias or other fixed elementwise chains."
       },
       "hardware": {
         "target": "armv8_sve_codex",
@@ -160,60 +193,15 @@
         ]
       },
       "structure": {
-        "window": "direct spatial window",
-        "reuse": "vectorize contiguous channels",
+        "algorithm_summary": "Fuse adjacent elementwise operations and broadcasts into one pass without materializing intermediates.",
+        "reuse": "stream each input once",
+        "loop_order": "outer contiguous tensor stream",
         "workspace": "none",
-        "packing_cost": "none"
+        "vectorization": "handwritten NEON/SVE with scalar tail"
       },
       "applicability": {
-        "when": "avoids im2col memory blowup",
-        "avoid_when": "dense 3x3 with high channel reuse"
-      },
-      "entry_cost": {
-        "level": "low",
-        "probe_rounds": 1,
-        "grace_rounds": 0
-      },
-      "evidence": {
-        "kind": "real_arm",
-        "source": "doc/13_conv2d_attention_results_and_search_review.md aggregate evidence",
-        "paired_speedup": null,
-        "absolute_candidate_ns": null,
-        "pmu_summary": {
-          "status": "unknown",
-          "reason": "entry-level metrics are not retained"
-        },
-        "repetitions": 0,
-        "observed_at": "2026-11-18",
-        "max_age_days": 90,
-        "confidence": 0.5
-      }
-    },
-    {
-      "entry_id": "conv2d-im2col",
-      "family": "conv2d",
-      "route_id": "conv2d_im2col",
-      "workload": {
-        "operator": "Conv2d",
-        "conditions": "dense 3x3; Cin>=128 and spatial output>=14x14"
-      },
-      "hardware": {
-        "target": "armv8_sve_codex",
-        "threads": 1,
-        "isa": [
-          "sve",
-          "neon"
-        ]
-      },
-      "structure": {
-        "window": "implicit or materialized columns",
-        "reuse": "blocked/packed GEMM over channels",
-        "workspace": "columns may be large",
-        "packing_cost": "unfold and pack; must amortize"
-      },
-      "applicability": {
-        "when": "channel mixing dominates and workspace fits",
-        "avoid_when": "depthwise/grouped or memory-constrained cases"
+        "when": "Activation plus scale/bias or other fixed elementwise chains.",
+        "avoid_when": "operators with reductions or matrix products"
       },
       "entry_cost": {
         "level": "medium",
@@ -221,164 +209,28 @@
         "grace_rounds": 1
       },
       "evidence": {
-        "kind": "real_arm",
-        "source": "doc/13_conv2d_attention_results_and_search_review.md aggregate evidence",
-        "paired_speedup": null,
-        "absolute_candidate_ns": null,
-        "pmu_summary": {
-          "status": "unknown",
-          "reason": "entry-level metrics are not retained"
-        },
-        "repetitions": 0,
-        "observed_at": "2026-11-18",
-        "max_age_days": 90,
-        "confidence": 0.5
-      }
-    },
-    {
-      "entry_id": "attention-standard",
-      "family": "sdpa_attention",
-      "route_id": "sdpa_standard",
-      "workload": {
-        "operator": "scaled_dot_product_attention",
-        "conditions": "small score matrix, decode, or score fits L2"
-      },
-      "hardware": {
-        "target": "armv8_sve_codex",
-        "threads": 1,
-        "isa": [
-          "sve",
-          "neon"
-        ]
-      },
-      "structure": {
-        "score_storage": "materialize score blocks",
-        "reuse": "reuse Q/K for V matmul",
-        "workspace": "score matrix",
-        "packing_cost": "low"
-      },
-      "applicability": {
-        "when": "Lq=1 or Lq*Lkv is small",
-        "avoid_when": "long dense prefill where score traffic dominates"
-      },
-      "entry_cost": {
-        "level": "low",
-        "probe_rounds": 1,
-        "grace_rounds": 0
-      },
-      "evidence": {
-        "kind": "real_arm",
-        "source": "doc/13_conv2d_attention_results_and_search_review.md aggregate evidence",
-        "paired_speedup": null,
-        "absolute_candidate_ns": null,
-        "pmu_summary": {
-          "status": "unknown",
-          "reason": "entry-level metrics are not retained"
-        },
-        "repetitions": 0,
-        "observed_at": "2026-11-18",
-        "max_age_days": 90,
-        "confidence": 0.45
-      }
-    },
-    {
-      "entry_id": "attention-online",
-      "family": "sdpa_attention",
-      "route_id": "sdpa_online",
-      "workload": {
-        "operator": "scaled_dot_product_attention",
-        "conditions": "long Lq/Lkv or causal prefill"
-      },
-      "hardware": {
-        "target": "armv8_sve_codex",
-        "threads": 1,
-        "isa": [
-          "sve"
-        ]
-      },
-      "structure": {
-        "score_storage": "never materialize full scores",
-        "reuse": "stream K/V blocks",
-        "l2_tile": "K/V block fits L2",
-        "packing_cost": "online rescaling and block bookkeeping"
-      },
-      "applicability": {
-        "when": "Lq,Lkv>=256 or causal prefill",
-        "avoid_when": "decode or tiny score matrices"
-      },
-      "entry_cost": {
-        "level": "high",
-        "probe_rounds": 3,
-        "grace_rounds": 2
-      },
-      "evidence": {
-        "kind": "real_arm",
-        "source": "doc/13_conv2d_attention_results_and_search_review.md aggregate evidence",
-        "paired_speedup": null,
-        "absolute_candidate_ns": null,
-        "pmu_summary": {
-          "status": "unknown",
-          "reason": "entry-level metrics are not retained"
-        },
-        "repetitions": 0,
-        "observed_at": "2026-11-18",
-        "max_age_days": 90,
-        "confidence": 0.5
-      }
-    },
-    {
-      "entry_id": "pool-direct-window",
-      "family": "pooling",
-      "route_id": "pool_direct_window",
-      "workload": {
-        "operator": "pooling",
-        "conditions": "small, dilated, or low-overlap windows"
-      },
-      "hardware": {
-        "target": "armv8_sve_codex",
-        "threads": 1,
-        "isa": [
-          "sve",
-          "neon"
-        ]
-      },
-      "structure": {
-        "window": "direct dilated window",
-        "reuse": "vectorize channels",
-        "workspace": "none",
-        "packing_cost": "none"
-      },
-      "applicability": {
-        "when": "K<=3 or dilation makes sliding bookkeeping costly",
-        "avoid_when": "large overlapping average windows"
-      },
-      "entry_cost": {
-        "level": "low",
-        "probe_rounds": 1,
-        "grace_rounds": 0
-      },
-      "evidence": {
         "kind": "engineering_prior",
-        "source": "outputs/search_study_report.md synthetic route study",
+        "source": "opening_book_v2_draft.json scope plus L1 inventory grouping; no CoreForge route measurement",
         "paired_speedup": null,
         "absolute_candidate_ns": null,
         "pmu_summary": {
           "status": "unknown",
-          "reason": "synthetic landscape only"
+          "reason": "new L1 family prior"
         },
         "repetitions": 0,
-        "observed_at": "2026-11-20",
-        "max_age_days": 30,
+        "observed_at": "2026-11-23",
+        "max_age_days": 60,
         "confidence": 0.25
       }
     },
     {
-      "entry_id": "reduction-fused",
-      "family": "reduction",
-      "route_id": "reduction_fused_single_pass",
+      "entry_id": "elementwise_activation-activation_fused_vector",
+      "family": "elementwise_activation",
+      "route_id": "activation_fused_vector",
       "workload": {
-        "operator": "loss/reduction",
-        "conditions": "elementwise fp32 reduction to scalar"
+        "operator_family": "elementwise_activation",
+        "when": "L1/5, L1/19-32, L1/88",
+        "wins_when": "ReLU, LeakyReLU, Hardsigmoid, Hardtanh, or simple affine/broadcast elementwise work."
       },
       "hardware": {
         "target": "armv8_sve_codex",
@@ -389,13 +241,15 @@
         ]
       },
       "structure": {
-        "passes": "one fused stream",
-        "reuse": "avoid materializing intermediate tensor",
-        "packing_cost": "none"
+        "algorithm_summary": "One contiguous vector stream for the elementwise activation, preserving the frozen scalar semantics.",
+        "reuse": "stream each input once",
+        "loop_order": "outer contiguous tensor stream",
+        "workspace": "none",
+        "vectorization": "handwritten NEON/SVE with scalar tail"
       },
       "applicability": {
-        "when": "MSE/Huber/KL/Triplet/Hinge style reductions",
-        "avoid_when": "CrossEntropy requiring stable logsumexp and gather"
+        "when": "ReLU, LeakyReLU, Hardsigmoid, Hardtanh, or simple affine/broadcast elementwise work.",
+        "avoid_when": "operators with reductions or matrix products"
       },
       "entry_cost": {
         "level": "low",
@@ -404,12 +258,109 @@
       },
       "evidence": {
         "kind": "engineering_prior",
-        "source": "outputs/search_study_report.md route guidance",
+        "source": "opening_book_v2_draft.json scope plus L1 inventory grouping; no CoreForge route measurement",
         "paired_speedup": null,
         "absolute_candidate_ns": null,
         "pmu_summary": {
           "status": "unknown",
-          "reason": "route guidance, no ARM paired measurement"
+          "reason": "new L1 family prior"
+        },
+        "repetitions": 0,
+        "observed_at": "2026-11-23",
+        "max_age_days": 60,
+        "confidence": 0.25
+      }
+    },
+    {
+      "entry_id": "elementwise_activation-activation_polynomial_vector",
+      "family": "elementwise_activation",
+      "route_id": "activation_polynomial_vector",
+      "workload": {
+        "operator_family": "elementwise_activation",
+        "when": "L1/5, L1/19-32, L1/88",
+        "wins_when": "GELU, SiLU, ELU, SELU, Softplus, Sigmoid, or Tanh when approximation error stays within tolerance."
+      },
+      "hardware": {
+        "target": "armv8_sve_codex",
+        "threads": 1,
+        "isa": [
+          "sve",
+          "neon"
+        ]
+      },
+      "structure": {
+        "algorithm_summary": "Vectorize a handwritten polynomial or stable scalar-math formulation for smooth activations.",
+        "reuse": "stream each input once",
+        "loop_order": "outer contiguous tensor stream",
+        "workspace": "none",
+        "vectorization": "handwritten NEON/SVE with scalar tail"
+      },
+      "applicability": {
+        "when": "GELU, SiLU, ELU, SELU, Softplus, Sigmoid, or Tanh when approximation error stays within tolerance.",
+        "avoid_when": "operators with reductions or matrix products"
+      },
+      "entry_cost": {
+        "level": "medium",
+        "probe_rounds": 2,
+        "grace_rounds": 1
+      },
+      "evidence": {
+        "kind": "engineering_prior",
+        "source": "opening_book_v2_draft.json scope plus L1 inventory grouping; no CoreForge route measurement",
+        "paired_speedup": null,
+        "absolute_candidate_ns": null,
+        "pmu_summary": {
+          "status": "unknown",
+          "reason": "new L1 family prior"
+        },
+        "repetitions": 0,
+        "observed_at": "2026-11-23",
+        "max_age_days": 60,
+        "confidence": 0.25
+      }
+    },
+    {
+      "entry_id": "elementwise_activation-fused_row_stream",
+      "family": "elementwise_activation",
+      "route_id": "fused_row_stream",
+      "workload": {
+        "operator_family": "elementwise_activation",
+        "when": "Elementwise, row-scale, layernorm-class operators",
+        "wins_when": "Always within this family."
+      },
+      "hardware": {
+        "target": "armv8_sve_codex",
+        "threads": 1,
+        "isa": [
+          "sve",
+          "neon"
+        ]
+      },
+      "structure": {
+        "algorithm_summary": "Single-pass vectorized stream over rows with SVE, minimal trips over memory.",
+        "reuse": "follow route summary and workload guidance; validate with paired timing",
+        "loop_order": "route-specific; planner must state the chosen order",
+        "workspace": "route-specific; include allocation and footprint in the plan",
+        "vectorization": "handwritten NEON/SVE or scalar fallback under the candidate policy"
+      },
+      "applicability": {
+        "when": "Always within this family.",
+        "avoid_when": "low."
+      },
+      "entry_cost": {
+        "level": "low",
+        "probe_rounds": 1,
+        "grace_rounds": 0,
+        "note": "low."
+      },
+      "evidence": {
+        "kind": "engineering_prior",
+        "source": "proposal_A/opening_book_v2_draft.json; per-route paired timing/PMU not retained",
+        "paired_speedup": null,
+        "absolute_candidate_ns": null,
+        "pmu_summary": {
+          "status": "unknown",
+          "reason": "draft has no per-route PMU record"
         },
         "repetitions": 0,
         "observed_at": "2026-11-20",
@@ -418,12 +369,13 @@
       }
     },
     {
-      "entry_id": "softmax-rowwise",
-      "family": "softmax",
-      "route_id": "softmax_rows",
+      "entry_id": "normalization-norm_fused_two_pass",
+      "family": "normalization",
+      "route_id": "norm_fused_two_pass",
       "workload": {
-        "operator": "softmax",
-        "conditions": "2D fp32 rows; wide rows favor streaming"
+        "operator_family": "normalization",
+        "when": "BatchNorm/InstanceNorm/GroupNorm/LayerNorm/RMSNorm/L1/L2/Frobenius normalization over given axes, fp32 (L1/33-40)",
+        "wins_when": "Normalized group too large to hold in L1/L2 (e.g. L1/40 normalized_shape=(64,256,256) whole-tensor stats, L1/37/38/39 full-tensor)."
       },
       "hardware": {
         "target": "armv8_sve_codex",
@@ -434,43 +386,192 @@
         ]
       },
       "structure": {
-        "passes": "row max then exp-sum",
-        "reuse": "one contiguous row stream per pass",
-        "workspace": "none",
-        "packing_cost": "none",
-        "register_vector": "SVE reduction over columns"
+        "algorithm_summary": "Pass 1 computes mean/var per normalized group streaming over axes; pass 2 re-streams and applies affine. Two full trips over x but register-safe.",
+        "reuse": "follow route summary and workload guidance; validate with paired timing",
+        "loop_order": "route-specific; planner must state the chosen order",
+        "workspace": "route-specific; include allocation and footprint in the plan",
+        "vectorization": "handwritten NEON/SVE or scalar fallback under the candidate policy"
       },
       "applicability": {
-        "when": "rows are contiguous and columns are moderate or wide",
-        "avoid_when": "very short rows where transpose overhead is proven useful"
+        "when": "Normalized group too large to hold in L1/L2 (e.g. L1/40 normalized_shape=(64,256,256) whole-tensor stats, L1/37/38/39 full-tensor).",
+        "avoid_when": "low."
       },
       "entry_cost": {
         "level": "low",
         "probe_rounds": 1,
-        "grace_rounds": 0
+        "grace_rounds": 0,
+        "note": "low."
       },
       "evidence": {
-        "kind": "real_arm",
-        "source": "proposal_A/opening_book.json aggregate ARM runs; per-entry paired timing not retained",
+        "kind": "engineering_prior",
+        "source": "proposal_A/opening_book_v2_draft.json; per-route paired timing/PMU not retained",
         "paired_speedup": null,
         "absolute_candidate_ns": null,
         "pmu_summary": {
           "status": "unknown",
-          "reason": "aggregate source has no per-entry PMU"
+          "reason": "draft has no per-route PMU record"
+        },
+        "repetitions": 0,
+        "observed_at": "2026-11-20",
+        "max_age_days": 60,
+        "confidence": 0.3
+      }
+    },
+    {
+      "entry_id": "normalization-norm_single_pass_fused",
+      "family": "normalization",
+      "route_id": "norm_single_pass_fused",
+      "workload": {
+        "operator_family": "normalization",
+        "when": "BatchNorm/InstanceNorm/GroupNorm/LayerNorm/RMSNorm/L1/L2/Frobenius normalization over given axes, fp32 (L1/33-40)",
+        "wins_when": "Per-channel/per-instance stats with small spatial extent per group (L1/33 BatchNorm C=64 over 512x512 planes borderline; L1/34/35/36 per-channel)."
+      },
+      "hardware": {
+        "target": "armv8_sve_codex",
+        "threads": 1,
+        "isa": [
+          "sve",
+          "neon"
+        ]
+      },
+      "structure": {
+        "algorithm_summary": "Accumulate sum/sumsq (or Welford) while caching the block in L2, then apply from the cached block - one DRAM trip if the group fits.",
+        "reuse": "follow route summary and workload guidance; validate with paired timing",
+        "loop_order": "route-specific; planner must state the chosen order",
+        "workspace": "route-specific; include allocation and footprint in the plan",
+        "vectorization": "handwritten NEON/SVE or scalar fallback under the candidate policy"
+      },
+      "applicability": {
+        "when": "Per-channel/per-instance stats with small spatial extent per group (L1/33 BatchNorm C=64 over 512x512 planes borderline; L1/34/35/36 per-channel).",
+        "avoid_when": "medium: cache blocking decides whether this actually makes one trip or silently two."
+      },
+      "entry_cost": {
+        "level": "medium",
+        "probe_rounds": 2,
+        "grace_rounds": 1,
+        "note": "medium: cache blocking decides whether this actually makes one trip or silently two."
+      },
+      "evidence": {
+        "kind": "engineering_prior",
+        "source": "proposal_A/opening_book_v2_draft.json; per-route paired timing/PMU not retained",
+        "paired_speedup": null,
+        "absolute_candidate_ns": null,
+        "pmu_summary": {
+          "status": "unknown",
+          "reason": "draft has no per-route PMU record"
+        },
+        "repetitions": 0,
+        "observed_at": "2026-11-20",
+        "max_age_days": 60,
+        "confidence": 0.3
+      }
+    },
+    {
+      "entry_id": "normalization-norm_transposed_layout",
+      "family": "normalization",
+      "route_id": "norm_transposed_layout",
+      "workload": {
+        "operator_family": "normalization",
+        "when": "BatchNorm/InstanceNorm/GroupNorm/LayerNorm/RMSNorm/L1/L2/Frobenius normalization over given axes, fp32 (L1/33-40)",
+        "wins_when": "Reduction axis is the slowest-striding dim (L1/36 RMSNorm dim=1 on NCHW is stride-hostile)."
+      },
+      "hardware": {
+        "target": "armv8_sve_codex",
+        "threads": 1,
+        "isa": [
+          "sve",
+          "neon"
+        ]
+      },
+      "structure": {
+        "algorithm_summary": "Reorder/channel-block so the reduction axis is contiguous (e.g. NHWC for channel stats).",
+        "reuse": "follow route summary and workload guidance; validate with paired timing",
+        "loop_order": "route-specific; planner must state the chosen order",
+        "workspace": "route-specific; include allocation and footprint in the plan",
+        "vectorization": "handwritten NEON/SVE or scalar fallback under the candidate policy"
+      },
+      "applicability": {
+        "when": "Reduction axis is the slowest-striding dim (L1/36 RMSNorm dim=1 on NCHW is stride-hostile).",
+        "avoid_when": "medium-high: the transpose pass itself costs a full trip; only wins if the apply pass is long enough to amortize."
+      },
+      "entry_cost": {
+        "level": "high",
+        "probe_rounds": 3,
+        "grace_rounds": 2,
+        "note": "medium-high: the transpose pass itself costs a full trip; only wins if the apply pass is long enough to amortize."
+      },
+      "evidence": {
+        "kind": "engineering_prior",
+        "source": "proposal_A/opening_book_v2_draft.json; per-route paired timing/PMU not retained",
+        "paired_speedup": null,
+        "absolute_candidate_ns": null,
+        "pmu_summary": {
+          "status": "unknown",
+          "reason": "draft has no per-route PMU record"
+        },
+        "repetitions": 0,
+        "observed_at": "2026-11-20",
+        "max_age_days": 60,
+        "confidence": 0.3
+      }
+    },
+    {
+      "entry_id": "softmax-softmax_cross_rows",
+      "family": "softmax",
+      "route_id": "softmax_cross_rows",
+      "workload": {
+        "operator_family": "softmax",
+        "when": "Y = softmax(X, dim=1) on 2D fp32 rows",
+        "wins_when": "Rare: only when rows are so short (<=64) that per-row fixed costs dominate."
+      },
+      "hardware": {
+        "target": "armv8_sve_codex",
+        "threads": 1,
+        "isa": [
+          "sve",
+          "neon"
+        ]
+      },
+      "structure": {
+        "algorithm_summary": "Transpose/blocked across rows to vectorize very short rows.",
+        "reuse": "follow route summary and workload guidance; validate with paired timing",
+        "loop_order": "route-specific; planner must state the chosen order",
+        "workspace": "route-specific; include allocation and footprint in the plan",
+        "vectorization": "handwritten NEON/SVE or scalar fallback under the candidate policy"
+      },
+      "applicability": {
+        "when": "Rare: only when rows are so short (<=64) that per-row fixed costs dominate.",
+        "avoid_when": "medium: transpose traffic usually eats the gain."
+      },
+      "entry_cost": {
+        "level": "medium",
+        "probe_rounds": 2,
+        "grace_rounds": 1,
+        "note": "medium: transpose traffic usually eats the gain."
+      },
+      "evidence": {
+        "kind": "real_arm",
+        "source": "proposal_A/opening_book_v2_draft.json; per-route paired timing/PMU not retained",
+        "paired_speedup": null,
+        "absolute_candidate_ns": null,
+        "pmu_summary": {
+          "status": "unknown",
+          "reason": "draft has no per-route PMU record"
         },
         "repetitions": 0,
         "observed_at": "2026-11-20",
         "max_age_days": 90,
-        "confidence": 0.45
+        "confidence": 0.55
       }
     },
     {
-      "entry_id": "rowwise-fused-stream",
-      "family": "rowwise_bandwidth",
-      "route_id": "fused_row_stream",
+      "entry_id": "softmax-softmax_rows",
+      "family": "softmax",
+      "route_id": "softmax_rows",
       "workload": {
-        "operator": "elementwise/row-scale/layernorm",
-        "conditions": "single-pass row stream with fixed fp32 semantics"
+        "operator_family": "softmax",
+        "when": "Y = softmax(X, dim=1) on 2D fp32 rows",
+        "wins_when": "Almost always on CPU; especially wide rows (>=1000 columns) where streaming dominates."
       },
       "hardware": {
         "target": "armv8_sve_codex",
@@ -481,32 +582,817 @@
         ]
       },
       "structure": {
-        "passes": "fused single pass",
-        "reuse": "stream each row once",
-        "workspace": "none",
-        "packing_cost": "none",
-        "register_vector": "SVE contiguous vector loop"
+        "algorithm_summary": "Per-row vectorized two-pass (row max, exp-sum) with SVE reduction; wide rows processed in column blocks to stay cache-resident.",
+        "reuse": "follow route summary and workload guidance; validate with paired timing",
+        "loop_order": "route-specific; planner must state the chosen order",
+        "workspace": "route-specific; include allocation and footprint in the plan",
+        "vectorization": "handwritten NEON/SVE or scalar fallback under the candidate policy"
       },
       "applicability": {
-        "when": "bandwidth-bound rowwise operators",
-        "avoid_when": "operator has a real reduction or matrix product"
+        "when": "Almost always on CPU; especially wide rows (>=1000 columns) where streaming dominates.",
+        "avoid_when": "low."
       },
       "entry_cost": {
         "level": "low",
         "probe_rounds": 1,
-        "grace_rounds": 0
+        "grace_rounds": 0,
+        "note": "low."
       },
       "evidence": {
-        "kind": "engineering_prior",
-        "source": "doc/18_kernelbench_l1_hardware_aware_workflow_plan.md route guidance",
+        "kind": "real_arm",
+        "source": "proposal_A/opening_book_v2_draft.json; per-route paired timing/PMU not retained",
         "paired_speedup": null,
         "absolute_candidate_ns": null,
         "pmu_summary": {
           "status": "unknown",
-          "reason": "no per-entry paired measurement"
+          "reason": "draft has no per-route PMU record"
         },
         "repetitions": 0,
-        "observed_at": "2026-11-22",
+        "observed_at": "2026-11-20",
+        "max_age_days": 90,
+        "confidence": 0.55
+      }
+    },
+    {
+      "entry_id": "pooling-pool_direct_window",
+      "family": "pooling",
+      "route_id": "pool_direct_window",
+      "workload": {
+        "operator_family": "pooling",
+        "when": "MaxPool/AvgPool 1D/2D/3D with kernel/stride/pad/dilation variants (L1/41-46)",
+        "wins_when": "Small kernels (K<=3) or dilated/odd geometry where running-window bookkeeping costs more than it saves; depthwise-like channel independence."
+      },
+      "hardware": {
+        "target": "armv8_sve_codex",
+        "threads": 1,
+        "isa": [
+          "sve",
+          "neon"
+        ]
+      },
+      "structure": {
+        "algorithm_summary": "Per output pixel, loop the (dilated) window, vectorize over channels; max via ifmax-select, avg via FMA accumulation.",
+        "reuse": "follow route summary and workload guidance; validate with paired timing",
+        "loop_order": "route-specific; planner must state the chosen order",
+        "workspace": "route-specific; include allocation and footprint in the plan",
+        "vectorization": "handwritten NEON/SVE or scalar fallback under the candidate policy"
+      },
+      "applicability": {
+        "when": "Small kernels (K<=3) or dilated/odd geometry where running-window bookkeeping costs more than it saves; depthwise-like channel independence.",
+        "avoid_when": "low."
+      },
+      "entry_cost": {
+        "level": "low",
+        "probe_rounds": 1,
+        "grace_rounds": 0,
+        "note": "low."
+      },
+      "evidence": {
+        "kind": "engineering_prior",
+        "source": "proposal_A/opening_book_v2_draft.json; per-route paired timing/PMU not retained",
+        "paired_speedup": null,
+        "absolute_candidate_ns": null,
+        "pmu_summary": {
+          "status": "unknown",
+          "reason": "draft has no per-route PMU record"
+        },
+        "repetitions": 0,
+        "observed_at": "2026-11-20",
+        "max_age_days": 60,
+        "confidence": 0.3
+      }
+    },
+    {
+      "entry_id": "pooling-pool_running_window",
+      "family": "pooling",
+      "route_id": "pool_running_window",
+      "workload": {
+        "operator_family": "pooling",
+        "when": "MaxPool/AvgPool 1D/2D/3D with kernel/stride/pad/dilation variants (L1/41-46)",
+        "wins_when": "Large K with S<K overlap (L1/41/44 K=8 S=1: 8x redundant work in direct form); avg is trivially safe, max needs care with ties/eviction."
+      },
+      "hardware": {
+        "target": "armv8_sve_codex",
+        "threads": 1,
+        "isa": [
+          "sve",
+          "neon"
+        ]
+      },
+      "structure": {
+        "algorithm_summary": "Sliding-window running sum (avg) or per-position candidate list (max) amortizing overlap between adjacent windows.",
+        "reuse": "follow route summary and workload guidance; validate with paired timing",
+        "loop_order": "route-specific; planner must state the chosen order",
+        "workspace": "route-specific; include allocation and footprint in the plan",
+        "vectorization": "handwritten NEON/SVE or scalar fallback under the candidate policy"
+      },
+      "applicability": {
+        "when": "Large K with S<K overlap (L1/41/44 K=8 S=1: 8x redundant work in direct form); avg is trivially safe, max needs care with ties/eviction.",
+        "avoid_when": "medium: boundary (padding) handling and count_include_pad divisor are the classic error sources."
+      },
+      "entry_cost": {
+        "level": "medium",
+        "probe_rounds": 2,
+        "grace_rounds": 1,
+        "note": "medium: boundary (padding) handling and count_include_pad divisor are the classic error sources."
+      },
+      "evidence": {
+        "kind": "engineering_prior",
+        "source": "proposal_A/opening_book_v2_draft.json; per-route paired timing/PMU not retained",
+        "paired_speedup": null,
+        "absolute_candidate_ns": null,
+        "pmu_summary": {
+          "status": "unknown",
+          "reason": "draft has no per-route PMU record"
+        },
+        "repetitions": 0,
+        "observed_at": "2026-11-20",
+        "max_age_days": 60,
+        "confidence": 0.3
+      }
+    },
+    {
+      "entry_id": "reduction-reduce_contiguous_stream",
+      "family": "reduction",
+      "route_id": "reduce_contiguous_stream",
+      "workload": {
+        "operator_family": "reduction",
+        "when": "sum/mean/max/min/argmax/argmin over one dim of a 3D tensor, fp32/int64 out (L1/47-53)",
+        "wins_when": "Reduction over last dim, or any dim after blocking makes reads contiguous."
+      },
+      "hardware": {
+        "target": "armv8_sve_codex",
+        "threads": 1,
+        "isa": [
+          "sve",
+          "neon"
+        ]
+      },
+      "structure": {
+        "algorithm_summary": "Vectorized reduction along the contiguous axis, one output element per outer index; SVE reduction intrinsics.",
+        "reuse": "follow route summary and workload guidance; validate with paired timing",
+        "loop_order": "route-specific; planner must state the chosen order",
+        "workspace": "route-specific; include allocation and footprint in the plan",
+        "vectorization": "handwritten NEON/SVE or scalar fallback under the candidate policy"
+      },
+      "applicability": {
+        "when": "Reduction over last dim, or any dim after blocking makes reads contiguous.",
+        "avoid_when": "low."
+      },
+      "entry_cost": {
+        "level": "low",
+        "probe_rounds": 1,
+        "grace_rounds": 0,
+        "note": "low."
+      },
+      "evidence": {
+        "kind": "engineering_prior",
+        "source": "proposal_A/opening_book_v2_draft.json; per-route paired timing/PMU not retained",
+        "paired_speedup": null,
+        "absolute_candidate_ns": null,
+        "pmu_summary": {
+          "status": "unknown",
+          "reason": "draft has no per-route PMU record"
+        },
+        "repetitions": 0,
+        "observed_at": "2026-11-20",
+        "max_age_days": 60,
+        "confidence": 0.3
+      }
+    },
+    {
+      "entry_id": "reduction-reduce_strided_blocked",
+      "family": "reduction",
+      "route_id": "reduce_strided_blocked",
+      "workload": {
+        "operator_family": "reduction",
+        "when": "sum/mean/max/min/argmax/argmin over one dim of a 3D tensor, fp32/int64 out (L1/47-53)",
+        "wins_when": "Reduction over a non-contiguous middle dim with large inner extent (the L1/47-49/51-53 shape [128,4096,4095] dim=1)."
+      },
+      "hardware": {
+        "target": "armv8_sve_codex",
+        "threads": 1,
+        "isa": [
+          "sve",
+          "neon"
+        ]
+      },
+      "structure": {
+        "algorithm_summary": "Reorder iteration: fix a contiguous slab of the inner dim in cache, sweep the middle (reduced) dim across it, accumulate partial results.",
+        "reuse": "follow route summary and workload guidance; validate with paired timing",
+        "loop_order": "route-specific; planner must state the chosen order",
+        "workspace": "route-specific; include allocation and footprint in the plan",
+        "vectorization": "handwritten NEON/SVE or scalar fallback under the candidate policy"
+      },
+      "applicability": {
+        "when": "Reduction over a non-contiguous middle dim with large inner extent (the L1/47-49/51-53 shape [128,4096,4095] dim=1).",
+        "avoid_when": "medium: partial-result layout and the final combine pass are easy to get wrong; expect 1-2 retries."
+      },
+      "entry_cost": {
+        "level": "medium",
+        "probe_rounds": 2,
+        "grace_rounds": 1,
+        "note": "medium: partial-result layout and the final combine pass are easy to get wrong; expect 1-2 retries."
+      },
+      "evidence": {
+        "kind": "engineering_prior",
+        "source": "proposal_A/opening_book_v2_draft.json; per-route paired timing/PMU not retained",
+        "paired_speedup": null,
+        "absolute_candidate_ns": null,
+        "pmu_summary": {
+          "status": "unknown",
+          "reason": "draft has no per-route PMU record"
+        },
+        "repetitions": 0,
+        "observed_at": "2026-11-20",
+        "max_age_days": 60,
+        "confidence": 0.3
+      }
+    },
+    {
+      "entry_id": "sdpa_attention-sdpa_gqa_compact",
+      "family": "sdpa_attention",
+      "route_id": "sdpa_gqa_compact",
+      "workload": {
+        "operator_family": "sdpa_attention",
+        "when": "O = softmax(QK^T / sqrt(D) + M) V, BHLD fp32, single thread",
+        "wins_when": "GQA (Hkv < Hq); avoids 4x copy blowup of expanded KV."
+      },
+      "hardware": {
+        "target": "armv8_sve_codex",
+        "threads": 1,
+        "isa": [
+          "sve",
+          "neon"
+        ]
+      },
+      "structure": {
+        "algorithm_summary": "For grouped-query attention: iterate KV heads once, serve all query heads sharing each KV head without expanding K/V.",
+        "reuse": "follow route summary and workload guidance; validate with paired timing",
+        "loop_order": "route-specific; planner must state the chosen order",
+        "workspace": "route-specific; include allocation and footprint in the plan",
+        "vectorization": "handwritten NEON/SVE or scalar fallback under the candidate policy"
+      },
+      "applicability": {
+        "when": "GQA (Hkv < Hq); avoids 4x copy blowup of expanded KV.",
+        "avoid_when": "medium."
+      },
+      "entry_cost": {
+        "level": "medium",
+        "probe_rounds": 2,
+        "grace_rounds": 1,
+        "note": "medium."
+      },
+      "evidence": {
+        "kind": "real_arm",
+        "source": "proposal_A/opening_book_v2_draft.json; per-route paired timing/PMU not retained",
+        "paired_speedup": null,
+        "absolute_candidate_ns": null,
+        "pmu_summary": {
+          "status": "unknown",
+          "reason": "draft has no per-route PMU record"
+        },
+        "repetitions": 0,
+        "observed_at": "2026-11-20",
+        "max_age_days": 90,
+        "confidence": 0.55
+      }
+    },
+    {
+      "entry_id": "sdpa_attention-sdpa_online",
+      "family": "sdpa_attention",
+      "route_id": "sdpa_online",
+      "workload": {
+        "operator_family": "sdpa_attention",
+        "when": "O = softmax(QK^T / sqrt(D) + M) V, BHLD fp32, single thread",
+        "wins_when": "Dense Lq,Lkv >= ~256 or causal prefill (skips half the score matrix); K/V blocks stay L2-resident."
+      },
+      "hardware": {
+        "target": "armv8_sve_codex",
+        "threads": 1,
+        "isa": [
+          "sve",
+          "neon"
+        ]
+      },
+      "structure": {
+        "algorithm_summary": "K/V-blocked online softmax (flash-style): stream KV in blocks, keep running max/sum, never materialize scores.",
+        "reuse": "follow route summary and workload guidance; validate with paired timing",
+        "loop_order": "route-specific; planner must state the chosen order",
+        "workspace": "route-specific; include allocation and footprint in the plan",
+        "vectorization": "handwritten NEON/SVE or scalar fallback under the candidate policy"
+      },
+      "applicability": {
+        "when": "Dense Lq,Lkv >= ~256 or causal prefill (skips half the score matrix); K/V blocks stay L2-resident.",
+        "avoid_when": "high: online rescaling and block bookkeeping make the first version often slower than standard - judge after 2-3 rounds."
+      },
+      "entry_cost": {
+        "level": "high",
+        "probe_rounds": 3,
+        "grace_rounds": 2,
+        "note": "high: online rescaling and block bookkeeping make the first version often slower than standard - judge after 2-3 rounds."
+      },
+      "evidence": {
+        "kind": "real_arm",
+        "source": "proposal_A/opening_book_v2_draft.json; per-route paired timing/PMU not retained",
+        "paired_speedup": null,
+        "absolute_candidate_ns": null,
+        "pmu_summary": {
+          "status": "unknown",
+          "reason": "draft has no per-route PMU record"
+        },
+        "repetitions": 0,
+        "observed_at": "2026-11-20",
+        "max_age_days": 90,
+        "confidence": 0.55
+      }
+    },
+    {
+      "entry_id": "sdpa_attention-sdpa_split_kv",
+      "family": "sdpa_attention",
+      "route_id": "sdpa_split_kv",
+      "workload": {
+        "operator_family": "sdpa_attention",
+        "when": "O = softmax(QK^T / sqrt(D) + M) V, BHLD fp32, single thread",
+        "wins_when": "Multi-thread parallelism over KV; rarely wins single-thread at current sizes."
+      },
+      "hardware": {
+        "target": "armv8_sve_codex",
+        "threads": 1,
+        "isa": [
+          "sve",
+          "neon"
+        ]
+      },
+      "structure": {
+        "algorithm_summary": "Split KV into chunks, compute partial attention, merge with log-sum-exp.",
+        "reuse": "follow route summary and workload guidance; validate with paired timing",
+        "loop_order": "route-specific; planner must state the chosen order",
+        "workspace": "route-specific; include allocation and footprint in the plan",
+        "vectorization": "handwritten NEON/SVE or scalar fallback under the candidate policy"
+      },
+      "applicability": {
+        "when": "Multi-thread parallelism over KV; rarely wins single-thread at current sizes.",
+        "avoid_when": "medium."
+      },
+      "entry_cost": {
+        "level": "medium",
+        "probe_rounds": 2,
+        "grace_rounds": 1,
+        "note": "medium."
+      },
+      "evidence": {
+        "kind": "engineering_prior",
+        "source": "proposal_A/opening_book_v2_draft.json; per-route paired timing/PMU not retained",
+        "paired_speedup": null,
+        "absolute_candidate_ns": null,
+        "pmu_summary": {
+          "status": "unknown",
+          "reason": "draft has no per-route PMU record"
+        },
+        "repetitions": 0,
+        "observed_at": "2026-11-20",
+        "max_age_days": 60,
+        "confidence": 0.3
+      }
+    },
+    {
+      "entry_id": "sdpa_attention-sdpa_standard",
+      "family": "sdpa_attention",
+      "route_id": "sdpa_standard",
+      "workload": {
+        "operator_family": "sdpa_attention",
+        "when": "O = softmax(QK^T / sqrt(D) + M) V, BHLD fp32, single thread",
+        "wins_when": "Small heads, Lq=1 decode, or scores that fit in L2 (Lq*Lkv small); simplest correct route."
+      },
+      "hardware": {
+        "target": "armv8_sve_codex",
+        "threads": 1,
+        "isa": [
+          "sve",
+          "neon"
+        ]
+      },
+      "structure": {
+        "algorithm_summary": "Materialize the score matrix per head (or per head-block), softmax it, then one more matmul.",
+        "reuse": "follow route summary and workload guidance; validate with paired timing",
+        "loop_order": "route-specific; planner must state the chosen order",
+        "workspace": "route-specific; include allocation and footprint in the plan",
+        "vectorization": "handwritten NEON/SVE or scalar fallback under the candidate policy"
+      },
+      "applicability": {
+        "when": "Small heads, Lq=1 decode, or scores that fit in L2 (Lq*Lkv small); simplest correct route.",
+        "avoid_when": "low."
+      },
+      "entry_cost": {
+        "level": "low",
+        "probe_rounds": 1,
+        "grace_rounds": 0,
+        "note": "low."
+      },
+      "evidence": {
+        "kind": "real_arm",
+        "source": "proposal_A/opening_book_v2_draft.json; per-route paired timing/PMU not retained",
+        "paired_speedup": null,
+        "absolute_candidate_ns": null,
+        "pmu_summary": {
+          "status": "unknown",
+          "reason": "draft has no per-route PMU record"
+        },
+        "repetitions": 0,
+        "observed_at": "2026-11-20",
+        "max_age_days": 90,
+        "confidence": 0.55
+      }
+    },
+    {
+      "entry_id": "scan-scan_blocked_two_level",
+      "family": "scan",
+      "route_id": "scan_blocked_two_level",
+      "workload": {
+        "operator_family": "scan",
+        "when": "cumsum/cumprod/reverse-cumsum/exclusive/masked-cumsum along dim=1 of [32768,32768] (L1/89-93)",
+        "wins_when": "Same as serial but with better vectorization on the in-chunk prefix; effectively always >= serial, choose if implementation stays exact."
+      },
+      "hardware": {
+        "target": "armv8_sve_codex",
+        "threads": 1,
+        "isa": [
+          "sve",
+          "neon"
+        ]
+      },
+      "structure": {
+        "algorithm_summary": "Split each row into cache-resident chunks; vectorized in-chunk prefix, then sequential carry across chunks.",
+        "reuse": "follow route summary and workload guidance; validate with paired timing",
+        "loop_order": "route-specific; planner must state the chosen order",
+        "workspace": "route-specific; include allocation and footprint in the plan",
+        "vectorization": "handwritten NEON/SVE or scalar fallback under the candidate policy"
+      },
+      "applicability": {
+        "when": "Same as serial but with better vectorization on the in-chunk prefix; effectively always >= serial, choose if implementation stays exact.",
+        "avoid_when": "medium: carry bookkeeping and exact FP associativity vs reference (torch uses pairwise/serial?) - validate bit-tolerance early."
+      },
+      "entry_cost": {
+        "level": "medium",
+        "probe_rounds": 2,
+        "grace_rounds": 1,
+        "note": "medium: carry bookkeeping and exact FP associativity vs reference (torch uses pairwise/serial?) - validate bit-tolerance early."
+      },
+      "evidence": {
+        "kind": "engineering_prior",
+        "source": "proposal_A/opening_book_v2_draft.json; per-route paired timing/PMU not retained",
+        "paired_speedup": null,
+        "absolute_candidate_ns": null,
+        "pmu_summary": {
+          "status": "unknown",
+          "reason": "draft has no per-route PMU record"
+        },
+        "repetitions": 0,
+        "observed_at": "2026-11-20",
+        "max_age_days": 60,
+        "confidence": 0.3
+      }
+    },
+    {
+      "entry_id": "scan-scan_serial_per_row",
+      "family": "scan",
+      "route_id": "scan_serial_per_row",
+      "workload": {
+        "operator_family": "scan",
+        "when": "cumsum/cumprod/reverse-cumsum/exclusive/masked-cumsum along dim=1 of [32768,32768] (L1/89-93)",
+        "wins_when": "Default; bandwidth-bound at 32768-wide rows and simplest to make exactly match torch accumulation order."
+      },
+      "hardware": {
+        "target": "armv8_sve_codex",
+        "threads": 1,
+        "isa": [
+          "sve",
+          "neon"
+        ]
+      },
+      "structure": {
+        "algorithm_summary": "One pass per row, running accumulator, vectorized where the dependency allows (cumsum: vector prefix within chunks + carry).",
+        "reuse": "follow route summary and workload guidance; validate with paired timing",
+        "loop_order": "route-specific; planner must state the chosen order",
+        "workspace": "route-specific; include allocation and footprint in the plan",
+        "vectorization": "handwritten NEON/SVE or scalar fallback under the candidate policy"
+      },
+      "applicability": {
+        "when": "Default; bandwidth-bound at 32768-wide rows and simplest to make exactly match torch accumulation order.",
+        "avoid_when": "low."
+      },
+      "entry_cost": {
+        "level": "low",
+        "probe_rounds": 1,
+        "grace_rounds": 0,
+        "note": "low."
+      },
+      "evidence": {
+        "kind": "engineering_prior",
+        "source": "proposal_A/opening_book_v2_draft.json; per-route paired timing/PMU not retained",
+        "paired_speedup": null,
+        "absolute_candidate_ns": null,
+        "pmu_summary": {
+          "status": "unknown",
+          "reason": "draft has no per-route PMU record"
+        },
+        "repetitions": 0,
+        "observed_at": "2026-11-20",
+        "max_age_days": 60,
+        "confidence": 0.3
+      }
+    },
+    {
+      "entry_id": "loss-loss_ce_fused_logsumexp",
+      "family": "loss",
+      "route_id": "loss_ce_fused_logsumexp",
+      "workload": {
+        "operator_family": "loss",
+        "when": "MSE/CrossEntropy/SmoothL1/KLDiv/TripletMargin/Hinge reductions to scalar, fp32 (L1/94-100)",
+        "wins_when": "L1/95 (32768x4096): avoids a full second tensor of log-probs; the fusion is the entire win."
+      },
+      "hardware": {
+        "target": "armv8_sve_codex",
+        "threads": 1,
+        "isa": [
+          "sve",
+          "neon"
+        ]
+      },
+      "structure": {
+        "algorithm_summary": "CrossEntropy without materializing log_probs: per row compute max, exp-sum, then gather target logit; combine into -logit_target + logsumexp - log(B).",
+        "reuse": "follow route summary and workload guidance; validate with paired timing",
+        "loop_order": "route-specific; planner must state the chosen order",
+        "workspace": "route-specific; include allocation and footprint in the plan",
+        "vectorization": "handwritten NEON/SVE or scalar fallback under the candidate policy"
+      },
+      "applicability": {
+        "when": "L1/95 (32768x4096): avoids a full second tensor of log-probs; the fusion is the entire win.",
+        "avoid_when": "medium: numeric stability (max subtraction) and int64 gather indexing; small shapes - just do it right the first time."
+      },
+      "entry_cost": {
+        "level": "medium",
+        "probe_rounds": 2,
+        "grace_rounds": 1,
+        "note": "medium: numeric stability (max subtraction) and int64 gather indexing; small shapes - just do it right the first time."
+      },
+      "evidence": {
+        "kind": "engineering_prior",
+        "source": "proposal_A/opening_book_v2_draft.json; per-route paired timing/PMU not retained",
+        "paired_speedup": null,
+        "absolute_candidate_ns": null,
+        "pmu_summary": {
+          "status": "unknown",
+          "reason": "draft has no per-route PMU record"
+        },
+        "repetitions": 0,
+        "observed_at": "2026-11-20",
+        "max_age_days": 60,
+        "confidence": 0.3
+      }
+    },
+    {
+      "entry_id": "loss-loss_fused_single_pass",
+      "family": "loss",
+      "route_id": "loss_fused_single_pass",
+      "workload": {
+        "operator_family": "loss",
+        "when": "MSE/CrossEntropy/SmoothL1/KLDiv/TripletMargin/Hinge reductions to scalar, fp32 (L1/94-100)",
+        "wins_when": "MSE/Huber/KL/TripletMargin/Hinge - all of them; this family is effectively 免搜."
+      },
+      "hardware": {
+        "target": "armv8_sve_codex",
+        "threads": 1,
+        "isa": [
+          "sve",
+          "neon"
+        ]
+      },
+      "structure": {
+        "algorithm_summary": "Stream once: compute per-element term and accumulate the running sum (pairwise-chunked accumulation for accuracy); output scalar.",
+        "reuse": "follow route summary and workload guidance; validate with paired timing",
+        "loop_order": "route-specific; planner must state the chosen order",
+        "workspace": "route-specific; include allocation and footprint in the plan",
+        "vectorization": "handwritten NEON/SVE or scalar fallback under the candidate policy"
+      },
+      "applicability": {
+        "when": "MSE/Huber/KL/TripletMargin/Hinge - all of them; this family is effectively 免搜.",
+        "avoid_when": "low."
+      },
+      "entry_cost": {
+        "level": "low",
+        "probe_rounds": 1,
+        "grace_rounds": 0,
+        "note": "low."
+      },
+      "evidence": {
+        "kind": "engineering_prior",
+        "source": "proposal_A/opening_book_v2_draft.json; per-route paired timing/PMU not retained",
+        "paired_speedup": null,
+        "absolute_candidate_ns": null,
+        "pmu_summary": {
+          "status": "unknown",
+          "reason": "draft has no per-route PMU record"
+        },
+        "repetitions": 0,
+        "observed_at": "2026-11-20",
+        "max_age_days": 60,
+        "confidence": 0.3
+      }
+    },
+    {
+      "entry_id": "conv2d-conv2d_direct",
+      "family": "conv2d",
+      "route_id": "conv2d_direct",
+      "workload": {
+        "operator_family": "conv2d",
+        "when": "PyTorch Conv1D/2D/3D forward and ConvTranspose, NCHW fp32, single thread",
+        "wins_when": "Depthwise (groups=C), grouped or dilated convs, small spatial extents, or 1x1 kernels; anywhere im2col memory blowup is not amortized."
+      },
+      "hardware": {
+        "target": "armv8_sve_codex",
+        "threads": 1,
+        "isa": [
+          "sve",
+          "neon"
+        ]
+      },
+      "structure": {
+        "algorithm_summary": "Direct spatial-window accumulation per output pixel, vectorized over channels.",
+        "reuse": "follow route summary and workload guidance; validate with paired timing",
+        "loop_order": "route-specific; planner must state the chosen order",
+        "workspace": "route-specific; include allocation and footprint in the plan",
+        "vectorization": "handwritten NEON/SVE or scalar fallback under the candidate policy"
+      },
+      "applicability": {
+        "when": "Depthwise (groups=C), grouped or dilated convs, small spatial extents, or 1x1 kernels; anywhere im2col memory blowup is not amortized.",
+        "avoid_when": "low."
+      },
+      "entry_cost": {
+        "level": "low",
+        "probe_rounds": 1,
+        "grace_rounds": 0,
+        "note": "low."
+      },
+      "evidence": {
+        "kind": "real_arm",
+        "source": "proposal_A/opening_book_v2_draft.json; per-route paired timing/PMU not retained",
+        "paired_speedup": null,
+        "absolute_candidate_ns": null,
+        "pmu_summary": {
+          "status": "unknown",
+          "reason": "draft has no per-route PMU record"
+        },
+        "repetitions": 0,
+        "observed_at": "2026-11-20",
+        "max_age_days": 90,
+        "confidence": 0.55
+      }
+    },
+    {
+      "entry_id": "conv2d-conv2d_im2col",
+      "family": "conv2d",
+      "route_id": "conv2d_im2col",
+      "workload": {
+        "operator_family": "conv2d",
+        "when": "PyTorch Conv1D/2D/3D forward and ConvTranspose, NCHW fp32, single thread",
+        "wins_when": "Dense 3x3 with Cin>=128 and output spatial >= ~14x14; batch>1; channel-mixing dominated with a cache-blocked inner GEMM."
+      },
+      "hardware": {
+        "target": "armv8_sve_codex",
+        "threads": 1,
+        "isa": [
+          "sve",
+          "neon"
+        ]
+      },
+      "structure": {
+        "algorithm_summary": "Unfold input to columns (or implicit-GEMM without materializing) then a blocked/packed GEMM over channels.",
+        "reuse": "follow route summary and workload guidance; validate with paired timing",
+        "loop_order": "route-specific; planner must state the chosen order",
+        "workspace": "route-specific; include allocation and footprint in the plan",
+        "vectorization": "handwritten NEON/SVE or scalar fallback under the candidate policy"
+      },
+      "applicability": {
+        "when": "Dense 3x3 with Cin>=128 and output spatial >= ~14x14; batch>1; channel-mixing dominated with a cache-blocked inner GEMM.",
+        "avoid_when": "medium: memory blowup is easy to underestimate; inner GEMM must be cache-blocked or the route loses to direct."
+      },
+      "entry_cost": {
+        "level": "medium",
+        "probe_rounds": 2,
+        "grace_rounds": 1,
+        "note": "medium: memory blowup is easy to underestimate; inner GEMM must be cache-blocked or the route loses to direct."
+      },
+      "evidence": {
+        "kind": "real_arm",
+        "source": "proposal_A/opening_book_v2_draft.json; per-route paired timing/PMU not retained",
+        "paired_speedup": null,
+        "absolute_candidate_ns": null,
+        "pmu_summary": {
+          "status": "unknown",
+          "reason": "draft has no per-route PMU record"
+        },
+        "repetitions": 0,
+        "observed_at": "2026-11-20",
+        "max_age_days": 90,
+        "confidence": 0.55
+      }
+    },
+    {
+      "entry_id": "conv2d-conv2d_transpose_direct",
+      "family": "conv2d",
+      "route_id": "conv2d_transpose_direct",
+      "workload": {
+        "operator_family": "conv2d",
+        "when": "PyTorch Conv1D/2D/3D forward and ConvTranspose, NCHW fp32, single thread",
+        "wins_when": "All ConvTranspose tasks (L1/57-81 class); equivalent to a normal conv with flipped kernels on a fractional-stride grid."
+      },
+      "hardware": {
+        "target": "armv8_sve_codex",
+        "threads": 1,
+        "isa": [
+          "sve",
+          "neon"
+        ]
+      },
+      "structure": {
+        "algorithm_summary": "ConvTranspose as gather: flip weights, iterate output pixels reading scattered input footprint - race-free and vectorizable.",
+        "reuse": "follow route summary and workload guidance; validate with paired timing",
+        "loop_order": "route-specific; planner must state the chosen order",
+        "workspace": "route-specific; include allocation and footprint in the plan",
+        "vectorization": "handwritten NEON/SVE or scalar fallback under the candidate policy"
+      },
+      "applicability": {
+        "when": "All ConvTranspose tasks (L1/57-81 class); equivalent to a normal conv with flipped kernels on a fractional-stride grid.",
+        "avoid_when": "medium: stride/padding/output_padding index arithmetic is the main error source; test the index map first."
+      },
+      "entry_cost": {
+        "level": "medium",
+        "probe_rounds": 2,
+        "grace_rounds": 1,
+        "note": "medium: stride/padding/output_padding index arithmetic is the main error source; test the index map first."
+      },
+      "evidence": {
+        "kind": "engineering_prior",
+        "source": "proposal_A/opening_book_v2_draft.json; per-route paired timing/PMU not retained",
+        "paired_speedup": null,
+        "absolute_candidate_ns": null,
+        "pmu_summary": {
+          "status": "unknown",
+          "reason": "draft has no per-route PMU record"
+        },
+        "repetitions": 0,
+        "observed_at": "2026-11-20",
+        "max_age_days": 60,
+        "confidence": 0.3
+      }
+    },
+    {
+      "entry_id": "conv2d-conv2d_winograd",
+      "family": "conv2d",
+      "route_id": "conv2d_winograd",
+      "workload": {
+        "operator_family": "conv2d",
+        "when": "PyTorch Conv1D/2D/3D forward and ConvTranspose, NCHW fp32, single thread",
+        "wins_when": "Dense 3x3, stride 1, moderate channels, spatial >= ~6x6; arithmetic-intensity win of ~2.25x fewer multiplies."
+      },
+      "hardware": {
+        "target": "armv8_sve_codex",
+        "threads": 1,
+        "isa": [
+          "sve",
+          "neon"
+        ]
+      },
+      "structure": {
+        "algorithm_summary": "F(2,3)/F(4,3) transform: convert 3x3 convs into fewer element-wise multiplies.",
+        "reuse": "follow route summary and workload guidance; validate with paired timing",
+        "loop_order": "route-specific; planner must state the chosen order",
+        "workspace": "route-specific; include allocation and footprint in the plan",
+        "vectorization": "handwritten NEON/SVE or scalar fallback under the candidate policy"
+      },
+      "applicability": {
+        "when": "Dense 3x3, stride 1, moderate channels, spatial >= ~6x6; arithmetic-intensity win of ~2.25x fewer multiplies.",
+        "avoid_when": "high: transform matrices, boundary tiles and fp32 error control make first versions frequently wrong or slower; needs 2-3 attempts."
+      },
+      "entry_cost": {
+        "level": "high",
+        "probe_rounds": 3,
+        "grace_rounds": 2,
+        "note": "high: transform matrices, boundary tiles and fp32 error control make first versions frequently wrong or slower; needs 2-3 attempts."
+      },
+      "evidence": {
+        "kind": "engineering_prior",
+        "source": "proposal_A/opening_book_v2_draft.json; per-route paired timing/PMU not retained",
+        "paired_speedup": null,
+        "absolute_candidate_ns": null,
+        "pmu_summary": {
+          "status": "unknown",
+          "reason": "draft has no per-route PMU record"
+        },
+        "repetitions": 0,
+        "observed_at": "2026-11-20",
         "max_age_days": 60,
         "confidence": 0.3
       }

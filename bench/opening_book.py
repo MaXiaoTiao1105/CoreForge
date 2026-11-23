@@ -42,13 +42,17 @@ def _number(value, *, name):
 def validate_catalog(catalog: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(catalog, dict) or catalog.get("schema_version") != 2:
         raise OpeningBookError("opening book schema_version must be 2")
-    if not catalog.get("catalog_id") or not isinstance(catalog.get("entries"), list):
-        raise OpeningBookError("catalog_id and entries are required")
+    families = catalog.get("families")
+    if (not catalog.get("catalog_id") or not isinstance(catalog.get("entries"), list)
+            or not isinstance(families, list) or len(families) != len(set(families))):
+        raise OpeningBookError("catalog_id, unique families, and entries are required")
     ids = set()
     for entry in catalog["entries"]:
         missing = REQUIRED_ENTRY_FIELDS - set(entry)
         if missing:
             raise OpeningBookError(f"entry {entry.get('entry_id', '?')} missing {sorted(missing)}")
+        if entry["family"] not in families:
+            raise OpeningBookError(f"entry {entry['entry_id']} uses undeclared family {entry['family']}")
         if entry["entry_id"] in ids or entry["route_id"] in ids:
             raise OpeningBookError(f"duplicate entry or route id: {entry['entry_id']}")
         ids.update((entry["entry_id"], entry["route_id"]))
@@ -82,21 +86,37 @@ def _text(contract: dict[str, Any]) -> str:
 def family_for(contract: dict[str, Any]) -> str | None:
     """Infer a catalog family from the frozen semantic contract, conservatively."""
     module_types = {str(row.get("type", "")).lower() for row in contract.get("modules", [])}
-    if "conv2d" in module_types:
+    if any("conv" in kind for kind in module_types):
         return "conv2d"
     if module_types & {"maxpool1d", "maxpool2d", "maxpool3d", "avgpool1d", "avgpool2d", "avgpool3d"}:
         return "pooling"
+    if module_types & {"batchnorm1d", "batchnorm2d", "batchnorm3d", "instancenorm1d", "instancenorm2d",
+                       "instancenorm3d", "groupnorm", "layernorm"}:
+        return "normalization"
+    if any(kind.endswith("loss") for kind in module_types):
+        return "loss"
     text = _text(contract)
+    if any(token in text for token in ("cross_entropy", "smooth_l1", "kl_div", "tripletmargin",
+                                       "triplet_margin", "hinge", "predictions - targets",
+                                       "clamp(1 - predictions")):
+        return "loss"
+    if any(token in text for token in ("cumsum", "cumprod")):
+        return "scan"
     if "scaled_dot_product_attention" in text or "flashattention" in text:
         return "sdpa_attention"
-    if "matmul" in text or "mm(" in text or "bmm(" in text:
+    if "matmul" in text or "mm(" in text or "bmm(" in text or "einsum(" in text:
         return "gemm"
     if "softmax" in text:
         return "softmax"
-    if any(token in text for token in ("mean((", "cross_entropy", "smooth_l1", "huber", "kl_div")):
+    if any(token in text for token in ("torch.norm", "rms =", "mean(x ** 2", "mean(torch.abs",
+                                       "norm =", "fro")):
+        return "normalization"
+    if any(token in text for token in ("sum(", "mean(", "torch.max", "torch.min", "argmax", "argmin")):
         return "reduction"
-    if any(token in text for token in ("layer_norm", "layernorm", "elementwise", "row_scale")):
-        return "rowwise_bandwidth"
+    if any(token in text for token in ("relu", "sigmoid", "tanh", "gelu", "selu", "softplus", "elu",
+                                       "hardtanh", "hardsigmoid", "silu", "leaky_relu", "torch.abs",
+                                       "torch.pow", " * s", "x *", "unsqueeze")):
+        return "elementwise_activation"
     return None
 
 

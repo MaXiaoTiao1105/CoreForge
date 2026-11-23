@@ -1,5 +1,5 @@
 """Offline contract and search-control tests for the advisory Opening Book."""
-from datetime import date, timedelta
+from datetime import date
 from pathlib import Path
 import sys
 import unittest
@@ -27,11 +27,48 @@ class OpeningBookTests(unittest.TestCase):
         self.assertEqual(opening_book.family_for(tasks.contract(63)), "conv2d")
         self.assertEqual(opening_book.family_for(tasks.contract(41)), "pooling")
         self.assertEqual(opening_book.family_for(tasks.contract(97)), "sdpa_attention")
-        self.assertEqual(opening_book.family_for(tasks.contract(94)), "reduction")
+        self.assertEqual(opening_book.family_for(tasks.contract(94)), "loss")
         self.assertEqual(opening_book.family_for(tasks.contract(23)), "softmax")
-        self.assertEqual(opening_book.family_for(tasks.contract(40)), "rowwise_bandwidth")
+        self.assertEqual(opening_book.family_for(tasks.contract(40)), "normalization")
+        self.assertEqual(opening_book.family_for(tasks.contract(57)), "conv2d")
+        self.assertEqual(opening_book.family_for(tasks.contract(89)), "scan")
+        self.assertEqual(opening_book.family_for(tasks.contract(99)), "loss")
+        self.assertEqual(opening_book.family_for(tasks.contract(5)), "elementwise_activation")
+        self.assertEqual(opening_book.family_for(tasks.contract(12)), "elementwise_activation")
         unknown = dict(tasks.contract(1), semantics={"forward_body": "return custom_kernel(x)"})
         self.assertIsNone(opening_book.family_for(unknown))
+
+    def test_all_l1_tasks_have_a_complete_taxonomy_mapping(self):
+        expected = {
+            "gemm": set(range(1, 19)) - {5, 12},
+            "elementwise_activation": {5, 12, *range(19, 23), *range(25, 33), 88},
+            "normalization": set(range(33, 41)),
+            "softmax": {23, 24},
+            "pooling": set(range(41, 47)),
+            "reduction": {47, 48, 49, 51, 52, 53},
+            "conv2d": {50, *range(54, 88)},
+            "scan": set(range(89, 94)),
+            "loss": {94, 95, 96, 98, 99, 100},
+            "sdpa_attention": {97},
+        }
+        actual = {family: set() for family in expected}
+        for problem in range(1, 101):
+            family = opening_book.family_for(tasks.contract(problem))
+            self.assertIn(family, actual, f"L1/{problem:02d} has no taxonomy family")
+            actual[family].add(problem)
+        self.assertEqual(actual, expected)
+
+    def test_catalog_has_typical_route_variants_from_v2(self):
+        routes = {(row["family"], row["route_id"]) for row in opening_book.load()["entries"]}
+        for family, route_ids in {
+            "gemm": {"packed_panel", "blocked_ikj", "split_k_partial"},
+            "conv2d": {"conv2d_direct", "conv2d_im2col", "conv2d_winograd", "conv2d_transpose_direct"},
+            "sdpa_attention": {"sdpa_standard", "sdpa_online", "sdpa_gqa_compact", "sdpa_split_kv"},
+            "normalization": {"norm_fused_two_pass", "norm_single_pass_fused", "norm_transposed_layout"},
+            "scan": {"scan_serial_per_row", "scan_blocked_two_level"},
+            "loss": {"loss_fused_single_pass", "loss_ce_fused_logsumexp"},
+        }.items():
+            self.assertTrue({(family, route_id) for route_id in route_ids} <= routes)
 
     def test_prior_contains_gemm_structure_and_open_route_boundary(self):
         prior = opening_book.prior_for(
@@ -55,7 +92,8 @@ class OpeningBookTests(unittest.TestCase):
         import tempfile
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "book.json"
-            custom = {"schema_version": 2, "catalog_id": "fixture", "policy": "advisory", "entries": []}
+            custom = {"schema_version": 2, "catalog_id": "fixture", "policy": "advisory",
+                      "families": ["gemm"], "entries": []}
             base = catalog["entries"][0]
             for name, kind, observed, target in (
                 ("fresh", "real_arm", "2026-11-23", "armv8_sve_codex"),

@@ -1,7 +1,7 @@
 # KernelBench L1 硬件感知 Workflow 计划
 
 日期：2026-11-22
-状态：PMU、硬件目标、有限修复、两轮无提升换路和 provider 重试/前缀复用已接入；Opening Book 和独立路线 A/B 仍待后续确认。
+状态：PMU、硬件目标、有限修复、两轮无提升换路、provider 重试/前缀复用和 Opening Book 离线 taxonomy/Architector 注入已接入 feature branch；真实 ARM A/B 仍待确认；SCRS 未接入。
 
 ## 已对齐的边界
 
@@ -60,7 +60,7 @@ instructions、generic cache、L1-dcache-load-misses 和目标机可用的
 
 验收：每个角色请求都包含“超过 PyTorch CPU + 提高有效硬件利用率”的目标，且上下文只包含该角色所需的硬件切片。
 
-### 3. Opening Book 与搜索控制（TODO）
+### 3. Opening Book 与搜索控制（IN_PROGRESS）
 
 目标：给 Architector 提供中等约束强度的路线先验，减少盲目探索，同时保留目录外路线自由度。
 
@@ -69,8 +69,10 @@ instructions、generic cache、L1-dcache-load-misses 和目标机可用的
 - 新路线使用自适应 grace，避免一次入场失败就过早淘汰。
 - 不自动盲探 top-2；只有先验弱、证据过期、硬件画像不匹配或当前路线有明确失败证据时才探索 sibling。
 - GEMM 条目记录 B-panel 复用、循环顺序、L2 tile 拟合和 packing 成本等结构经验。
+- v2 taxonomy 已扩展为 10 个 family、28 条 advisory route，覆盖 100 道 L1 的 GEMM、elementwise/activation、normalization、softmax、pooling、reduction、Conv1D/2D/3D/Transpose、SDPA、scan 和 loss 分组。
+- 当前只把目录切片注入 Architector 起点；P3 仍独立开放选路，目录外路线仍可提出。SCRS 的 frontier、sibling/reopen 和自动 probe budget 不在本阶段。
 
-验收：先完成离线契约/模拟验证，再做小规模真实 A/B；Opening Book 只在 Architector 起点阶段接入，P3 换路保持独立探索，除非后续实验证明需要改变。
+验收：离线契约、典型路线存在性和 100/100 family 映射已通过；下一步做小规模真实 A/B。Opening Book 只在 Architector 起点阶段接入，P3 换路保持独立探索。
 
 证据：`proposal_A/report.md`、`proposal_A/merged_ablation_report.md`、`outputs/search_study_report.md`、`outputs/combined_study_report.md`。
 
@@ -135,5 +137,5 @@ instructions、generic cache、L1-dcache-load-misses 和目标机可用的
 - KernelBench 通用 driver 已接入 PMU 诊断，事件不可用时降级为 `unknown`。
 - 角色 Prompt 已写入新的硬件目标，并通过 KernelBench workflow mock/远程测试。
 - KernelBench workflow 已接入每轮一次候选修复和两轮无提升强制换路。
-- Opening Book/grace 尚未接入生产 workflow。
+- Opening Book advisory 已在 `codex/opening-book` feature branch 接入 Architector；自适应 grace 尚未接入 route_state，SCRS 暂不实现。
 - L1/10 循环顺序的独立 ARM 对照实验尚未执行；`run_10` 是闭环验证，不是单变量因果实验。
