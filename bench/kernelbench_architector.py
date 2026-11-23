@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 import json
-import math
+import hashlib
 from pathlib import Path
 import tempfile
 from typing import Literal, Optional
@@ -180,7 +180,7 @@ def _failure(exc):
     return {"stage": str(stage), "reason": str(exc)[:4000]}
 
 
-def _repair_request(base_request, failure, attempt):
+def _repair_request(base_request, failure, attempt, failed_output):
     request = deepcopy(base_request)
     request["system"] += """
 This is a bounded Architector start repair. The previous candidate reached the
@@ -191,6 +191,10 @@ when needed to make this start valid. Return one complete candidate.
 """
     request["input"] = deepcopy(request["input"])
     request["input"]["start_repair"] = {"attempt": attempt, "failure": failure,
+                                         "failed_source": failed_output.source,
+                                         "source_sha256": hashlib.sha256(failed_output.source.encode()).hexdigest(),
+                                         "language": failed_output.language,
+                                         "algorithm": failed_output.algorithm.model_dump(),
                                          "rule": "one repair only; do not resize or omit the original workload"}
     return role_context.fit_budget(request, 6000)
 
@@ -212,48 +216,65 @@ def construct(problem: int, environment, provider, args, reserve_run, evaluator=
                             memory_limit_bytes=effective_args.memory_limit_mib * 2**20,
                             cores=effective_args.cores,
                             opening_book_enabled=getattr(args, "opening_book", False))
+    # Reserve a durable journal before the provider is called. Evaluation creates
+    # its normal start/admission/loop below this first run; a repair gets a new run.
+    journal_base = reserve_run(getattr(args, "runs_root", tasks.ROOT / "runs"), contract["task"])
+    journal = journal_base / "architector_attempts"
+    journal.mkdir()
+    reserved_first = False
     attempts = []
     current_request = request_value
     with tempfile.TemporaryDirectory(prefix="coreforge-kb-architector-") as directory:
         for attempt in (1, 2):
             captured = {}
+            output = None
+            attempt_dir = journal / f"attempt_{attempt:02d}"
+            attempt_dir.mkdir()
+            (attempt_dir / "request.json").write_text(json.dumps(current_request, indent=2) + "\n")
             try:
                 response = provider(current_request)
                 raw = response.output if isinstance(response, role_context.ProviderResult) else response
                 metadata = response.metadata if isinstance(response, role_context.ProviderResult) else {"mode": "mock", "usage": None}
+                (attempt_dir / "response.json").write_text(json.dumps(
+                    {"output": raw, "metadata": metadata}, indent=2) + "\n")
                 output = validate(raw, problem)
                 if output.status == "blocked":
                     raise ValueError(f"Architector blocked KERNELBENCH_L1_{problem:03d}: {output.reason}")
                 source = Path(directory) / ("candidate.cpp" if output.language == "cpp" else "candidate.c")
                 source.write_text(output.source)
+                (attempt_dir / source.name).write_text(output.source)
                 kernelbench_cpu.kernelbench_tasks = tasks
 
                 def reserve_attempt(root, name):
-                    path = reserve_run(root, name)
+                    nonlocal reserved_first
+                    path = reserve_run(root, name) if reserved_first else journal_base
+                    reserved_first = True
                     captured["base"] = path
                     return path
 
                 if evaluator is None:
                     base = kernelbench_cpu.execute(effective_args, environment[1], reserve_attempt,
-                                                   candidate_override=source)
+                                                   candidate_override=source, allow_slow_candidate=True)
                 else:
                     base = evaluator.start(problem, effective_args, reserve_attempt,
                                            output.source, output.language)
                 attempts.append({"attempt": attempt, "status": "passed",
                                  "run_dir": str(base), "algorithm": output.algorithm.model_dump()})
+                (journal / "state.json").write_text(json.dumps(attempts, indent=2) + "\n")
                 break
             except Exception as exc:
                 failure = _failure(exc)
                 attempt_row = {"attempt": attempt, "status": "failed", "failure": failure}
+                (attempt_dir / "failure.json").write_text(json.dumps(failure, indent=2) + "\n")
                 if captured.get("base"):
                     failed_base = Path(captured["base"])
                     attempt_row["run_dir"] = str(failed_base)
-                    (failed_base / "start" / f"attempt_{attempt:02d}_failure.json").write_text(
-                        json.dumps(failure, indent=2) + "\n")
+
                 attempts.append(attempt_row)
-                if attempt == 2 or not _repairable_start_failure(failure):
+                (journal / "state.json").write_text(json.dumps(attempts, indent=2) + "\n")
+                if attempt == 2 or output is None or not _repairable_start_failure(failure):
                     raise
-                current_request = _repair_request(request_value, failure, attempt)
+                current_request = _repair_request(request_value, failure, attempt, output)
         else:
             raise RuntimeError("start attempt loop exhausted")
     construction = {
@@ -264,6 +285,7 @@ def construct(problem: int, environment, provider, args, reserve_run, evaluator=
         "search_rounds_consumed": 0,
         "start_budget": budget,
         "start_attempts": attempts,
+        "attempt_journal": str(journal),
         "opening_book": {
             "enabled": bool(getattr(args, "opening_book", False)),
             "catalog_id": request_value.get("input", {}).get("advisory_route_prior", {}).get("catalog_id"),

@@ -179,3 +179,12 @@ class KernelBenchEvaluationLifecycleTests(unittest.TestCase):
         self.assertEqual(json.loads((base/'results.json').read_text())['status'],'failed')
         self.assertFalse((base/'start/frozen.json').exists())
         self.assertFalse((base/'admission/state.json').exists())
+
+    def test_runtime_failure_is_bound_to_reference_or_candidate(self):
+        for fail_at,stage in ((1,'reference_failure'),(2,'candidate')):
+            with self.subTest(side=stage):
+                base=self.run_controlled(fail_at=fail_at)
+                record=json.loads((base/'results.json').read_text())
+                self.assertEqual(record['failure']['stage'],stage)
+                self.assertEqual(record['failure']['original_stage'],'runtime')
+                self.assertFalse((base/'start/frozen.json').exists())

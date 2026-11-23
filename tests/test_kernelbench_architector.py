@@ -75,7 +75,7 @@ class KernelBenchArchitectorTests(unittest.TestCase):
             def provider(request):
                 calls.append(request)
                 return response
-            def execute(args, environment, reserve_run, candidate_override=None):
+            def execute(args, environment, reserve_run, candidate_override=None, allow_slow_candidate=False):
                 run = reserve_run(Path(directory) / "runs", "KERNELBENCH_L1_082")
                 (run / "start" / "candidate").mkdir(parents=True)
                 (run / "start" / "candidate" / "candidate.cpp").write_text("fixture")
@@ -89,7 +89,7 @@ class KernelBenchArchitectorTests(unittest.TestCase):
                 path = Path(root) / name / f"run_{next_run[0]:02d}"
                 path.mkdir(parents=True)
                 return path
-            args = SimpleNamespace(evaluation_seconds=30, memory_limit_mib=1024, cores="0")
+            args = SimpleNamespace(evaluation_seconds=30, memory_limit_mib=1024, cores="0", runs_root=Path(directory)/"runs")
             with patch.object(arch, "_hardware", return_value={"role": "Architector"}), \
                  patch.object(arch.kernelbench_cpu, "execute", side_effect=execute):
                 result = arch.construct(82, self.environment, provider, args, reserve)
@@ -139,11 +139,13 @@ class KernelBenchArchitectorTests(unittest.TestCase):
                 return path
 
             args = SimpleNamespace(evaluation_seconds=30, timeout=8, memory_limit_mib=1024,
-                                   cores="0", opening_book=True)
+                                   cores="0", opening_book=True, runs_root=Path(directory)/"runs")
             with patch.object(arch, "_hardware", return_value={"role": "Architector"}):
                 result = arch.construct(82, self.environment, provider, args, reserve, evaluator=Evaluator())
             self.assertEqual(len(calls), 2)
             self.assertEqual(calls[1]["input"]["start_repair"]["failure"]["stage"], "compile")
+            self.assertEqual(calls[1]["input"]["start_repair"]["failed_source"], self.response(82)["source"])
+            self.assertTrue((result.parent/"run_01/architector_attempts/attempt_01/response.json").is_file())
             state = json.loads((result / "start/construction.json").read_text())
             self.assertEqual(len(state["start_attempts"]), 2)
             self.assertEqual(state["start_attempts"][0]["status"], "failed")
@@ -161,10 +163,14 @@ class KernelBenchArchitectorTests(unittest.TestCase):
                 reserve(Path(directory) / "runs", "KERNELBENCH_L1_082")
                 raise Failure("budget")
             args = SimpleNamespace(evaluation_seconds=30, timeout=8, memory_limit_mib=1024,
-                                   cores="0", opening_book=False)
+                                   cores="0", opening_book=False, runs_root=Path(directory)/"runs")
+            def reserve(root, name):
+                path = Path(root)/name/"run_01"
+                path.mkdir(parents=True)
+                return path
             with patch.object(arch, "_hardware", return_value={"role": "Architector"}), self.assertRaises(Failure):
                 arch.construct(82, self.environment, provider, args,
-                               lambda root, name: None,
+                               reserve,
                                evaluator=SimpleNamespace(start=evaluator))
             self.assertEqual(len(calls), 1)
 

@@ -7,7 +7,6 @@ that imports PyTorch or runs the native Harness, and emits one JSON response.
 from __future__ import annotations
 
 import argparse
-import inspect
 import json
 from pathlib import Path
 import shutil
@@ -79,15 +78,14 @@ def evaluate(request):
             return base
 
         try:
-            execute_kwargs = {}
-            if "allow_slow_candidate" in inspect.signature(kernelbench_cpu.execute).parameters:
-                execute_kwargs["allow_slow_candidate"] = bool(request.get("allow_slow_candidate", False))
-            base = kernelbench_cpu.execute(args, hardware, reserve, **execute_kwargs)
+            base = kernelbench_cpu.execute(args, hardware, reserve,
+                allow_slow_candidate=bool(request.get("allow_slow_candidate", False)))
             status = "passed"
         except Exception as exc:
             base = created[-1] if created else None
             status = "failed"
-            error = {"type": type(exc).__name__, "reason": str(exc)[:2000]}
+            error = {"type": type(exc).__name__, "reason": str(exc)[:4000],
+                     "stage": getattr(exc, "stage", "remote_harness")}
         result = {}
         if base is not None and (base / "results.json").is_file():
             result = json.loads((base / "results.json").read_text())
@@ -95,7 +93,7 @@ def evaluate(request):
                     "evaluation_dir": str(base) if base else str(evaluation_dir),
                     "results": result}
         if status == "failed":
-            response["error"] = {**error, "stage": getattr(exc, "stage", type(exc).__name__)}
+            response["error"] = error
         return response
 
 

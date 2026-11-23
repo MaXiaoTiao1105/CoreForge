@@ -244,13 +244,22 @@ def execute(args,hardware,reserve_run,candidate_override=None,allow_slow_candida
         remaining=deadline-time.monotonic()
         if remaining<=0:raise harness.StageError('evaluation_budget','total evaluation budget exhausted')
         return min(args.timeout,remaining)
+    active_stage = 'driver_failure'
+    def measured_native(side,*pos,**kw):
+        nonlocal active_stage
+        active_stage = 'reference_failure' if side == 'reference' else 'candidate'
+        return native(side,*pos,**kw)
     def child(phase,case,out,tag,seed,variant='original'):
+        nonlocal active_stage
+        active_stage = ('resource_blocked' if phase == 'prepare' else
+                        'reference_failure' if 'reference' in tag else 'correctness')
         local=argparse.Namespace(**vars(args));local.work_dir=case;local.output_dir=out;local.seed=seed;local.clean_outputs=True;local.variant=variant
         return spawn(worker_command(phase,local),base/'start'/tag,limit(),record['memory_limit_bytes'],args.cores)
     try:
         if 3*task['resources']['single_case_tensor_payload_bytes']+2**30>record['memory_limit_bytes']:
             raise harness.StageError('resource_blocked','conservative case preparation scenario exceeds memory budget')
         driver=verify_driver(args.driver);record['native_driver']=driver
+        active_stage = 'compile'
         library=compile_candidate(args.kernelbench_problem,candidate_override or args.candidate,base/'start/candidate',hardware,
                                   limit(),record['memory_limit_bytes'],timeout_for=limit)
         record['candidate']=json.loads((library.parent/'candidate.json').read_text())
@@ -264,15 +273,15 @@ def execute(args,hardware,reserve_run,candidate_override=None,allow_slow_candida
                 manifest_sha256=metadata['native_manifest_sha256'],inputs=metadata['inputs'],state=metadata['state']))
             for side in ('reference','candidate'):
                 out=base/'start'/f'correct_{index:02d}_{side}'
-                native(side,'correct',case,out,args.driver,library,args.cores,limit(),record['memory_limit_bytes'],args.target_seconds)
+                measured_native(side,'correct',case,out,args.driver,library,args.cores,limit(),record['memory_limit_bytes'],args.target_seconds)
                 child('compare',case,out,f'compare_{index:02d}_{side}',seed)
             if variant=='original' and seed==42:
-                reference_probe=native('reference','probe',case,base/'start/reference_probe',args.driver,library,args.cores,limit(),record['memory_limit_bytes'],args.target_seconds)
+                reference_probe=measured_native('reference','probe',case,base/'start/reference_probe',args.driver,library,args.cores,limit(),record['memory_limit_bytes'],args.target_seconds)
                 child('compare',case,base/'start/reference_probe','compare_reference_probe',seed)
                 overhead=max(args.process_overhead_seconds,reference_probe['process']['seconds']-3*reference_probe['ns']/1e9)
                 probe_allowance=2*overhead+max(args.execution_floor_seconds,args.slowdown_allowance*reference_probe['ns']/1e9)
                 candidate_probe_timeout = limit() if allow_slow_candidate else min(limit(), probe_allowance)
-                candidate_probe=native('candidate','probe',case,base/'start/candidate_probe',args.driver,library,args.cores,candidate_probe_timeout,record['memory_limit_bytes'],args.target_seconds)
+                candidate_probe=measured_native('candidate','probe',case,base/'start/candidate_probe',args.driver,library,args.cores,candidate_probe_timeout,record['memory_limit_bytes'],args.target_seconds)
                 child('compare',case,base/'start/candidate_probe','compare_candidate_probe',seed)
                 record['timing']['probe']={'reference':reference_probe,'candidate':candidate_probe}
                 for sample in range(args.samples):
@@ -283,7 +292,7 @@ def execute(args,hardware,reserve_run,candidate_override=None,allow_slow_candida
                         allowance=2*overhead+max(args.execution_floor_seconds,args.slowdown_allowance*reference_probe['ns']/1e9,5*measured+args.target_seconds)
                         out=base/'start'/f'sample_{sample:02d}_{side}'
                         sample_timeout = limit() if (allow_slow_candidate and side == 'candidate') else min(limit(), allowance)
-                        value=native(side,'sample',case,out,args.driver,library,args.cores,sample_timeout,record['memory_limit_bytes'],args.target_seconds)
+                        value=measured_native(side,'sample',case,out,args.driver,library,args.cores,sample_timeout,record['memory_limit_bytes'],args.target_seconds)
                         child('compare',case,out,f'check_sample_{sample:02d}_{side}',seed)
                         record['timing'][side+'_ns'].append(value['ns'])
                 diagnostic_context={
@@ -329,7 +338,12 @@ def execute(args,hardware,reserve_run,candidate_override=None,allow_slow_candida
              source_sha256=record['candidate']['source_sha256'],result='valid',search_rounds=0))
         save(base/'start/frozen.json',dict(source_sha256=record['candidate']['source_sha256'],problem=args.kernelbench_problem,protocol=PROTOCOL))
     except Exception as exc:
-        record.update(status='failed',failure=dict(stage=getattr(exc,'stage',type(exc).__name__),reason=str(exc)))
+        original_stage = getattr(exc, 'stage', None)
+        stage = original_stage if original_stage in ('evaluation_budget','resource_blocked') else active_stage
+        if deadline-time.monotonic() <= 0:
+            stage = 'evaluation_budget'
+        exc.stage = stage
+        record.update(status='failed',failure=dict(stage=stage,original_stage=original_stage,reason=str(exc)))
         raise
     finally:
         record['seconds']=time.monotonic()-start
