@@ -326,12 +326,21 @@ def optimization_history(state, role):
     }
 
 
+def bound_start_view(state):
+    """Expose frozen binding metadata, keeping raw start prompts on disk."""
+    construction = state.get("start_construction", {})
+    return {key: deepcopy(construction[key]) for key in (
+        "task", "problem", "algorithm", "source_sha256", "workspace_bytes",
+        "search_rounds_consumed") if key in construction}
+
+
 def workflow_state_view(state, role):
     """Keep live control state in role input while replacing bulky raw history/source."""
     view = deepcopy(state)
     view.pop("history", None)
     view.pop("performance_history", None)
     view.pop("best_source_text", None)
+    view["start_construction"] = bound_start_view(state)
     view["history_available"] = True
     view["history_role"] = role
     return view
@@ -351,7 +360,7 @@ is faster; use matching PMU feedback only as diagnostic evidence, not as causal 
 Use the attempt
 history to avoid repeating an earlier plan without a new reason.""", {
         "task": contract, "hardware": hardware, "workflow_state": workflow_state_view(state, "Supervisor"),
-        "bound_start": state["start_construction"],
+        "bound_start": bound_start_view(state),
         "diagnostic_feedback": diagnostic_feedback(state),
         "optimization_history": optimization_history(state, "Supervisor"),
         "route_control": route_control(state),

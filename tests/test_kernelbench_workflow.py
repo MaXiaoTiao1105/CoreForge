@@ -71,6 +71,38 @@ class ContinuousWorkflowTests(unittest.TestCase):
         self.assertNotIn("advisory_route_prior", request["input"])
         self.assertEqual(request["input"]["task"]["route_policy"], "open")
 
+    def test_all_downstream_roles_exclude_nested_book_and_stale_start_source(self):
+        route={"family":"gemm","route_id":"frozen","reason":"bound route","applicability":"fixture"}
+        construction={"task":"KERNELBENCH_L1_082","algorithm":route,"source_sha256":"frozen-sha",
+            "request":{"system":"OLD_ARCHITECTOR_PROMPT", "input":{
+                "advisory_route_prior":{"routes":["BOOK_SENTINEL"]},
+                "start_repair":{"failed_source":"STALE_START_SOURCE"}}},
+            "start_attempts":[{"failure":{"reason":"STALE_START_SOURCE"}}],
+            "response_metadata":{"raw":"OLD_ARCHITECTOR_PROMPT"},
+            "opening_book":{"catalog_id":"BOOK_SENTINEL"}}
+        state={"start_construction":construction,"diagnostics":{"start":{},"recent":[]},
+            "route":route,"history":[],"best_source_text":"VALID_PARENT_SOURCE"}
+        decision=workflow.SupervisorDecision(parent="best",action="continue",planner="P1",
+            focus="fixture",diagnosis="fixture",route=route)
+        plan=SimpleNamespace(model_dump=lambda:{"changes":["fixture"]})
+        contract=tasks.contract(82)
+        requests=[workflow.supervisor_request(contract,{},state),
+            workflow.p3_request(contract,{},state,decision),
+            workflow.dispatch_request(contract,{},state,decision,decision.route),
+            workflow.planner_request(contract,{},state,decision),
+            workflow.planner_request(contract,{},state,decision.model_copy(update={"planner":"P2"})),
+            workflow.coder_request(contract,{},state,decision,plan),
+            workflow.coder_repair_request(contract,{},state,decision,plan,
+                "CURRENT_ROUND_FAILURE",{"stage":"compile"})]
+        for request in requests:
+            encoded=json.dumps(request)
+            for sentinel in ('BOOK_SENTINEL','STALE_START_SOURCE','OLD_ARCHITECTOR_PROMPT'):
+                self.assertNotIn(sentinel,encoded)
+            self.assertEqual(request['input']['workflow_state']['start_construction']['source_sha256'],'frozen-sha')
+        self.assertIn('VALID_PARENT_SOURCE',json.dumps(requests[-2]))
+        self.assertIn('CURRENT_ROUND_FAILURE',json.dumps(requests[-1]))
+        self.assertIn('BOOK_SENTINEL',json.dumps(state), 'audit state must remain unchanged')
+
     def test_coder_generation_and_repair_receive_actual_gate_contract(self):
         state = {"start_construction": {}, "diagnostics": {"start": {}, "recent": []},
                  "route": {}, "history": [], "best_source_text": "parent"}
