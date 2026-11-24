@@ -205,6 +205,77 @@ class ContinuousWorkflowTests(unittest.TestCase):
                     self.assertTrue((journal/'Supervisor.response.json').exists())
                     self.assertIn('rejected',(journal/'calls.jsonl').read_text())
 
+    def test_resume_preserves_completed_rounds_budget_and_failed_call_journal(self):
+        (self.base / 'start/results.json').write_text(json.dumps({
+            'status':'passed','profile_id':'fixture','cpus':[0],
+            'timing':{'candidate_median_ns':120,'reference_median_ns':100}}))
+        args=SimpleNamespace(evaluation_seconds=30,memory_limit_mib=2048,cores='0',
+            round_budget=2,hw_profile=Path('profile.json'),timeout=2,runs_root=self.root/'runs')
+        def interrupted(request):
+            if request['input']['workflow_state']['round']==1:
+                raise ConnectionError('provider unavailable before next evaluation')
+            return self.provider(request)
+        with patch.object(workflow.architector,'environment',return_value=self.env), \
+             patch.object(workflow.architector,'_hardware',return_value={}), \
+             patch.object(workflow.architector,'construct',return_value=self.base) as construct:
+            with self.assertRaises(workflow.role_context.ProviderCallError):
+                workflow.run(82,args,interrupted,self.reserve)
+            checkpoint=self.base/'loop/state.json'
+            before=json.loads(checkpoint.read_text())
+            self.assertEqual(before['round'],1)
+            failed={p:p.read_bytes() for p in (self.base/'loop/requests_round_02').rglob('*') if p.is_file()}
+            self.assertEqual(len(list((self.base/'loop/requests_round_02').glob('attempt_*'))),3)
+            self.calls.clear()
+            workflow.resume(82,args,self.provider,self.reserve,self.base)
+            after=json.loads(checkpoint.read_text())
+            self.assertEqual(after['round'],2)
+            self.assertEqual(after['budget'],2)
+            self.assertEqual(after['history'][0],before['history'][0])
+            self.assertEqual(after['performance_history'][0],before['performance_history'][0])
+            self.assertEqual(self.calls,['Supervisor','P2'])
+            self.assertTrue(after['must_switch_route'])
+            self.assertEqual(construct.call_count,1)
+            self.assertTrue((self.base/'loop/resume_01/requests_round_02/attempt_01/Supervisor.response.json').exists())
+            self.assertEqual({p:p.read_bytes() for p in failed},failed)
+            self.calls.clear()
+            workflow.resume(82,args,self.provider,self.reserve,self.base)
+            self.assertEqual(self.calls,[],'completed run must not spend another round')
+
+    def test_resume_rejects_changed_context_sources_and_unreconciled_evaluation(self):
+        (self.base/'start/results.json').write_text(json.dumps({
+            'status':'passed','profile_id':'fixture','cpus':[0]}))
+        args=SimpleNamespace(evaluation_seconds=30,memory_limit_mib=2048,cores='0',
+            round_budget=1,hw_profile=Path('profile.json'),timeout=2,runs_root=self.root/'runs')
+        with patch.object(workflow.architector,'environment',return_value=self.env), \
+             patch.object(workflow.architector,'_hardware',return_value={}), \
+             patch.object(workflow.architector,'construct',return_value=self.base):
+            workflow.run(82,args,self.provider,self.reserve)
+            checkpoint=self.base/'loop/state.json';original=checkpoint.read_text()
+            state=json.loads(original);state['budget']=2
+            checkpoint.write_text(json.dumps(state));args.round_budget=2
+            cases=[('budget',lambda: setattr(args,'round_budget',3)),
+                   ('hardware',lambda: (self.base/'start/results.json').write_text(json.dumps({
+                       'status':'passed','profile_id':'other','cpus':[80]}))),
+                   ('source',lambda: (self.base/'start/candidate/candidate.cpp').write_text('changed')),
+                   ('best',lambda: checkpoint.write_text(json.dumps({**state,'best_source_text':'changed'}))),
+                   ('task',lambda: checkpoint.write_text(json.dumps({**state,'problem':1}))),
+                   ('timing',lambda: (self.base/'start/results.json').write_text(json.dumps({
+                       'status':'passed','profile_id':'fixture','cpus':[0],'budget':{'samples':9}}))),
+                   ('evaluation',lambda: ((self.base/'loop/round_02').mkdir(),
+                       (self.base/'loop/round_02/remote_evaluation.json').write_text('{}')))]
+            for name,change in cases:
+                with self.subTest(name=name):
+                    args.round_budget=2
+                    checkpoint.write_text(json.dumps(state))
+                    (self.base/'start/results.json').write_text(json.dumps({
+                        'status':'passed','profile_id':'fixture','cpus':[0]}))
+                    (self.base/'start/candidate/candidate.cpp').write_text('start')
+                    change();self.calls.clear()
+                    with self.assertRaises(ValueError):
+                        workflow.resume(82,args,self.provider,self.reserve,self.base)
+                    self.assertEqual(self.calls,[])
+            self.assertFalse((self.base/'loop/resume_01').exists())
+
     def test_coder_candidate_returns_to_same_workflow_state(self):
         args = SimpleNamespace(evaluation_seconds=30, memory_limit_mib=2048, cores="0", round_budget=1,
                                hw_profile=Path("profile.json"), timeout=2, driver=Path("driver"),

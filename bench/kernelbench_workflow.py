@@ -563,8 +563,63 @@ def run(problem, args, provider, reserve_run):
             parent_source_sha256=tasks.digest(source_path)), "recent": []},
     }
     (base / "loop").mkdir(exist_ok=True)
+    return _run_loop(problem, args, provider, reserve_run, environment, contract,
+                     base, state, base / "loop")
+
+
+def resume(problem, args, provider, reserve_run, base):
+    """Resume a provider failure before evaluation, preserving completed rounds."""
+    base = Path(base)
+    environment = (architector.remote_environment(problem, args.hw_profile, args.cores)
+                   if getattr(args, "remote_harness", False)
+                   else architector.environment(problem, args.hw_profile, args.cores))
+    contract = tasks.contract(problem)
+    checkpoint = base / "loop/state.json"
+    state = json.loads(checkpoint.read_text())
+    start = _load_result(base / "start/results.json")
+    if (state["task"] != contract["task"] or state["problem"] != problem or
+            state["budget"] != args.round_budget or
+            not 0 <= state["round"] <= state["budget"] or
+            len(state["history"]) != state["round"] or
+            len(state["performance_history"]) != state["round"]):
+        raise ValueError("resume task, budget or completed history differs")
+    if (start.get("status") != "passed" or
+            start.get("profile_id") != environment[-1]["profile_id"] or
+            start.get("cpus") != environment[-1]["cpus"]):
+        raise ValueError("resume requires the original admitted hardware context")
+    for key in ("samples", "target_seconds"):
+        if key in start.get("budget", {}) and getattr(args, key, None) != start["budget"][key]:
+            raise ValueError("resume timing policy differs from admitted run")
+    source = next((base / "start/candidate").glob("candidate.*"))
+    if (tasks.digest(source) != state["start_source_sha256"] or
+            KernelBenchProviderSession._digest(state["best_source_text"]) != state["best_source_sha256"]):
+        raise ValueError("resume source identity differs from checkpoint")
+    if state["round"] == state["budget"]:
+        return base
+    next_round = state["round"] + 1
+    if any((base / "loop").glob(f"round_{next_round:02d}*/remote_evaluation.json")):
+        raise ValueError("resume after an existing evaluation requires explicit reconciliation")
+    # Failed role requests stay immutable; recovery uses a separate call journal.
+    number = 1
+    while (base / "loop" / f"resume_{number:02d}").exists():
+        number += 1
+    journal = base / "loop" / f"resume_{number:02d}"
+    journal.mkdir()
+    (journal / "checkpoint.json").write_text(json.dumps({
+        "checkpoint_sha256": tasks.digest(checkpoint), "completed_rounds": state["round"],
+        "next_round": next_round, "budget": state["budget"],
+        "profile_id": start["profile_id"], "cpus": start["cpus"],
+    }, indent=2) + "\n")
+    return _run_loop(problem, args, provider, reserve_run, environment, contract,
+                     base, state, journal)
+
+
+def _run_loop(problem, args, provider, reserve_run, environment, contract, base, state, journal):
+    evaluator = getattr(args, "remote_evaluator", None)
+    start_timing = _load_result(base / "start/results.json").get("timing", {})
+    start_candidate_ns, _, start_speedup = _timing_values(start_timing)
     while state["round"] < state["budget"]:
-        session = KernelBenchProviderSession(provider, base / "loop", state["round"] + 1)
+        session = KernelBenchProviderSession(provider, journal, state["round"] + 1)
         parent_source_sha256 = state.get("best_source_sha256")
         def check_supervisor(value):
             if value.parent not in ("start", "best"):
