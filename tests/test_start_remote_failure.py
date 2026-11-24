@@ -60,6 +60,49 @@ class RemoteFailureTests(unittest.TestCase):
 
 
 class StartAttemptJournalTests(unittest.TestCase):
+    def test_response_failure_shares_one_repair_budget_and_keeps_raw_evidence(self):
+        valid=dict(status='propose',task='KERNELBENCH_L1_050',language='cpp',
+            algorithm=dict(family='conv',route_id='custom',reason='fixture',applicability='fixture'),
+            source='fixture source',workspace_bytes=0,reason='fixture')
+        malformed=[{**valid,'task':'KERNELBENCH_L1_050: explanation'},'{not JSON}',
+                   {**valid,'source':None}]
+        for bad in malformed:
+            for second_failure in (None,'response','compile'):
+                with self.subTest(bad=bad,second_failure=second_failure), tempfile.TemporaryDirectory() as tmp:
+                    root=Path(tmp);calls=[];evaluations=[]
+                    def provider(request):
+                        calls.append(request)
+                        return bad if len(calls)==1 or second_failure=='response' else valid
+                    def reserve(directory,name):
+                        out=Path(directory)/name/f'run_{len(list(root.glob("runs/*/run_*")))+1:02d}'
+                        out.mkdir(parents=True);return out
+                    def evaluate(problem,args,reserve_run,source,language):
+                        evaluations.append(source)
+                        if second_failure=='compile':raise arch.harness.StageError('compile','fixture failure')
+                        base=reserve_run(root/'runs','KERNELBENCH_L1_050')
+                        (base/'start/candidate').mkdir(parents=True)
+                        (base/'start/candidate/candidate.cpp').write_text(source)
+                        (base/'admission').mkdir();(base/'admission/state.json').write_text('{}')
+                        return base
+                    args=SimpleNamespace(evaluation_seconds=300,timeout=60,memory_limit_mib=65536,
+                        cores='0',runs_root=root/'runs')
+                    with patch.object(arch,'_hardware',return_value={}):
+                        if second_failure:
+                            with self.assertRaises(arch.harness.StageError):
+                                arch.construct(50,(None,{},None,[],None,{}),provider,args,reserve,
+                                    evaluator=SimpleNamespace(start=evaluate))
+                        else:
+                            base=arch.construct(50,(None,{},None,[],None,{}),provider,args,reserve,
+                                evaluator=SimpleNamespace(start=evaluate))
+                            self.assertEqual(json.loads((base/'start/construction.json').read_text())['task'],valid['task'])
+                    self.assertEqual(len(calls),2)
+                    self.assertEqual(evaluations,[] if second_failure=='response' else [valid['source']])
+                    repair=calls[1]['input']['start_repair']
+                    self.assertEqual(repair['failure']['stage'],'response')
+                    self.assertEqual(repair['failed_response'],bad)
+                    journal=next(root.glob('runs/*/run_*/architector_attempts'))
+                    self.assertEqual(json.loads((journal/'attempt_01/response.json').read_text())['output'],bad)
+
     def exercise_failure(self, provider_failure=False):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

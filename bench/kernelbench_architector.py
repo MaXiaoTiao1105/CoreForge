@@ -182,7 +182,7 @@ def recommended_start_budget(contract, requested_seconds, requested_timeout):
 
 def _repairable_start_failure(failure):
     stage = str(failure.get("stage", "unknown"))
-    return stage in {"compile", "abi", "correctness", "runtime", "timeout", "candidate"}
+    return stage in {"response", "compile", "abi", "correctness", "runtime", "timeout", "candidate"}
 
 
 def _failure(exc):
@@ -190,22 +190,26 @@ def _failure(exc):
     return {"stage": str(stage), "reason": str(exc)[:4000]}
 
 
-def _repair_request(base_request, failure, attempt, failed_output):
+def _repair_request(base_request, failure, attempt, failed_output, raw=None):
     request = deepcopy(base_request)
     request["system"] += """
-This is a bounded Architector start repair. The previous candidate reached the
-ARM Harness but failed before a valid frozen start. Preserve the exact task,
+This is a bounded Architector start repair. The previous response or candidate
+failed before a valid frozen start. Preserve the exact task identifier (without
+appending any explanation),
 typed ABI, shapes, dtypes, tolerance and state semantics. Repair the concrete
 failure below; you may change the implementation organization or route only
 when needed to make this start valid. Return one complete candidate.
 """
     request["input"] = deepcopy(request["input"])
     request["input"]["start_repair"] = {"attempt": attempt, "failure": failure,
-                                         "failed_source": failed_output.source,
+                                         "rule": "one repair only; do not resize or omit the original workload"}
+    if failed_output is None:
+        request["input"]["start_repair"]["failed_response"] = raw
+    else:
+        request["input"]["start_repair"].update({"failed_source": failed_output.source,
                                          "source_sha256": hashlib.sha256(failed_output.source.encode()).hexdigest(),
                                          "language": failed_output.language,
-                                         "algorithm": failed_output.algorithm.model_dump(),
-                                         "rule": "one repair only; do not resize or omit the original workload"}
+                                         "algorithm": failed_output.algorithm.model_dump()})
     return role_context.fit_budget(request, 6000)
 
 
@@ -238,16 +242,22 @@ def construct(problem: int, environment, provider, args, reserve_run, evaluator=
         for attempt in (1, 2):
             captured = {}
             output = None
+            raw = None
+            response_received = False
             attempt_dir = journal / f"attempt_{attempt:02d}"
             attempt_dir.mkdir()
             (attempt_dir / "request.json").write_text(json.dumps(current_request, indent=2) + "\n")
             try:
                 response = provider(current_request)
+                response_received = True
                 raw = response.output if isinstance(response, role_context.ProviderResult) else response
                 metadata = response.metadata if isinstance(response, role_context.ProviderResult) else {"mode": "mock", "usage": None}
                 (attempt_dir / "response.json").write_text(json.dumps(
                     {"output": raw, "metadata": metadata}, indent=2) + "\n")
-                output = validate(raw, problem)
+                try:
+                    output = validate(raw, problem)
+                except (ValueError, TypeError) as exc:
+                    raise harness.StageError("response", str(exc)) from exc
                 if output.status == "blocked":
                     raise ValueError(f"Architector blocked KERNELBENCH_L1_{problem:03d}: {output.reason}")
                 source = Path(directory) / ("candidate.cpp" if output.language == "cpp" else "candidate.c")
@@ -282,9 +292,9 @@ def construct(problem: int, environment, provider, args, reserve_run, evaluator=
 
                 attempts.append(attempt_row)
                 (journal / "state.json").write_text(json.dumps(attempts, indent=2) + "\n")
-                if attempt == 2 or output is None or not _repairable_start_failure(failure):
+                if attempt == 2 or not response_received or not _repairable_start_failure(failure):
                     raise
-                current_request = _repair_request(request_value, failure, attempt, output)
+                current_request = _repair_request(request_value, failure, attempt, output, raw)
         else:
             raise RuntimeError("start attempt loop exhausted")
     construction = {
