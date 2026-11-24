@@ -571,14 +571,22 @@ def run(problem, args, provider, reserve_run):
                 raise ValueError("Supervisor parent must be start or best")
             if state.get("must_switch_route") and value.action != "switch":
                 raise ValueError("Supervisor must switch route after two rounds without improvement")
+            if value.action == "switch":
+                if value.planner is not None or value.focus is not None or value.route is not None:
+                    raise ValueError("switch Supervisor decision must defer planner and route to P3")
+            else:
+                if value.planner is None or not value.focus:
+                    raise ValueError("continue Supervisor decision must include planner and focus")
+                if value.route is not None and any(
+                    getattr(value.route, key) != state["route"][key] for key in ("family", "route_id")
+                ):
+                    raise ValueError("continue must retain the bound route; use switch and P3 to change it")
         decision, dmeta, draw = session.call(
             "Supervisor", supervisor_request(contract, architector._hardware(environment), state),
             SupervisorDecision, check=check_supervisor)
         route = decision.route or architector.Route.model_validate(state["route"])
         route_meta = None
         if decision.action == "switch":
-            if decision.planner is not None or decision.focus is not None or decision.route is not None:
-                raise ValueError("switch Supervisor decision must defer planner and route to P3")
             route, route_meta, _ = session.call(
                 "P3", p3_request(contract, architector._hardware(environment), state, decision),
                 architector.Route,
@@ -589,8 +597,6 @@ def run(problem, args, provider, reserve_run):
                 SupervisorDispatch, artifact_role="SupervisorDispatch")
             planner, focus = dispatch.planner, dispatch.focus
         else:
-            if decision.planner is None or not decision.focus or decision.route is None:
-                raise ValueError("continue Supervisor decision must include planner, focus and route")
             planner, focus = decision.planner, decision.focus
             dispatch_meta = None
         round_decision = decision.model_copy(update={"planner": planner, "focus": focus, "route": route})

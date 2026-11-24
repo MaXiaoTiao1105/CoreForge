@@ -169,6 +169,42 @@ class ContinuousWorkflowTests(unittest.TestCase):
         self.assertEqual(self.calls, ["Supervisor", "P2"])
         self.assertEqual(state["start_construction"]["algorithm"]["route_id"], "arch_route")
 
+    def test_continue_inherits_bound_route_and_invalid_decisions_retry_in_same_round(self):
+        import shutil
+        good={"parent":"best","action":"continue","planner":"P2","focus":"fixture",
+              "route":None,"diagnosis":"fixture"}
+        cases=[None, {**good,"planner":None}, {**good,"focus":None},
+               {**good,"action":"switch"},
+               {**good,"route":{"family":"arch_family","route_id":"different",
+                    "reason":"fixture","applicability":"fixture"}}]
+        for index,bad in enumerate(cases):
+            with self.subTest(index=index):
+                base=self.root/f'supervisor_{index}';shutil.copytree(self.base,base)
+                calls=[]
+                def provider(request):
+                    calls.append(request['role'])
+                    if request['role']=='Supervisor':
+                        return bad if bad is not None and len(calls)==1 else good
+                    self.assertEqual(request['input']['decision']['route']['route_id'],'arch_route')
+                    return {"status":"decline","task":"KERNELBENCH_L1_082","planner":"P2",
+                        "route":{"family":"arch_family","route_id":"arch_route",
+                            "reason":"fixture","applicability":"fixture"},
+                        "focus":"fixture","changes":[],"reason":"fixture"}
+                args=SimpleNamespace(evaluation_seconds=30,memory_limit_mib=2048,cores='0',
+                    round_budget=1,hw_profile=Path('profile.json'),timeout=2,runs_root=base/'runs')
+                with patch.object(workflow.architector,'environment',return_value=self.env), \
+                     patch.object(workflow.architector,'_hardware',return_value={}), \
+                     patch.object(workflow.architector,'construct',return_value=base):
+                    result=workflow.run(82,args,provider,self.reserve)
+                state=json.loads((result/'loop/state.json').read_text())
+                self.assertEqual(state['round'],1)
+                self.assertEqual(state['route']['route_id'],'arch_route')
+                self.assertEqual(calls,['Supervisor']*(2 if bad is not None else 1)+['P2'])
+                if bad is not None:
+                    journal=base/'loop/requests_round_01/attempt_01'
+                    self.assertTrue((journal/'Supervisor.response.json').exists())
+                    self.assertIn('rejected',(journal/'calls.jsonl').read_text())
+
     def test_coder_candidate_returns_to_same_workflow_state(self):
         args = SimpleNamespace(evaluation_seconds=30, memory_limit_mib=2048, cores="0", round_budget=1,
                                hw_profile=Path("profile.json"), timeout=2, driver=Path("driver"),
