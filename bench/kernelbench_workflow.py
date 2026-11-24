@@ -188,6 +188,12 @@ class KernelBenchProviderSession:
 
 
 def _request(role, system, payload, model):
+    if role in ("Supervisor", "P3", "P1", "P2"):
+        payload = {**payload, "implementation_constraints": dict(harness.candidate_policy.POLICY)}
+        system += ("\nAll routes, plans and dispatch decisions must obey implementation_constraints. "
+                   "Handwrite the candidate; do not propose external optimized libraries or "
+                   "delegate computation to the PyTorch reference. Open route selection remains "
+                   "unrestricted within these implementation constraints.")
     return {"role": role, "system": system, "input": payload,
             "output_schema": model.model_json_schema()}
 

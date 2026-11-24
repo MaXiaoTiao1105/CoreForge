@@ -117,6 +117,31 @@ class ContinuousWorkflowTests(unittest.TestCase):
             self.assertNotIn("advisory_route_prior", request["input"])
         self.assertEqual(requests[1]["input"]["failed_source"], "failed")
 
+    def test_planning_roles_receive_policy_without_source_gate_lists(self):
+        route = {"family": "gemm", "route_id": "handwritten_new_route",
+                 "reason": "fixture", "applicability": "fixture"}
+        state = {"start_construction": {}, "route": route, "history": [],
+                 "best_source_text": "parent"}
+        decision = workflow.SupervisorDecision(parent="best", action="continue", planner="P1",
+            focus="fixture", diagnosis="fixture", route=route)
+        contract = tasks.contract(16)
+        requests = [workflow.supervisor_request(contract, {}, state),
+            workflow.p3_request(contract, {}, state, decision),
+            workflow.dispatch_request(contract, {}, state, decision, decision.route),
+            workflow.planner_request(contract, {}, state, decision),
+            workflow.planner_request(contract, {}, state, decision.model_copy(update={"planner": "P2"}))]
+        for request in requests:
+            with self.subTest(role=request["role"]):
+                policy = request["input"]["implementation_constraints"]
+                self.assertEqual(policy, workflow.harness.candidate_policy.POLICY)
+                self.assertIn("No BLAS/CBLAS", policy["forbidden"])
+                self.assertIn("implementation_constraints", request["system"])
+                self.assertNotIn("allowed_system_headers", request["input"])
+                self.assertNotIn("advisory_route_prior", request["input"])
+                self.assertEqual(request["input"]["task"]["route_policy"], "open")
+        requests[0]["input"]["implementation_constraints"]["forbidden"] = "changed"
+        self.assertIn("No BLAS/CBLAS", workflow.harness.candidate_policy.POLICY["forbidden"])
+
     def test_timing_score_direction_matches_kernelbench_speedup(self):
         candidate, reference, speedup = workflow._timing_values({
             "candidate_median_ns": 120, "reference_median_ns": 100})
