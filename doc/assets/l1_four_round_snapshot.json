@@ -1,0 +1,1672 @@
+{
+  "captured_at_utc": "2026-11-24T13:37:18.802470+00:00",
+  "experiment": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01",
+  "completed": [
+    {
+      "problem": 2,
+      "task": "KERNELBENCH_L1_002",
+      "run": "run_01",
+      "coordinator_run": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_002/run_01",
+      "state_sha256": "f55e8016ccd64eb58c1deb1b63d77637dd22561029f6869637a9b94fb9eb60b9",
+      "start_algorithm": {
+        "family": "gemm",
+        "route_id": "packed_b_sve_6x2vl",
+        "reason": "Pack each 256-deep by at most 128-column B panel once and reuse it across all M rows. A six-row, two-SVE-vector microkernel retains its output tile in registers for the K panel. This avoids packing A and amortizes B packing over 2048 rows.",
+        "applicability": "Single-threaded contiguous float32 matrix multiplication, including the frozen 2048×8192 by 8192×4096 case; SVE vector length is determined at runtime."
+      },
+      "start_reuse": null,
+      "workflow_context_commit": null,
+      "best_relative_source_sha256": "203f0d5abd0a62627a9078ac4eb13fb11d4679e94bbcb53a859851c853d38bea",
+      "best_absolute_source_sha256": "203f0d5abd0a62627a9078ac4eb13fb11d4679e94bbcb53a859851c853d38bea",
+      "stages": [
+        {
+          "candidate_ns": 3879784125.8347034,
+          "reference_ns": 2794993583.112955,
+          "candidate_samples_ns": [
+            3910679500.0843706,
+            3879784125.8347034,
+            3852928067.091852
+          ],
+          "reference_samples_ns": [
+            2798793054.1858077,
+            2794993583.112955,
+            2794905883.725733
+          ],
+          "source_sha256": "ddef04a6a03c93fc18fa4ffd96283ab33750690f4318b2dc7a0f42522883bebf",
+          "profile_id": "bafff9b4c00b4e27e184a68eb717221b634f6d65b293f908148567c5fbc2c6ce",
+          "cpus": [
+            0
+          ],
+          "threads": 1,
+          "status": "passed",
+          "evidence_path": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_002/run_01/start/results.json",
+          "evidence_sha256": "5bde5ee0d021b7906595ae1160292058b1420e8801fe0e80e716de5862dd84c4",
+          "arm_evaluation_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_002/run_01/start/harness",
+          "arm_run_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_002/run_01",
+          "stage": 0,
+          "performance": "passed",
+          "repair": false,
+          "arm_results_sha256": "adafde6f0960fe2861754fa79235f102f25f13c86400a092d12dc971aa9ed630",
+          "arm_verified": true
+        },
+        {
+          "candidate_ns": 4207777990.028262,
+          "reference_ns": 2801160666.1602855,
+          "candidate_samples_ns": [
+            4218279065.0986137,
+            4179497105.0694585,
+            4207777990.028262
+          ],
+          "reference_samples_ns": [
+            2798818069.0445004,
+            2808750921.394676,
+            2801160666.1602855
+          ],
+          "source_sha256": "85a7a727dbac571738f861237cfafcfa51690218d81ed3f03de728aa975835d5",
+          "profile_id": "bafff9b4c00b4e27e184a68eb717221b634f6d65b293f908148567c5fbc2c6ce",
+          "cpus": [
+            0
+          ],
+          "threads": 1,
+          "status": "passed",
+          "evidence_path": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_002/run_01/loop/round_01/remote_evaluation.json",
+          "evidence_sha256": "eb2e30f69cc34ffc6fcfb9eecdcdf51a0a5beed6fe4469520d4daad4b1e4491e",
+          "arm_evaluation_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_002/run_01/loop/round_01/harness",
+          "arm_run_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_002/run_01",
+          "stage": 1,
+          "performance": "not_faster",
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "route": "packed_b_sve_6x2vl",
+          "arm_results_sha256": "1d8fa698b94908ddeb69c3bca9624616febb09fe817851a9c362e0ee05dafb34",
+          "arm_verified": true
+        },
+        {
+          "candidate_ns": 4190962890.163064,
+          "reference_ns": 2898945343.2150183,
+          "candidate_samples_ns": [
+            4215721951.7976046,
+            4168764982.8381834,
+            4190962890.163064
+          ],
+          "reference_samples_ns": [
+            2898945343.2150183,
+            2924613228.9990783,
+            2808859425.596893
+          ],
+          "source_sha256": "c735187bd66ad5a665d704f116e9634603e126b9e361dc544f4ac5e4af05109c",
+          "profile_id": "bafff9b4c00b4e27e184a68eb717221b634f6d65b293f908148567c5fbc2c6ce",
+          "cpus": [
+            0
+          ],
+          "threads": 1,
+          "status": "passed",
+          "evidence_path": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_002/run_01/loop/round_02/remote_evaluation.json",
+          "evidence_sha256": "fcec1f55ee42d4f16c5d10999f08196b38a76f2e16267e22b802e1ff400e2cba",
+          "arm_evaluation_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_002/run_01/loop/round_02/harness",
+          "arm_run_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_002/run_01",
+          "stage": 2,
+          "performance": "not_faster",
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "route": "packed_b_sve_6x2vl",
+          "arm_results_sha256": "d7fefe9f0a7b77eafaaeddbdcfa57dcc82db22fc7d92adb751d7e43abacd4734",
+          "arm_verified": true
+        },
+        {
+          "candidate_ns": 3100243025.9250107,
+          "reference_ns": 2832125963.177532,
+          "candidate_samples_ns": [
+            3108508817.8515434,
+            3080308192.8752365,
+            3100243025.9250107
+          ],
+          "reference_samples_ns": [
+            2796218001.7493668,
+            2832125963.177532,
+            2836822083.219886
+          ],
+          "source_sha256": "53d462684b31c6a63cdfc3f4a41cb0170ec7377a2ed82414466dc08b6e37e5ec",
+          "profile_id": "bafff9b4c00b4e27e184a68eb717221b634f6d65b293f908148567c5fbc2c6ce",
+          "cpus": [
+            0
+          ],
+          "threads": 1,
+          "status": "passed",
+          "evidence_path": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_002/run_01/loop/round_03/remote_evaluation.json",
+          "evidence_sha256": "c62153eac946825513361157a03b5ee55cf8b76060b3ac42342ea94f3fdae95e",
+          "arm_evaluation_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_002/run_01/loop/round_03/harness",
+          "arm_run_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_002/run_01",
+          "stage": 3,
+          "performance": "confirmed_improvement",
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "route": "dual_packed_sve_8x3vl",
+          "arm_results_sha256": "fd85ccf8dbd9d852fafff2c5b395e0dc0c281a0136da5c8cbebe019a71233bdf",
+          "arm_verified": true
+        },
+        {
+          "candidate_ns": 3002957405.9881268,
+          "reference_ns": 2793962500.989437,
+          "candidate_samples_ns": [
+            3011988528.072834,
+            3002957405.9881268,
+            2982986208.9827657
+          ],
+          "reference_samples_ns": [
+            2793962500.989437,
+            2789350459.3521357,
+            2798680493.142456
+          ],
+          "source_sha256": "203f0d5abd0a62627a9078ac4eb13fb11d4679e94bbcb53a859851c853d38bea",
+          "profile_id": "bafff9b4c00b4e27e184a68eb717221b634f6d65b293f908148567c5fbc2c6ce",
+          "cpus": [
+            0
+          ],
+          "threads": 1,
+          "status": "passed",
+          "evidence_path": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_002/run_01/loop/round_04/remote_evaluation.json",
+          "evidence_sha256": "f2e53e4cfd5646fe25108849fd2665508962401fcf97c7f18ce62cb1aa039dde",
+          "arm_evaluation_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_002/run_01/loop/round_04/harness",
+          "arm_run_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_002/run_01",
+          "stage": 4,
+          "performance": "confirmed_improvement",
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "route": "dual_packed_sve_8x3vl",
+          "arm_results_sha256": "a27b874a593d713e6004751739634fe4b86181bff09c1507493a84ff00260c5c",
+          "arm_verified": true
+        }
+      ]
+    },
+    {
+      "problem": 3,
+      "task": "KERNELBENCH_L1_003",
+      "run": "run_01",
+      "coordinator_run": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_003/run_01",
+      "state_sha256": "b4bbde9d0b3fc4dde0faabad502ffa3eb221f3f20331ebbd0e96e112e36c34d4",
+      "start_algorithm": {
+        "family": "gemm",
+        "route_id": "sve_batched_gemm_8x2_cache_blocked",
+        "reason": "A packed-panel route is unnecessary here because A and B are already contiguous row-major tensors and the selected B panel is only 2*VL columns. The loop order is N microtile -> M tile -> K, keeping the current B panel hot in cache while reusing each loaded B vector across eight output rows. Each 8x(2*VL) tile has 16 FP32 SVE accumulators. M and N tails are handled with separate tail code and SVE predicates. Accumulation remains FP32 in K order, with no split-K reduction or online rescaling.",
+        "applicability": "Exact contiguous float32 batched GEMM with large M/N/K on one SVE thread; uses a two-vector N microtile and eight output rows."
+      },
+      "start_reuse": null,
+      "workflow_context_commit": null,
+      "best_relative_source_sha256": "c05d327f959a7f56209f89dde25e5ba8870a48fec7ae7845bbf28e98b647f5d0",
+      "best_absolute_source_sha256": "c05d327f959a7f56209f89dde25e5ba8870a48fec7ae7845bbf28e98b647f5d0",
+      "stages": [
+        {
+          "candidate_ns": 9411498918.19805,
+          "reference_ns": 6151000707.875937,
+          "candidate_samples_ns": [
+            9325735607.18447,
+            9411498918.19805,
+            10830546714.365482
+          ],
+          "reference_samples_ns": [
+            6221754177.939147,
+            6151000707.875937,
+            6098936238.791794
+          ],
+          "source_sha256": "234a57c6a1dfd34e248aed49e688bb88d78d24758572a5e01e6f55eb4ad9d218",
+          "profile_id": "bafff9b4c00b4e27e184a68eb717221b634f6d65b293f908148567c5fbc2c6ce",
+          "cpus": [
+            0
+          ],
+          "threads": 1,
+          "status": "passed",
+          "evidence_path": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_003/run_01/start/results.json",
+          "evidence_sha256": "6c14decb7ee9e287734d8d3e6a1144a52ac3873c4a86f23e697ca0d3169bbdb3",
+          "arm_evaluation_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_003/run_01/start/harness",
+          "arm_run_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_003/run_01",
+          "stage": 0,
+          "performance": "passed",
+          "repair": false,
+          "arm_results_sha256": "d352c1c6c2186c2d535c74b4168a3d8e95b9a7097295a71814dbbefd0bae25e0",
+          "arm_verified": true
+        },
+        {
+          "candidate_ns": 9997649881.057442,
+          "reference_ns": 5998994475.230575,
+          "candidate_samples_ns": [
+            9431708473.246544,
+            9997649881.057442,
+            10018731923.773884
+          ],
+          "reference_samples_ns": [
+            5998994475.230575,
+            6050065098.79604,
+            5971978391.9863405
+          ],
+          "source_sha256": "1fd0e30d9a090bc07dddd99f3c16d9c6aaa42844c860ac65b66d92a775b84e78",
+          "profile_id": "bafff9b4c00b4e27e184a68eb717221b634f6d65b293f908148567c5fbc2c6ce",
+          "cpus": [
+            0
+          ],
+          "threads": 1,
+          "status": "passed",
+          "evidence_path": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_003/run_01/loop/round_01/remote_evaluation.json",
+          "evidence_sha256": "7718d610d6f2a7c69aa2ea6c9d1fd163630e66270b98da465252670ad9c5df83",
+          "arm_evaluation_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_003/run_01/loop/round_01/harness",
+          "arm_run_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_003/run_01",
+          "stage": 1,
+          "performance": "not_faster",
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "route": "sve_batched_gemm_packed_k_n_panels",
+          "arm_results_sha256": "c62d9e7c464e63b174df81c08921b0393f81cad7f4cf959ed3cccb60cf1401e0",
+          "arm_verified": true
+        },
+        {
+          "candidate_ns": 7109660034.999251,
+          "reference_ns": 6003472197.335214,
+          "candidate_samples_ns": [
+            7159674003.254622,
+            6903732105.623931,
+            7109660034.999251
+          ],
+          "reference_samples_ns": [
+            5892584869.638085,
+            6050692769.698799,
+            6003472197.335214
+          ],
+          "source_sha256": "c05d327f959a7f56209f89dde25e5ba8870a48fec7ae7845bbf28e98b647f5d0",
+          "profile_id": "bafff9b4c00b4e27e184a68eb717221b634f6d65b293f908148567c5fbc2c6ce",
+          "cpus": [
+            0
+          ],
+          "threads": 1,
+          "status": "passed",
+          "evidence_path": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_003/run_01/loop/round_02_repair_01/remote_evaluation.json",
+          "evidence_sha256": "2ab3edf840f0171aa168116a42d85dff80f1978817427f700cf567ccaa0ec37c",
+          "arm_evaluation_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_003/run_01/loop/round_02_repair_01/harness",
+          "arm_run_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_003/run_01",
+          "stage": 2,
+          "performance": "confirmed_improvement",
+          "outcome": "confirmed_candidate",
+          "repair": true,
+          "route": "sve_batched_gemm_packed_k_n_panels",
+          "arm_results_sha256": "2e1e68254f64250328ed7c1ca7bc0aa02448ae41f11a7ffe43fde92648933c4f",
+          "arm_verified": true
+        },
+        {
+          "candidate_ns": 10977904137.689621,
+          "reference_ns": 6050343135.837465,
+          "candidate_samples_ns": [
+            10267723989.207298,
+            11007017811.294645,
+            10977904137.689621
+          ],
+          "reference_samples_ns": [
+            5933590770.233422,
+            6050343135.837465,
+            6116768789.011985
+          ],
+          "source_sha256": "66ba55cd88045c1c99b8b9e944ca91f0df23724eb6e665e70616797deb334ef5",
+          "profile_id": "bafff9b4c00b4e27e184a68eb717221b634f6d65b293f908148567c5fbc2c6ce",
+          "cpus": [
+            0
+          ],
+          "threads": 1,
+          "status": "passed",
+          "evidence_path": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_003/run_01/loop/round_03_repair_01/remote_evaluation.json",
+          "evidence_sha256": "c872417d01263c2bd6b9c97ba82c15f02e5065be7749c80ed4b8c29464af19de",
+          "arm_evaluation_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_003/run_01/loop/round_03_repair_01/harness",
+          "arm_run_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_003/run_01",
+          "stage": 3,
+          "performance": "not_faster",
+          "outcome": "confirmed_candidate",
+          "repair": true,
+          "route": "sve_batched_gemm_direct_nk_blocked_4x4",
+          "arm_results_sha256": "552709c72b0410798164c5d254c133864feae9a2e62576fc24f5b6f2e2bf34c9",
+          "arm_verified": true
+        },
+        {
+          "candidate_ns": 23559987566.89951,
+          "reference_ns": 5939312239.177525,
+          "candidate_samples_ns": [
+            23472605778.835712,
+            25843258765.991776,
+            23559987566.89951
+          ],
+          "reference_samples_ns": [
+            5970498760.696501,
+            5939312239.177525,
+            5928955070.674419
+          ],
+          "source_sha256": "8ac5f9e9d5df468fec8db061e2ace8287aaebad86b458b5f84e36b7b45ed5523",
+          "profile_id": "bafff9b4c00b4e27e184a68eb717221b634f6d65b293f908148567c5fbc2c6ce",
+          "cpus": [
+            0
+          ],
+          "threads": 1,
+          "status": "passed",
+          "evidence_path": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_003/run_01/loop/round_04/remote_evaluation.json",
+          "evidence_sha256": "c85e19d0efceba2bd1946b51a612bd97c1fda8168b35052441a555ec20a636ac",
+          "arm_evaluation_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_003/run_01/loop/round_04/harness",
+          "arm_run_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_003/run_01",
+          "stage": 4,
+          "performance": "not_faster",
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "route": "sve_batched_gemm_npanel_mblocked_outputstationary_8x3",
+          "arm_results_sha256": "c95c23254ad9927458f18d238326a14e71a7c0a2629fbe8c60c0faacb11fdbd5",
+          "arm_verified": true
+        }
+      ]
+    },
+    {
+      "problem": 4,
+      "task": "KERNELBENCH_L1_004",
+      "run": "run_03",
+      "coordinator_run": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_004/run_03",
+      "state_sha256": "f9da36ad602d75860edded0a5b2e92875e0734b017b844f2b81c7474ce150015",
+      "start_algorithm": {
+        "family": "gemv",
+        "route_id": "sve_row_stream_four_accumulators",
+        "reason": "Directory-outside SVE row-stream route: four independent vector accumulators hide FMA latency without packing or scratch. A row i begins at A+i*A.strides[0], B[k] is at B+k*B.strides[0], and output row i is at output+i*output.strides[0]. The contiguous fast path uses predicated K tails; the scalar fallback respects both input strides. Each row owns its own initialized accumulators and output store, so no panel offsets or cross-tile reuse arise. Accumulation and horizontal reduction are float32; their order and FMA rounding differ from PyTorch and are the principal numerical risk under the supplied tolerance. There is no online rescaling or mutable state. Workspace and packing costs are zero.",
+        "applicability": "Single-threaded float32 matrix-vector multiplication with a large contiguous K dimension and one output column. Stream each A row and the B vector in order; the 4 MiB B vector can be reused from cache across rows."
+      },
+      "start_reuse": null,
+      "workflow_context_commit": "ce13efd",
+      "best_relative_source_sha256": "64162de17e4842a1337327ddc154dee5872a1fe277b0b2b50f737605c6b30b24",
+      "best_absolute_source_sha256": "64162de17e4842a1337327ddc154dee5872a1fe277b0b2b50f737605c6b30b24",
+      "stages": [
+        {
+          "candidate_ns": 417661568.61558557,
+          "reference_ns": 407438532.91496634,
+          "candidate_samples_ns": [
+            417661568.61558557,
+            420154669.78773475,
+            413136801.21675134
+          ],
+          "reference_samples_ns": [
+            407438532.91496634,
+            430416685.9947145,
+            343997417.9491401
+          ],
+          "source_sha256": "3ebb64f80136a976d62d1b2d89a3390e5d92ba2349b13dba194439ffd5d08822",
+          "profile_id": "81280c0165050d0586569b7c23974aecb40960410961618a13a7c167538bf4dc",
+          "cpus": [
+            80
+          ],
+          "threads": 1,
+          "status": "passed",
+          "evidence_path": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_004/run_03/start/results.json",
+          "evidence_sha256": "f30bd0896749e268ba467762e03909890fcccf245434047094545b0a4d54a593",
+          "arm_evaluation_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_004/run_03/start/harness",
+          "arm_run_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_004/run_03",
+          "stage": 0,
+          "performance": "passed",
+          "repair": true,
+          "arm_results_sha256": "e4d170329e8925c5ac5a3250c3f96fa10eb5ae22334f01c1d9b78272d1b0549e",
+          "arm_verified": true
+        },
+        {
+          "candidate_ns": 564796611.2010181,
+          "reference_ns": 415407434.1058731,
+          "candidate_samples_ns": [
+            567178360.6521785,
+            554609274.957329,
+            564796611.2010181
+          ],
+          "reference_samples_ns": [
+            415407434.1058731,
+            404914626.3860166,
+            441882675.97928643
+          ],
+          "source_sha256": "64c9f1a5bc7474f2ee6c4e56ef9b39d2799650774a2f8e287956b9cf47516c77",
+          "profile_id": "81280c0165050d0586569b7c23974aecb40960410961618a13a7c167538bf4dc",
+          "cpus": [
+            80
+          ],
+          "threads": 1,
+          "status": "passed",
+          "evidence_path": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_004/run_03/loop/round_01/remote_evaluation.json",
+          "evidence_sha256": "beb9b38ed60719117ca70bbc270dc57649547251152b9f9265d7ec2e43538d1c",
+          "arm_evaluation_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_004/run_03/loop/round_01/harness",
+          "arm_run_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_004/run_03",
+          "stage": 1,
+          "performance": "not_faster",
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "route": "sve_row_stream_four_accumulators",
+          "arm_results_sha256": "6f3a196f92495fd83d4b71ee2a31af0362cf1af9d717022f5d845436c5444f78",
+          "arm_verified": true
+        },
+        {
+          "candidate_ns": 412582392.8043246,
+          "reference_ns": 416468923.9114523,
+          "candidate_samples_ns": [
+            412184410.2628529,
+            441583526.78641677,
+            412582392.8043246
+          ],
+          "reference_samples_ns": [
+            402808604.29629683,
+            416468923.9114523,
+            434932413.04531693
+          ],
+          "source_sha256": "a5108838a373fd7ea80a3050de9e70f25482c6531ee2cedfdcbaaf5a6bc20faa",
+          "profile_id": "81280c0165050d0586569b7c23974aecb40960410961618a13a7c167538bf4dc",
+          "cpus": [
+            80
+          ],
+          "threads": 1,
+          "status": "passed",
+          "evidence_path": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_004/run_03/loop/round_02/remote_evaluation.json",
+          "evidence_sha256": "00f301993e68370d56ceb01d837b316ee033aef0d72e77fa2a0aff61087d51e0",
+          "arm_evaluation_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_004/run_03/loop/round_02/harness",
+          "arm_run_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_004/run_03",
+          "stage": 2,
+          "performance": "confirmed_improvement",
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "route": "sve_row_stream_four_accumulators",
+          "arm_results_sha256": "ddb1763f381b00dc121af43b2c94d51a59c1897d1d6ebc63dcc684f43ebac516",
+          "arm_verified": true
+        },
+        {
+          "candidate_ns": 388606532.9425037,
+          "reference_ns": 437727618.03120375,
+          "candidate_samples_ns": [
+            388606532.9425037,
+            395474308.1703782,
+            378332181.83368444
+          ],
+          "reference_samples_ns": [
+            439904985.0180745,
+            364952208.00861716,
+            437727618.03120375
+          ],
+          "source_sha256": "64162de17e4842a1337327ddc154dee5872a1fe277b0b2b50f737605c6b30b24",
+          "profile_id": "81280c0165050d0586569b7c23974aecb40960410961618a13a7c167538bf4dc",
+          "cpus": [
+            80
+          ],
+          "threads": 1,
+          "status": "passed",
+          "evidence_path": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_004/run_03/loop/round_03/remote_evaluation.json",
+          "evidence_sha256": "f3ec33a202a6f2e78e258ab88735c73904af60ea3e8e415ef72f0e010c4a0879",
+          "arm_evaluation_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_004/run_03/loop/round_03/harness",
+          "arm_run_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_004/run_03",
+          "stage": 3,
+          "performance": "confirmed_improvement",
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "route": "sve_row_stream_four_accumulators",
+          "arm_results_sha256": "a74d0a6a1b35226f6b377c0c40bfa08bcd576665299ec0bc4415e26711170721",
+          "arm_verified": true
+        },
+        {
+          "candidate_ns": 406350634.0608001,
+          "reference_ns": 428305200.76677203,
+          "candidate_samples_ns": [
+            393934242.8930104,
+            459859614.726156,
+            406350634.0608001
+          ],
+          "reference_samples_ns": [
+            428305200.76677203,
+            440350007.7314675,
+            426829787.902534
+          ],
+          "source_sha256": "0ad8b8c50bdddb6eb005a0d036e0dddaac4a72597e6dd40108cfb17e833d36bd",
+          "profile_id": "81280c0165050d0586569b7c23974aecb40960410961618a13a7c167538bf4dc",
+          "cpus": [
+            80
+          ],
+          "threads": 1,
+          "status": "passed",
+          "evidence_path": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_004/run_03/loop/round_04/remote_evaluation.json",
+          "evidence_sha256": "2f9323e466e39e4a70f4dc2dcfb7105ac64fb1daefeb275308172622e1d26927",
+          "arm_evaluation_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_004/run_03/loop/round_04/harness",
+          "arm_run_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_004/run_03",
+          "stage": 4,
+          "performance": "not_faster",
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "route": "sve_row_stream_four_accumulators",
+          "arm_results_sha256": "5aac8729b358b0000ab9a07084a52c3aaa07fbe3fcd5717ee9a04d4e390b5812",
+          "arm_verified": true
+        }
+      ]
+    },
+    {
+      "problem": 6,
+      "task": "KERNELBENCH_L1_006",
+      "run": "run_02",
+      "coordinator_run": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_006/run_02",
+      "state_sha256": "9d14e1e9df4d02720be08d9b15c528062541f152f671e2c493d0e7120155997f",
+      "start_algorithm": {
+        "family": "gemm",
+        "route_id": "streamed_k_a_panel_sve",
+        "reason": "Retain the streamed K-panel route and repair the invalid predicate expression. Each 512-element K slab packs A as panel[i*512+k]=A[i*K+k0+k]; B is accessed directly as B[(k0+k)*N+j0+j]. A 4-by-4-vector register tile uses C[(i0+r)*N+j0+j], with predicated N tails and scalar M cleanup. Each slab is accumulated independently in float32, then added to C, reducing the rounding drift of a single 524288-term positive sum. The first slab initializes C; subsequent slabs add to the same output tile. Packing costs 524288 bytes plus copy time. No online rescaling is used. FMA and the slab reduction order can differ from PyTorch, so numerical agreement remains subject to harness verification.",
+        "applicability": "Contiguous float32 matrix multiplication with M=N=256 and K=524288, on a single SVE-capable CPU thread."
+      },
+      "start_reuse": null,
+      "workflow_context_commit": null,
+      "best_relative_source_sha256": "9186599a84115db6f371fdf83d4ad273a8b7aa9d362aedcfa358a05f579db4a5",
+      "best_absolute_source_sha256": "9186599a84115db6f371fdf83d4ad273a8b7aa9d362aedcfa358a05f579db4a5",
+      "stages": [
+        {
+          "candidate_ns": 2003156559.0761602,
+          "reference_ns": 1697638538.2004082,
+          "candidate_samples_ns": [
+            2003156559.0761602,
+            1969537626.951933,
+            2005110440.3100908
+          ],
+          "reference_samples_ns": [
+            1697638538.2004082,
+            1701997674.0702987,
+            1686584027.018398
+          ],
+          "source_sha256": "fd0f54cc9c10d189839eda706cf6ad0492a7ced082e060856a15b0a508220507",
+          "profile_id": "bafff9b4c00b4e27e184a68eb717221b634f6d65b293f908148567c5fbc2c6ce",
+          "cpus": [
+            0
+          ],
+          "threads": 1,
+          "status": "passed",
+          "evidence_path": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_006/run_02/start/results.json",
+          "evidence_sha256": "6bc9ac055231782703abe083554ddcfc3b8abf9445b2f2fd43f85c32a54bb376",
+          "arm_evaluation_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_006/run_02/start/harness",
+          "arm_run_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_006/run_02",
+          "stage": 0,
+          "performance": "passed",
+          "repair": true,
+          "arm_results_sha256": "5aa32e84547330f9138e79c7a2a5812fd40e8275cecd1f62f157afe436a4e53f",
+          "arm_verified": true
+        },
+        {
+          "candidate_ns": 1894205414.224416,
+          "reference_ns": 1713361598.085612,
+          "candidate_samples_ns": [
+            1873402679.8047125,
+            1894205414.224416,
+            1905180534.813553
+          ],
+          "reference_samples_ns": [
+            1705975101.3293862,
+            1713361598.085612,
+            1714107844.978571
+          ],
+          "source_sha256": "9186599a84115db6f371fdf83d4ad273a8b7aa9d362aedcfa358a05f579db4a5",
+          "profile_id": "bafff9b4c00b4e27e184a68eb717221b634f6d65b293f908148567c5fbc2c6ce",
+          "cpus": [
+            0
+          ],
+          "threads": 1,
+          "status": "passed",
+          "evidence_path": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_006/run_02/loop/round_01/remote_evaluation.json",
+          "evidence_sha256": "6cd78cb8c6749a75995531b9532df8b650736f51bd669b977101bad40dafe79c",
+          "arm_evaluation_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_006/run_02/loop/round_01/harness",
+          "arm_run_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_006/run_02",
+          "stage": 1,
+          "performance": "confirmed_improvement",
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "route": "streamed_k_a_panel_sve",
+          "arm_results_sha256": "3d82f80cff2e727cb142c01172cc22be94938ae04100c06f13f674dc45347dbd",
+          "arm_verified": true
+        },
+        {
+          "candidate_ns": 5514653843.827545,
+          "reference_ns": 1627510945.3126788,
+          "candidate_samples_ns": [
+            5495438734.069467,
+            5514653843.827545,
+            5687582909.12956
+          ],
+          "reference_samples_ns": [
+            1627510945.3126788,
+            1608388853.725046,
+            1634727194.4396198
+          ],
+          "source_sha256": "8afc9da09d9385fe16463f4c31899f2d84abd01ffa528c46d4fc51115cf5c89c",
+          "profile_id": "bafff9b4c00b4e27e184a68eb717221b634f6d65b293f908148567c5fbc2c6ce",
+          "cpus": [
+            0
+          ],
+          "threads": 1,
+          "status": "passed",
+          "evidence_path": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_006/run_02/loop/round_02_repair_01/remote_evaluation.json",
+          "evidence_sha256": "9317af967eec75e6af9a56b0c0e72d1e974010e1b0d96ab6d72dd6b4173b490c",
+          "arm_evaluation_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_006/run_02/loop/round_02_repair_01/harness",
+          "arm_run_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_006/run_02",
+          "stage": 2,
+          "performance": "not_faster",
+          "outcome": "confirmed_candidate",
+          "repair": true,
+          "route": "streamed_k_a_panel_sve",
+          "arm_results_sha256": "b89650051eb24712da3b5f9416519ae9215e0710dbd35446e67b8b14000eb240",
+          "arm_verified": true
+        },
+        {
+          "candidate_ns": 2182396971.6206193,
+          "reference_ns": 1618092951.8304765,
+          "candidate_samples_ns": [
+            2182396971.6206193,
+            2184276198.0369687,
+            2182239500.8057356
+          ],
+          "reference_samples_ns": [
+            1618092951.8304765,
+            1602826775.0516534,
+            1623239077.1619976
+          ],
+          "source_sha256": "ca1644209d88e1beb2f60f7f32f836e7aee16ddb42ec145aa4af0ed96a05be90",
+          "profile_id": "bafff9b4c00b4e27e184a68eb717221b634f6d65b293f908148567c5fbc2c6ce",
+          "cpus": [
+            0
+          ],
+          "threads": 1,
+          "status": "passed",
+          "evidence_path": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_006/run_02/loop/round_03/remote_evaluation.json",
+          "evidence_sha256": "31124ed61154700d5d3f8811afd4a0049b3505132c2be4b74efa2b60f12c757a",
+          "arm_evaluation_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_006/run_02/loop/round_03/harness",
+          "arm_run_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_006/run_02",
+          "stage": 3,
+          "performance": "not_faster",
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "route": "streamed_k_a_panel_sve",
+          "arm_results_sha256": "0f263cf800ad4db538ed9258878db6f3855b29d7e896872dd45fadfdde54eb08",
+          "arm_verified": true
+        },
+        {
+          "candidate_ns": 3010761047.7134585,
+          "reference_ns": 1608738416.8058634,
+          "candidate_samples_ns": [
+            3010761047.7134585,
+            2952595034.1485443,
+            3021378563.2513466
+          ],
+          "reference_samples_ns": [
+            1608738416.8058634,
+            1622469733.003527,
+            1605089650.9550512
+          ],
+          "source_sha256": "6f26d9ffaca18ef8f63845c8f3c6b6e3e1163f9ceee7871f720c508b6b9ce518",
+          "profile_id": "bafff9b4c00b4e27e184a68eb717221b634f6d65b293f908148567c5fbc2c6ce",
+          "cpus": [
+            0
+          ],
+          "threads": 1,
+          "status": "passed",
+          "evidence_path": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_006/run_02/loop/round_04/remote_evaluation.json",
+          "evidence_sha256": "9494696549e6b83c55628ece5f54eb85cda07dab1157c6e852f259deeeb21171",
+          "arm_evaluation_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_006/run_02/loop/round_04/harness",
+          "arm_run_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_006/run_02",
+          "stage": 4,
+          "performance": "not_faster",
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "route": "i_major_k_blocked_sve_8x16",
+          "arm_results_sha256": "a4814b11815bde97780a8b3ac11a12c29824c446fd1047c0fd5172470535e4b7",
+          "arm_verified": true
+        }
+      ]
+    },
+    {
+      "problem": 7,
+      "task": "KERNELBENCH_L1_007",
+      "run": "run_01",
+      "coordinator_run": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_007/run_01",
+      "state_sha256": "dfc0546095a785e0e73cb347ac0fd48243e79da151c5b55b3f50dd21660071cd",
+      "start_algorithm": {
+        "family": "register-resident SVE GEMM microkernel",
+        "route_id": "sve_8x3vl_k64_register_kernel",
+        "reason": "Use an 8x(3*VL) output microtile. The inner K loop keeps 24 FP32 vector accumulators in SVE registers, loads each B vector once for eight output rows, and stores each output element once. The M-major traversal preserves sequential output-row writes and the 6 KiB B panel for a tile is cache-friendly. Explicit packing is avoided because B is already row-major with contiguous N panels; copying 8 MiB would add cost without improving the contiguous panel accesses.",
+        "applicability": "Exact fit for KERNELBENCH_L1_007: fixed contiguous FP32 GEMM with M=N=32768 and K=64 on one SVE thread."
+      },
+      "start_reuse": null,
+      "workflow_context_commit": null,
+      "best_relative_source_sha256": "a1682e533f10a2aa69c274c1ee7650d40725596e3745584ec3a2330a273dee04",
+      "best_absolute_source_sha256": "a1682e533f10a2aa69c274c1ee7650d40725596e3745584ec3a2330a273dee04",
+      "stages": [
+        {
+          "candidate_ns": 11401762388.18094,
+          "reference_ns": 5319576463.196426,
+          "candidate_samples_ns": [
+            11809399235.062302,
+            11401762388.18094,
+            11068416450.172663
+          ],
+          "reference_samples_ns": [
+            5366799795.0688,
+            5319576463.196426,
+            5047033967.915922
+          ],
+          "source_sha256": "a8c2f0ddb089f7b94825b0708ab18b8b18143ff9fa4078eff70975b3fa131280",
+          "profile_id": "bafff9b4c00b4e27e184a68eb717221b634f6d65b293f908148567c5fbc2c6ce",
+          "cpus": [
+            0
+          ],
+          "threads": 1,
+          "status": "passed",
+          "evidence_path": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_007/run_01/start/results.json",
+          "evidence_sha256": "21ee291072889cf25ccab818726246ee82a819b4eda36df8703cd6aa1e4643e8",
+          "arm_evaluation_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_007/run_01/start/harness",
+          "arm_run_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_007/run_01",
+          "stage": 0,
+          "performance": "passed",
+          "repair": false,
+          "arm_results_sha256": "5052448b375cd9d5e4337abe80604e8a561b762c7ca63d8fb5ace38e363d0b31",
+          "arm_verified": true
+        },
+        {
+          "candidate_ns": 12262099446.263165,
+          "reference_ns": 5097295454.23761,
+          "candidate_samples_ns": [
+            12405389907.76986,
+            12175756859.593094,
+            12262099446.263165
+          ],
+          "reference_samples_ns": [
+            4980704726.18565,
+            5200625909.026712,
+            5097295454.23761
+          ],
+          "source_sha256": "f7007270f4fce8d43b2106215744f447cbb5d55468c26339797d7a03c04b4dd5",
+          "profile_id": "bafff9b4c00b4e27e184a68eb717221b634f6d65b293f908148567c5fbc2c6ce",
+          "cpus": [
+            0
+          ],
+          "threads": 1,
+          "status": "passed",
+          "evidence_path": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_007/run_01/loop/round_01/remote_evaluation.json",
+          "evidence_sha256": "c29f33d5d3779e6e2d1490f87f162820a434e3c1724961051112a087fa0fb51f",
+          "arm_evaluation_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_007/run_01/loop/round_01/harness",
+          "arm_run_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_007/run_01",
+          "stage": 1,
+          "performance": "not_faster",
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "route": "sve_8x3vl_k64_register_kernel",
+          "arm_results_sha256": "c2c69f40a33ff8e717b15d016f46b29e0f6de713d317e5b4d9b9c4f4f9c2c0e9",
+          "arm_verified": true
+        },
+        {
+          "candidate_ns": 12690097257.960588,
+          "reference_ns": 5298032511.956989,
+          "candidate_samples_ns": [
+            12689442520.029842,
+            12761455266.736448,
+            12690097257.960588
+          ],
+          "reference_samples_ns": [
+            5298032511.956989,
+            5206653333.734721,
+            5321847698.651255
+          ],
+          "source_sha256": "b39bbf99bffe2037ff3c21ef664120ceedd062d90ee7bbe473a96ffb216f08ca",
+          "profile_id": "bafff9b4c00b4e27e184a68eb717221b634f6d65b293f908148567c5fbc2c6ce",
+          "cpus": [
+            0
+          ],
+          "threads": 1,
+          "status": "passed",
+          "evidence_path": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_007/run_01/loop/round_02/remote_evaluation.json",
+          "evidence_sha256": "03380a664ad12b534f191cacbb92419c5a6ab03940a4f6031f8486598bbcabad",
+          "arm_evaluation_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_007/run_01/loop/round_02/harness",
+          "arm_run_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_007/run_01",
+          "stage": 2,
+          "performance": "not_faster",
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "route": "sve_8x3vl_k64_register_kernel",
+          "arm_results_sha256": "bba567d11d607571f4bed9983f90151d1fc0f45158a8446523ba5b9d73819ca8",
+          "arm_verified": true
+        },
+        {
+          "candidate_ns": 5275695158.634335,
+          "reference_ns": 5000541011.337191,
+          "candidate_samples_ns": [
+            5214534709.695726,
+            5275695158.634335,
+            6293551830.109209
+          ],
+          "reference_samples_ns": [
+            5040608762.297779,
+            5000541011.337191,
+            4919578612.782061
+          ],
+          "source_sha256": "6a5b965135e9e1cc7d7f95d00609a861131c54d4e5a09a9c7b09533b1d4ad8fb",
+          "profile_id": "bafff9b4c00b4e27e184a68eb717221b634f6d65b293f908148567c5fbc2c6ce",
+          "cpus": [
+            0
+          ],
+          "threads": 1,
+          "status": "passed",
+          "evidence_path": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_007/run_01/loop/round_03_repair_01/remote_evaluation.json",
+          "evidence_sha256": "b49b73d89a10fbb71f1f2a2bf9826de38a74c3830214e44a1e66123da5042e72",
+          "arm_evaluation_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_007/run_01/loop/round_03_repair_01/harness",
+          "arm_run_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_007/run_01",
+          "stage": 3,
+          "performance": "confirmed_improvement",
+          "outcome": "confirmed_candidate",
+          "repair": true,
+          "route": "packed_b_panel_sve_gemm",
+          "arm_results_sha256": "c066c3c1617ec61547115d99f4c6a9b8d064c75a5b7e9789683cc726c590d335",
+          "arm_verified": true
+        },
+        {
+          "candidate_ns": 5175517976.749688,
+          "reference_ns": 4979119556.955994,
+          "candidate_samples_ns": [
+            5384723042.603582,
+            5175517976.749688,
+            5166827789.042145
+          ],
+          "reference_samples_ns": [
+            4844533189.199865,
+            4979119556.955994,
+            5251710322.685539
+          ],
+          "source_sha256": "a1682e533f10a2aa69c274c1ee7650d40725596e3745584ec3a2330a273dee04",
+          "profile_id": "bafff9b4c00b4e27e184a68eb717221b634f6d65b293f908148567c5fbc2c6ce",
+          "cpus": [
+            0
+          ],
+          "threads": 1,
+          "status": "passed",
+          "evidence_path": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_007/run_01/loop/round_04/remote_evaluation.json",
+          "evidence_sha256": "1fe0717a7aecee4cb421fb709ac5f485694018160a12ee8f439e4f00f23264e9",
+          "arm_evaluation_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_007/run_01/loop/round_04/harness",
+          "arm_run_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_007/run_01",
+          "stage": 4,
+          "performance": "confirmed_improvement",
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "route": "packed_b_panel_sve_gemm",
+          "arm_results_sha256": "42d362e733e77b4caed414564c7138c0903bc019cebfdba150b53dbc14140d37",
+          "arm_verified": true
+        }
+      ]
+    },
+    {
+      "problem": 9,
+      "task": "KERNELBENCH_L1_009",
+      "run": "run_01",
+      "coordinator_run": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_009/run_01",
+      "state_sha256": "5288dfdcaa4faa0a635622ebf661a536c100517758978955d1b17c129a149c07",
+      "start_algorithm": {
+        "family": "gemm",
+        "route_id": "sve_k32_mtile4_nvec2",
+        "reason": "Uses a directory-outside SVE microkernel rather than packing: K is only 32, B is already row-contiguous, and the 4 GiB output makes avoiding extra packed/workspace traffic preferable. Each tile is based at output coordinates (i,j); A uses i*as0+k, B uses k*bs0+j, and C uses i*cs0+j. The K reduction is initialized and stored per tile, in float32 and in ascending k order. Full tiles use four output rows and two SVE vectors; N tails use whilelt predicates and M tails use a one-row kernel. No scratch allocation is used, so allocation/copy workspace is zero.",
+        "applicability": "Frozen task is a 32768x32 by 32x32768 contiguous float32 GEMM on one SVE-enabled CPU thread; the 4x(2 vector) output tile keeps eight SVE accumulators live while streaming the 32-wide reduction."
+      },
+      "start_reuse": null,
+      "workflow_context_commit": "6b97077",
+      "best_relative_source_sha256": "9f8f85d0517f6a5ec71a9b08794b7937b284da272aa6ca8e35a67c1f5f65c362",
+      "best_absolute_source_sha256": "11c396d6c6b241e663794e0e151984fcb71acff0cd6d37a333b4ce91658fc6a4",
+      "stages": [
+        {
+          "candidate_ns": 4149152082.3910832,
+          "reference_ns": 3274825420.230627,
+          "candidate_samples_ns": [
+            4124242039.86302,
+            4149152082.3910832,
+            4149304667.9534016
+          ],
+          "reference_samples_ns": [
+            3274825420.230627,
+            3452040019.910783,
+            3155829898.08172
+          ],
+          "source_sha256": "2816824d4819085c1230afe78fbdba3e7e5c7dbf6dfd7c72332fb4cefe142e4d",
+          "profile_id": "bafff9b4c00b4e27e184a68eb717221b634f6d65b293f908148567c5fbc2c6ce",
+          "cpus": [
+            0
+          ],
+          "threads": 1,
+          "status": "passed",
+          "evidence_path": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_009/run_01/start/results.json",
+          "evidence_sha256": "a1c454604befd2dfc695b34285000cfcc9a963d36462113aa40ab178bd17443c",
+          "arm_evaluation_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_009/run_01/start/harness",
+          "arm_run_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_009/run_01",
+          "stage": 0,
+          "performance": "passed",
+          "repair": false,
+          "arm_results_sha256": "3dda802c1bd15236bd7174200b3dde9807934d28e57a868d78c70edcf99fc923",
+          "arm_verified": true
+        },
+        {
+          "candidate_ns": 2984646464.6980166,
+          "reference_ns": 3322554893.3260145,
+          "candidate_samples_ns": [
+            2984646464.6980166,
+            3050140145.2347636,
+            2966170597.355813
+          ],
+          "reference_samples_ns": [
+            3295582497.9580936,
+            3432556289.2481685,
+            3322554893.3260145
+          ],
+          "source_sha256": "2dc4d047cdcd26eb8d2e11ca74c8469f6c511d36571cd8a6ce244987d343d478",
+          "profile_id": "bafff9b4c00b4e27e184a68eb717221b634f6d65b293f908148567c5fbc2c6ce",
+          "cpus": [
+            0
+          ],
+          "threads": 1,
+          "status": "passed",
+          "evidence_path": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_009/run_01/loop/round_01/remote_evaluation.json",
+          "evidence_sha256": "f1a35651cd8ed5a60b6751f22def390163a4c8ac414e24b87823542ba76eef66",
+          "arm_evaluation_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_009/run_01/loop/round_01/harness",
+          "arm_run_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_009/run_01",
+          "stage": 1,
+          "performance": "confirmed_improvement",
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "route": "sve_bpanel_nouter_mtile4_nvec4",
+          "arm_results_sha256": "05144c5f793a1d2a8168631a27fa7ee71218167b78e86df6bc577f5aacb2229a",
+          "arm_verified": true
+        },
+        {
+          "candidate_ns": 3312112968.880683,
+          "reference_ns": 3315554021.857679,
+          "candidate_samples_ns": [
+            3312112968.880683,
+            3368578633.2935095,
+            3288839300.16309
+          ],
+          "reference_samples_ns": [
+            3297828427.9815855,
+            3397177215.199918,
+            3315554021.857679
+          ],
+          "source_sha256": "256f28ca7389b789601b2d71dfabe73882bb6533268d8932febcfe6544a41e2a",
+          "profile_id": "bafff9b4c00b4e27e184a68eb717221b634f6d65b293f908148567c5fbc2c6ce",
+          "cpus": [
+            0
+          ],
+          "threads": 1,
+          "status": "passed",
+          "evidence_path": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_009/run_01/loop/round_02/remote_evaluation.json",
+          "evidence_sha256": "893c79b7fb95ed2b22d487fb4add258462d195f2ddd74d970629df1f025b6c3a",
+          "arm_evaluation_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_009/run_01/loop/round_02/harness",
+          "arm_run_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_009/run_01",
+          "stage": 2,
+          "performance": "not_faster",
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "route": "sve_bpanel_nouter_mtile4_nvec4",
+          "arm_results_sha256": "6fb618e052aab6b96ada5d55e8ac3d153a90c34e502816ba941cc250bd45c5ec",
+          "arm_verified": true
+        },
+        {
+          "candidate_ns": 1763842702.8432488,
+          "reference_ns": 3845653901.3423023,
+          "candidate_samples_ns": [
+            1865639362.949878,
+            1695289855.3572595,
+            1763842702.8432488
+          ],
+          "reference_samples_ns": [
+            3634193043.2245135,
+            4343133061.19293,
+            3845653901.3423023
+          ],
+          "source_sha256": "11c396d6c6b241e663794e0e151984fcb71acff0cd6d37a333b4ce91658fc6a4",
+          "profile_id": "bafff9b4c00b4e27e184a68eb717221b634f6d65b293f908148567c5fbc2c6ce",
+          "cpus": [
+            0
+          ],
+          "threads": 1,
+          "status": "passed",
+          "evidence_path": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_009/run_01/loop/round_03/remote_evaluation.json",
+          "evidence_sha256": "5ffde5ee47476986b4aa097c9c80e9fc99e42848390f356cb2ef3b812b84d9d8",
+          "arm_evaluation_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_009/run_01/loop/round_03/harness",
+          "arm_run_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_009/run_01",
+          "stage": 3,
+          "performance": "confirmed_improvement",
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "route": "sve_bpanel_nouter_mtile4_nvec4",
+          "arm_results_sha256": "e5529c2c21272c045b4f0947d1d07dd00abb41001bf2bcc3c84590cbf74d99c9",
+          "arm_verified": true
+        },
+        {
+          "candidate_ns": 1832999533.0423117,
+          "reference_ns": 5547263050.917536,
+          "candidate_samples_ns": [
+            1754957020.7484066,
+            1896267469.972372,
+            1832999533.0423117
+          ],
+          "reference_samples_ns": [
+            5547263050.917536,
+            6198832236.696034,
+            4636826521.717012
+          ],
+          "source_sha256": "9f8f85d0517f6a5ec71a9b08794b7937b284da272aa6ca8e35a67c1f5f65c362",
+          "profile_id": "bafff9b4c00b4e27e184a68eb717221b634f6d65b293f908148567c5fbc2c6ce",
+          "cpus": [
+            0
+          ],
+          "threads": 1,
+          "status": "passed",
+          "evidence_path": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_009/run_01/loop/round_04_repair_01/remote_evaluation.json",
+          "evidence_sha256": "74809c2d0593294700829ecec9d0b98a86020a7db579955c2ba673dc110d647e",
+          "arm_evaluation_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_009/run_01/loop/round_04_repair_01/harness",
+          "arm_run_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_009/run_01",
+          "stage": 4,
+          "performance": "confirmed_improvement",
+          "outcome": "confirmed_candidate",
+          "repair": true,
+          "route": "sve_bpanel_nouter_mtile4_nvec4",
+          "arm_results_sha256": "32d3f9f1b82bf592798a4055fba283ee5cdfd726348fa19fda7af7f795c0cd5d",
+          "arm_verified": true
+        }
+      ]
+    },
+    {
+      "problem": 10,
+      "task": "KERNELBENCH_L1_010",
+      "run": "run_01",
+      "coordinator_run": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_010/run_01",
+      "state_sha256": "85cfcca211490e95f04238772b63c09765e3da36c0e934b54390eb82daa35774",
+      "start_algorithm": {
+        "family": "gemm",
+        "route_id": "direct_sve_register_blocked",
+        "reason": "Flatten the two leading A dimensions into 16384 rows. Block columns and K, and compute six rows by two SVE vectors per register tile. B is read directly: its contiguous columns are shared across six rows, avoiding packing allocation and copies. Each output tile is initialized on its first K block and reloaded on subsequent blocks. SVE predicates cover column tails; a separate one-row kernel handles the final row tail. No scratch allocation is needed.",
+        "applicability": "Frozen contiguous float32 A[16,1024,2048] and B[2048,768], single-threaded AArch64 with SVE."
+      },
+      "start_reuse": null,
+      "workflow_context_commit": "3113d06",
+      "best_relative_source_sha256": "9e219ddaa364a5b0e3279c4217faacc661afc458deb5b9217dfbe7c3fbcb315f",
+      "best_absolute_source_sha256": "35d6249654324ec257926bc0ea81850877ff9640714741d3d16c6888f8ff5a45",
+      "stages": [
+        {
+          "candidate_ns": 3308444235.00821,
+          "reference_ns": 3567200934.0487423,
+          "candidate_samples_ns": [
+            3308444235.00821,
+            3232518833.130598,
+            3361161296.2558866
+          ],
+          "reference_samples_ns": [
+            3567200934.0487423,
+            3575021419.208497,
+            3565964458.0446186
+          ],
+          "source_sha256": "ef8340de9758bfba82bc3f39f4ba37f1e2c0533b5859a7ff112c12d5aed18a3c",
+          "profile_id": "bafff9b4c00b4e27e184a68eb717221b634f6d65b293f908148567c5fbc2c6ce",
+          "cpus": [
+            0
+          ],
+          "threads": 1,
+          "status": "passed",
+          "evidence_path": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_010/run_01/start/results.json",
+          "evidence_sha256": "5f17eae4a2f664cbbe016104431ac1cbab31f23d653c6dd680f4de3312551704",
+          "arm_evaluation_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_010/run_01/start/harness",
+          "arm_run_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_010/run_01",
+          "stage": 0,
+          "performance": "passed",
+          "repair": false,
+          "arm_results_sha256": "2cb9087e238ecadcd156cee076dddcdee40d95583813dd9bff2c702c85e6feb4",
+          "arm_verified": true
+        },
+        {
+          "candidate_ns": 3021585571.1139736,
+          "reference_ns": 3536199908.2379045,
+          "candidate_samples_ns": [
+            3040480154.1008053,
+            3021585571.1139736,
+            3015184972.900897
+          ],
+          "reference_samples_ns": [
+            3536199908.2379045,
+            3149487529.8812985,
+            3732848607.003689
+          ],
+          "source_sha256": "9e219ddaa364a5b0e3279c4217faacc661afc458deb5b9217dfbe7c3fbcb315f",
+          "profile_id": "bafff9b4c00b4e27e184a68eb717221b634f6d65b293f908148567c5fbc2c6ce",
+          "cpus": [
+            0
+          ],
+          "threads": 1,
+          "status": "passed",
+          "evidence_path": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_010/run_01/loop/round_01/remote_evaluation.json",
+          "evidence_sha256": "0b53e6f5da75f94cc588d5931fdafe5afc8c563c7ab22d45a2324dad1fd45d4a",
+          "arm_evaluation_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_010/run_01/loop/round_01/harness",
+          "arm_run_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_010/run_01",
+          "stage": 1,
+          "performance": "confirmed_improvement",
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "route": "direct_sve_register_blocked",
+          "arm_results_sha256": "48ad9a43bc825cd1c14497a43cdb08ef4ac8cc108b4e7593657c2891d5348b9c",
+          "arm_verified": true
+        },
+        {
+          "candidate_ns": 1633753775.153309,
+          "reference_ns": 1073693148.79179,
+          "candidate_samples_ns": [
+            1291125536.8962884,
+            1760489108.0409288,
+            1633753775.153309
+          ],
+          "reference_samples_ns": [
+            1070171318.0169463,
+            1073693148.79179,
+            1626834592.781961
+          ],
+          "source_sha256": "fac4f3f4af62514261f5b91526a7032ea90fd75e6f60a7728deca318536b0ec6",
+          "profile_id": "bafff9b4c00b4e27e184a68eb717221b634f6d65b293f908148567c5fbc2c6ce",
+          "cpus": [
+            0
+          ],
+          "threads": 1,
+          "status": "passed",
+          "evidence_path": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_010/run_01/loop/round_02/remote_evaluation.json",
+          "evidence_sha256": "4d210d9b929b3234ac66e9c7e093f8adcc6984fd5986232786bcd323a5c4942f",
+          "arm_evaluation_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_010/run_01/loop/round_02/harness",
+          "arm_run_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_010/run_01",
+          "stage": 2,
+          "performance": "not_faster",
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "route": "direct_sve_register_blocked",
+          "arm_results_sha256": "ca4e37a4bfdfee4b0cf98ff7c652f9cd481b9c1804d6482266987d34a6ce15b2",
+          "arm_verified": true
+        },
+        {
+          "candidate_ns": 1519102139.864117,
+          "reference_ns": 1591164102.7778387,
+          "candidate_samples_ns": [
+            1544063703.1570077,
+            1421973791.9047475,
+            1519102139.864117
+          ],
+          "reference_samples_ns": [
+            1625989274.121821,
+            1591164102.7778387,
+            1439444609.9177003
+          ],
+          "source_sha256": "35d6249654324ec257926bc0ea81850877ff9640714741d3d16c6888f8ff5a45",
+          "profile_id": "bafff9b4c00b4e27e184a68eb717221b634f6d65b293f908148567c5fbc2c6ce",
+          "cpus": [
+            0
+          ],
+          "threads": 1,
+          "status": "passed",
+          "evidence_path": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_010/run_01/loop/round_03/remote_evaluation.json",
+          "evidence_sha256": "4f5b8ecd74952e001e150c6a25c6e9eb94a93747ce1b0e1e44320b7c2750cc34",
+          "arm_evaluation_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_010/run_01/loop/round_03/harness",
+          "arm_run_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_010/run_01",
+          "stage": 3,
+          "performance": "not_faster",
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "route": "direct_sve_register_blocked",
+          "arm_results_sha256": "53758e143529c8ae7b0e280d2c7d4d55140e9eb60c44fda618d94d773f1bccbd",
+          "arm_verified": true
+        },
+        {
+          "candidate_ns": 3061315314.8442507,
+          "reference_ns": 3540915657.7661633,
+          "candidate_samples_ns": [
+            3112867652.9042425,
+            2935102357.9947653,
+            3061315314.8442507
+          ],
+          "reference_samples_ns": [
+            3540915657.7661633,
+            3531978284.008801,
+            3832670026.9244614
+          ],
+          "source_sha256": "70aac7e7ff2409272cbf7e6d6532dd475e57969ab3a98b3538e5f99f40b6593b",
+          "profile_id": "bafff9b4c00b4e27e184a68eb717221b634f6d65b293f908148567c5fbc2c6ce",
+          "cpus": [
+            0
+          ],
+          "threads": 1,
+          "status": "passed",
+          "evidence_path": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_010/run_01/loop/round_04/remote_evaluation.json",
+          "evidence_sha256": "951a6c01409b7d72095b158ad0687dde9d3978426f52a972ae98e4f1fa337c50",
+          "arm_evaluation_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_010/run_01/loop/round_04/harness",
+          "arm_run_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_010/run_01",
+          "stage": 4,
+          "performance": "not_faster",
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "route": "packed_b_panel_sve_gemm",
+          "arm_results_sha256": "8f7b28e051c69392f2ba743520f24166b9fb190608a78e9329a304d146230fcb",
+          "arm_verified": true
+        }
+      ]
+    },
+    {
+      "problem": 11,
+      "task": "KERNELBENCH_L1_011",
+      "run": "run_02",
+      "coordinator_run": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_011/run_02",
+      "state_sha256": "0ed948e3af03906f365d180bceb8d72187257e9f8c82666e83eba6cfdd8ac72c",
+      "start_algorithm": {
+        "family": "gemm",
+        "route_id": "sve_unpacked_register_blocked",
+        "reason": "Use an unpacked SVE register-blocked kernel: six A rows share two contiguous B vectors per reduction step, and twelve FP32 accumulators hold the corresponding output tile. B is reused from cache; no packing allocation or scratch is required. For row origin i and column origin j, the bases are A+i*256, B+j, and output+i*768+j. Predicates handle column tails, and guarded stores handle the final row tail. Each accumulator starts at zero and is stored only to its own tile. The reduction proceeds in increasing k using FP32 fused multiply-add; its rounding can differ from PyTorch's reduction order, but the nonnegative random inputs avoid cancellation and the supplied tolerance accommodates ordinary FP32 error. No online rescaling is used.",
+        "applicability": "The frozen inputs are contiguous float32 tensors. Flatten A's first three dimensions into M=1,048,576 rows and compute an M×256 by 256×768 product."
+      },
+      "start_reuse": null,
+      "workflow_context_commit": "3113d06",
+      "best_relative_source_sha256": "1190eb58623e93799a5cd5a9eada420e5444153bc757e3a3277403082c31ce1c",
+      "best_absolute_source_sha256": "1190eb58623e93799a5cd5a9eada420e5444153bc757e3a3277403082c31ce1c",
+      "stages": [
+        {
+          "candidate_ns": 11508273236.919195,
+          "reference_ns": 6510958990.082145,
+          "candidate_samples_ns": [
+            11695866482.79801,
+            11508273236.919195,
+            11291025599.930435
+          ],
+          "reference_samples_ns": [
+            6696923553.943634,
+            6487071837.298573,
+            6510958990.082145
+          ],
+          "source_sha256": "7fd5851d592130e263b1550abca6be0acf5600e2bf5e4d3b3f01b86af878781a",
+          "profile_id": "bafff9b4c00b4e27e184a68eb717221b634f6d65b293f908148567c5fbc2c6ce",
+          "cpus": [
+            0
+          ],
+          "threads": 1,
+          "status": "passed",
+          "evidence_path": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_011/run_02/start/results.json",
+          "evidence_sha256": "f976317bbf6e961c4c2cef0cde5d4632ab374952e80af9e06ee1484e6a8b8d7f",
+          "arm_evaluation_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_011/run_01/start/harness",
+          "arm_run_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_011/run_01",
+          "stage": 0,
+          "performance": "passed",
+          "repair": false,
+          "arm_results_sha256": "474551e907eae21b43a7b590442198a248a721f8eaea797f427c39909d934c49",
+          "arm_verified": true
+        },
+        {
+          "candidate_ns": 20230595811.73584,
+          "reference_ns": 11852277696.13266,
+          "candidate_samples_ns": [
+            20416816223.878414,
+            11614068795.926868,
+            20230595811.73584
+          ],
+          "reference_samples_ns": [
+            12438148380.257189,
+            11852277696.13266,
+            11079670591.745525
+          ],
+          "source_sha256": "12c87e7e6b7f69df0d27e3e76e1fea077a8a880a73bb05c16a79db87499f00f0",
+          "profile_id": "bafff9b4c00b4e27e184a68eb717221b634f6d65b293f908148567c5fbc2c6ce",
+          "cpus": [
+            0
+          ],
+          "threads": 1,
+          "status": "passed",
+          "evidence_path": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_011/run_02/loop/round_01/remote_evaluation.json",
+          "evidence_sha256": "3a984fa67458a5f1e8511d69e14e219e485b8eaf090aeb2d5243218985bae71a",
+          "arm_evaluation_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_011/run_02/loop/round_01/harness",
+          "arm_run_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_011/run_02",
+          "stage": 1,
+          "performance": "confirmed_improvement",
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "route": "sve_unpacked_register_blocked",
+          "arm_results_sha256": "98c2c8a2cec97fd7f7607c469c3f2967bcb633c7f15e36f749fd0fcc92222de5",
+          "arm_verified": true
+        },
+        {
+          "candidate_ns": 29616847982.16447,
+          "reference_ns": 12428645331.878216,
+          "candidate_samples_ns": [
+            28404578743.96816,
+            29616847982.16447,
+            30579165440.98407
+          ],
+          "reference_samples_ns": [
+            10239441840.909422,
+            12428645331.878216,
+            13715057309.251278
+          ],
+          "source_sha256": "747d2b4db0ac666e1d0c3a9db8cf95b7b8c016b46e8c1315a28f068c176e220a",
+          "profile_id": "bafff9b4c00b4e27e184a68eb717221b634f6d65b293f908148567c5fbc2c6ce",
+          "cpus": [
+            0
+          ],
+          "threads": 1,
+          "status": "passed",
+          "evidence_path": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_011/run_02/loop/round_02/remote_evaluation.json",
+          "evidence_sha256": "1da30f9f6ea949179d767d6875f92ff4820270c8baeaad340231da13fbbc9780",
+          "arm_evaluation_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_011/run_02/loop/round_02/harness",
+          "arm_run_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_011/run_02",
+          "stage": 2,
+          "performance": "not_faster",
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "route": "sve_l1_panel_low_register_gemm",
+          "arm_results_sha256": "b234dee2f844bd6c179e94438834d924df4ea5cc8bb143c2486da45e0d9f8a8e",
+          "arm_verified": true
+        },
+        {
+          "candidate_ns": 24761178633.663803,
+          "reference_ns": 12545895569.957792,
+          "candidate_samples_ns": [
+            24481305561.959743,
+            24761178633.663803,
+            25013183011.67339
+          ],
+          "reference_samples_ns": [
+            12238922990.858555,
+            12601327267.941088,
+            12545895569.957792
+          ],
+          "source_sha256": "66f462b831b63e6feb71f5442cdbe0b6a174be5b2af912b3ce5850e2ed75c5cc",
+          "profile_id": "bafff9b4c00b4e27e184a68eb717221b634f6d65b293f908148567c5fbc2c6ce",
+          "cpus": [
+            0
+          ],
+          "threads": 1,
+          "status": "passed",
+          "evidence_path": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_011/run_02/loop/round_03/remote_evaluation.json",
+          "evidence_sha256": "13bf412af3bb910afd3f0487b86588ef3dd97a4564cd504d85b795f9f83bf986",
+          "arm_evaluation_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_011/run_02/loop/round_03/harness",
+          "arm_run_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_011/run_02",
+          "stage": 3,
+          "performance": "not_faster",
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "route": "sve_l1_panel_low_register_gemm",
+          "arm_results_sha256": "5b6316e209d2292b42d780d1de1fc51f31d4c670c0092dbc3122409dc14a199c",
+          "arm_verified": true
+        },
+        {
+          "candidate_ns": 7598742091.096937,
+          "reference_ns": 7761859780.643135,
+          "candidate_samples_ns": [
+            9449194164.015352,
+            7495124921.20266,
+            7598742091.096937
+          ],
+          "reference_samples_ns": [
+            7761859780.643135,
+            5936957709.956914,
+            11806664214.003832
+          ],
+          "source_sha256": "1190eb58623e93799a5cd5a9eada420e5444153bc757e3a3277403082c31ce1c",
+          "profile_id": "bafff9b4c00b4e27e184a68eb717221b634f6d65b293f908148567c5fbc2c6ce",
+          "cpus": [
+            0
+          ],
+          "threads": 1,
+          "status": "passed",
+          "evidence_path": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_011/run_02/loop/round_04/remote_evaluation.json",
+          "evidence_sha256": "72e6b5561498cd4cfb5d35ed4ff991f6369c4f92f99b791f27321accce7c9ef9",
+          "arm_evaluation_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_011/run_02/loop/round_04/harness",
+          "arm_run_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_011/run_02",
+          "stage": 4,
+          "performance": "confirmed_improvement",
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "route": "sve_packed_a_four_row_indexed_fma",
+          "arm_results_sha256": "2ec2b8fe3bc0585c14faa2aaed1eadd9d0d721e26241edef673fac9ba5293266",
+          "arm_verified": true
+        }
+      ]
+    },
+    {
+      "problem": 15,
+      "task": "KERNELBENCH_L1_015",
+      "run": "run_01",
+      "coordinator_run": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_015/run_01",
+      "state_sha256": "6af50c41cd6542d4697531ad344d58df0ce51e4d78d443fb11ab64a35b406c99",
+      "start_algorithm": {
+        "family": "triangular matrix multiplication",
+        "route_id": "triangular_packed_b_sve",
+        "reason": "Use 128-by-128 K/N panels of B, packed as P[k*128+j] = B[(k0+k)*4096+(j0+j)], and reuse each panel across eligible 128-row blocks of A. Only blocks with j0 <= k0 <= i0 are visited; other products are structurally zero for the supplied inputs. A four-row, two-vector SVE microkernel accumulates contiguous output columns in float32. Output is initially zero, partial sums are reloaded for each K panel, and the upper triangle is explicitly zeroed. Panel and output addresses include their respective origins; predication handles vector-width tails, while bounded panel loops handle matrix edges. Each register tile is initialized from and stored back to the same output tile. Packing uses 65536 bytes of scratch, allocated and released inside the call. FP32 fused accumulation differs in reduction order from the reference; the positive random inputs reduce cancellation risk, but correctness at the stated tolerance remains subject to harness verification. No online rescaling is used.",
+        "applicability": "The frozen input distribution supplies contiguous 4096-by-4096 float32 matrices with both A and B explicitly lower triangular. This specialization depends on those structural zeros."
+      },
+      "start_reuse": null,
+      "workflow_context_commit": "3113d06",
+      "best_relative_source_sha256": "c009fa0c690d8e7fb1a36c573802923a09f4ec58fed176cfd0b818359c042cf4",
+      "best_absolute_source_sha256": "c009fa0c690d8e7fb1a36c573802923a09f4ec58fed176cfd0b818359c042cf4",
+      "stages": [
+        {
+          "candidate_ns": 1126951187.8490448,
+          "reference_ns": 3430633367.0392632,
+          "candidate_samples_ns": [
+            1018869388.8485432,
+            1126951187.8490448,
+            1215539851.6915739
+          ],
+          "reference_samples_ns": [
+            3392222486.902028,
+            3471276619.005948,
+            3430633367.0392632
+          ],
+          "source_sha256": "5274f33182ad1976f05284fe93912ba625f2f00a6262fda010f730fda898c03b",
+          "profile_id": "bafff9b4c00b4e27e184a68eb717221b634f6d65b293f908148567c5fbc2c6ce",
+          "cpus": [
+            0
+          ],
+          "threads": 1,
+          "status": "passed",
+          "evidence_path": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_015/run_01/start/results.json",
+          "evidence_sha256": "e4b6c1ba4bcdc818b56b6bea23713e89d9aff4fae1d504314ef00d79af746b5e",
+          "arm_evaluation_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_015/run_01/start/harness",
+          "arm_run_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_015/run_01",
+          "stage": 0,
+          "performance": "passed",
+          "repair": false,
+          "arm_results_sha256": "5e77b919e6f59005d2378969b4d5acf378ca9ed9cc4b17803c6777638c160124",
+          "arm_verified": true
+        },
+        {
+          "candidate_ns": 1287352683.0226183,
+          "reference_ns": 4054495444.055647,
+          "candidate_samples_ns": [
+            1287352683.0226183,
+            1035008005.797863,
+            1323462164.9608016
+          ],
+          "reference_samples_ns": [
+            4219194393.139333,
+            4054495444.055647,
+            3130760425.7017374
+          ],
+          "source_sha256": "1cb5d71665024288146e0c34a71d8b575057f2fa6bee216e32c41fbb906d7022",
+          "profile_id": "bafff9b4c00b4e27e184a68eb717221b634f6d65b293f908148567c5fbc2c6ce",
+          "cpus": [
+            0
+          ],
+          "threads": 1,
+          "status": "passed",
+          "evidence_path": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_015/run_01/loop/round_01/remote_evaluation.json",
+          "evidence_sha256": "768b797b8e5b98c562d8b63dbd5648149a6919875d977dc677b43c7effb7b25a",
+          "arm_evaluation_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_015/run_01/loop/round_01/harness",
+          "arm_run_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_015/run_01",
+          "stage": 1,
+          "performance": "confirmed_improvement",
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "route": "triangular_packed_b_sve",
+          "arm_results_sha256": "9e5e8468779ff9cdb694ba1eaeab00d06a372f2826932d671aa3804464dd0a03",
+          "arm_verified": true
+        },
+        {
+          "candidate_ns": 919072687.625885,
+          "reference_ns": 3367863658.8156223,
+          "candidate_samples_ns": [
+            871775628.067553,
+            919072687.625885,
+            992027373.0531335
+          ],
+          "reference_samples_ns": [
+            3367863658.8156223,
+            3347890418.9541936,
+            3403624394.9085474
+          ],
+          "source_sha256": "c009fa0c690d8e7fb1a36c573802923a09f4ec58fed176cfd0b818359c042cf4",
+          "profile_id": "bafff9b4c00b4e27e184a68eb717221b634f6d65b293f908148567c5fbc2c6ce",
+          "cpus": [
+            0
+          ],
+          "threads": 1,
+          "status": "passed",
+          "evidence_path": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_015/run_01/loop/round_02/remote_evaluation.json",
+          "evidence_sha256": "4ba3cc18aeaf6b32311658bdcd79fc72ef3ce4e6fa4a126916008b60a7045579",
+          "arm_evaluation_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_015/run_01/loop/round_02/harness",
+          "arm_run_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_015/run_01",
+          "stage": 2,
+          "performance": "confirmed_improvement",
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "route": "triangular_packed_b_sve",
+          "arm_results_sha256": "d7a2c3e3041e8759d287be0ddc36628121cb5a52bb19818fffda0ed99e494341",
+          "arm_verified": true
+        },
+        {
+          "candidate_ns": 1069994784.8916054,
+          "reference_ns": 3418225486.7628217,
+          "candidate_samples_ns": [
+            1069994784.8916054,
+            1176196667.831391,
+            1037028620.9508777
+          ],
+          "reference_samples_ns": [
+            3441878517.1583295,
+            3418225486.7628217,
+            3410943298.600614
+          ],
+          "source_sha256": "c8b3cb55fbf34a83d6388d6b440f36317ea5d374b14ad8005023baa08d0cc7e3",
+          "profile_id": "bafff9b4c00b4e27e184a68eb717221b634f6d65b293f908148567c5fbc2c6ce",
+          "cpus": [
+            0
+          ],
+          "threads": 1,
+          "status": "passed",
+          "evidence_path": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_015/run_01/loop/round_03/remote_evaluation.json",
+          "evidence_sha256": "536aac3e53c88fa0272d038dbfffc1e64509be0f12d8fd367d0162102e0703b2",
+          "arm_evaluation_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_015/run_01/loop/round_03/harness",
+          "arm_run_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_015/run_01",
+          "stage": 3,
+          "performance": "not_faster",
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "route": "triangular_packed_b_sve",
+          "arm_results_sha256": "7dbb7f851d92f25cb2597b0949e26e5c254fe04336f8f97844fc84118681a2cb",
+          "arm_verified": true
+        },
+        {
+          "candidate_ns": 1331066682.934761,
+          "reference_ns": 3405749530.9971275,
+          "candidate_samples_ns": [
+            1331066682.934761,
+            1337757231.2019765,
+            773686600.8490324
+          ],
+          "reference_samples_ns": [
+            3405749530.9971275,
+            3372356416.657567,
+            3410270689.0553236
+          ],
+          "source_sha256": "e8fd946a8ac35ec20161908e60214fbfa47f90c23b9385fff4d815c6cb8b87a7",
+          "profile_id": "bafff9b4c00b4e27e184a68eb717221b634f6d65b293f908148567c5fbc2c6ce",
+          "cpus": [
+            0
+          ],
+          "threads": 1,
+          "status": "passed",
+          "evidence_path": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_015/run_01/loop/round_04/remote_evaluation.json",
+          "evidence_sha256": "44748fffbaca35ef4d00a57b2dfa970ff8d1340acf2082e2382c9dfd52c11e7c",
+          "arm_evaluation_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_015/run_01/loop/round_04/harness",
+          "arm_run_dir": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_015/run_01",
+          "stage": 4,
+          "performance": "not_faster",
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "route": "triangular_packed_b_sve",
+          "arm_results_sha256": "f1d87dee1384b447d2a238ca35b0d402979c14dfc03d1ddcd25ca38c7a3c86a9",
+          "arm_verified": true
+        }
+      ]
+    }
+  ],
+  "inventory": [
+    {
+      "task": "KERNELBENCH_L1_002",
+      "run": "run_01",
+      "round": 4,
+      "budget": 4,
+      "path": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_002/run_01/loop/state.json"
+    },
+    {
+      "task": "KERNELBENCH_L1_003",
+      "run": "run_01",
+      "round": 4,
+      "budget": 4,
+      "path": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_003/run_01/loop/state.json"
+    },
+    {
+      "task": "KERNELBENCH_L1_004",
+      "run": "run_03",
+      "round": 4,
+      "budget": 4,
+      "path": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_004/run_03/loop/state.json"
+    },
+    {
+      "task": "KERNELBENCH_L1_006",
+      "run": "run_02",
+      "round": 4,
+      "budget": 4,
+      "path": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_006/run_02/loop/state.json"
+    },
+    {
+      "task": "KERNELBENCH_L1_007",
+      "run": "run_01",
+      "round": 4,
+      "budget": 4,
+      "path": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_007/run_01/loop/state.json"
+    },
+    {
+      "task": "KERNELBENCH_L1_008",
+      "run": "run_03",
+      "round": 1,
+      "budget": 4,
+      "path": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_008/run_03/loop/state.json"
+    },
+    {
+      "task": "KERNELBENCH_L1_009",
+      "run": "run_01",
+      "round": 4,
+      "budget": 4,
+      "path": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_009/run_01/loop/state.json"
+    },
+    {
+      "task": "KERNELBENCH_L1_010",
+      "run": "run_01",
+      "round": 4,
+      "budget": 4,
+      "path": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_010/run_01/loop/state.json"
+    },
+    {
+      "task": "KERNELBENCH_L1_011",
+      "run": "run_02",
+      "round": 4,
+      "budget": 4,
+      "path": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_011/run_02/loop/state.json"
+    },
+    {
+      "task": "KERNELBENCH_L1_015",
+      "run": "run_01",
+      "round": 4,
+      "budget": 4,
+      "path": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_015/run_01/loop/state.json"
+    }
+  ],
+  "arm_crosscheck": "45/45 records: status, source SHA, all candidate/reference timing samples matched coordinator"
+}
