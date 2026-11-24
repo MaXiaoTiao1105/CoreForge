@@ -4,6 +4,7 @@ from __future__ import annotations
 import math
 import os
 import re
+import signal
 import shutil
 import statistics
 import subprocess
@@ -56,10 +57,22 @@ def collect(command, *, timeout, env=None, context=None, source_sha256=None):
         merged = os.environ.copy(); merged.update(env or {})
         merged.update(CF_PERF_CTL=str(ctl_w), CF_PERF_ACK=str(ack_r), LC_ALL="C")
         try:
-            completed = subprocess.run([executable, "stat", "--delay=-1", "--control", f"fd:{ctl_r},{ack_w}",
+            with subprocess.Popen([executable, "stat", "--delay=-1", "--control", f"fd:{ctl_r},{ack_w}",
                 "-x,", "-e", ",".join(EVENTS), "--", *command],
-                capture_output=True, text=True, timeout=timeout, env=merged,
-                pass_fds=(ctl_r, ctl_w, ack_r, ack_w))
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=merged,
+                pass_fds=(ctl_r, ctl_w, ack_r, ack_w), start_new_session=True) as process:
+                try:
+                    stdout, stderr = process.communicate(timeout=timeout)
+                except BaseException:
+                    # perf's operator child must not survive a diagnostic timeout
+                    # and compete with subsequent reference/candidate measurements.
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    process.communicate()
+                    raise
+                completed = subprocess.CompletedProcess(process.args, process.returncode, stdout, stderr)
             parsed = parse_stat(completed.stderr)
             marker = re.search(r"PERF_REGION iterations=(\d+) warmups=3", completed.stdout)
             if completed.returncode or marker is None or int(marker[1]) != 8:
