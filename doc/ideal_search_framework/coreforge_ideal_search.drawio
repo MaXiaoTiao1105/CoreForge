@@ -1,0 +1,183 @@
+<mxfile host="app.diagrams.net" pages="1">
+  <diagram id="ideal-search" name="CoreForge 理想搜索框架">
+    <mxGraphModel page="1" pageWidth="1800" pageHeight="1220" grid="1" gridSize="10" background="#ffffff">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" parent="1" vertex="1" value="&lt;b&gt;CoreForge 理想搜索框架&lt;/b&gt;" style="rounded=1;arcSize=13;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=none;strokeWidth=0;fontColor=#0169cc;fontFamily=PingFang SC;fontSize=40;align=center;verticalAlign=middle;spacing=12;">
+          <mxGeometry as="geometry" x="100" y="10" width="1600" height="65" />
+        </mxCell>
+        <mxCell id="subtitle" parent="1" vertex="1" value="&lt;b&gt;理想目标（部分未实现）｜自动探测、按成本试错、验证后回写&lt;/b&gt;" style="rounded=1;arcSize=13;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=none;strokeWidth=0;fontColor=#0169cc;fontFamily=PingFang SC;fontSize=24;align=center;verticalAlign=middle;spacing=12;">
+          <mxGeometry as="geometry" x="170" y="80" width="1460" height="48" />
+        </mxCell>
+        <mxCell id="stage1" parent="1" vertex="1" value="&lt;b&gt;① 用经验建立起点&lt;/b&gt;" style="rounded=1;arcSize=13;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=none;strokeWidth=0;fontColor=#0169cc;fontFamily=PingFang SC;fontSize=26;align=center;verticalAlign=middle;spacing=12;">
+          <mxGeometry as="geometry" x="90" y="135" width="1610" height="42" />
+        </mxCell>
+        <mxCell id="task" parent="1" vertex="1" value="&lt;b&gt;任务与目标环境&lt;/b&gt;&lt;br&gt;workload、容差&lt;br&gt;ARM 硬件、ABI、参考&lt;br&gt;CPU、线程、轮数、预算" style="rounded=1;arcSize=13;whiteSpace=wrap;html=1;fillColor=#deecf8;strokeColor=#c3c3c3;strokeWidth=2;fontColor=#0169cc;fontFamily=PingFang SC;fontSize=23;align=center;verticalAlign=middle;spacing=12;">
+          <mxGeometry as="geometry" x="90" y="200" width="320" height="190" />
+        </mxCell>
+        <mxCell id="book" parent="1" vertex="1" value="&lt;b&gt;OpeningBook：经验目录&lt;/b&gt;&lt;br&gt;路线与适用条件、证据和权重&lt;br&gt;entry cost、验证义务&lt;br&gt;提供建议，保留目录外探索" style="rounded=1;arcSize=13;whiteSpace=wrap;html=1;fillColor=#deecf8;strokeColor=#c3c3c3;strokeWidth=2;fontColor=#0169cc;fontFamily=PingFang SC;fontSize=23;align=center;verticalAlign=middle;spacing=12;">
+          <mxGeometry as="geometry" x="470" y="200" width="350" height="190" />
+        </mxCell>
+        <mxCell id="arch" parent="1" vertex="1" value="&lt;b&gt;Architector：构造起点&lt;/b&gt;&lt;br&gt;Top-2 路线各生成一份源码&lt;br&gt;（自动探测：拟补齐）&lt;br&gt;输入：任务、硬件与路线建议&lt;br&gt;输出：两份起点和路线说明" style="rounded=1;arcSize=13;whiteSpace=wrap;html=1;fillColor=#deecf8;strokeColor=#c3c3c3;strokeWidth=2;fontColor=#0169cc;fontFamily=PingFang SC;fontSize=23;align=center;verticalAlign=middle;spacing=12;">
+          <mxGeometry as="geometry" x="900" y="200" width="370" height="190" />
+        </mxCell>
+        <mxCell id="start" parent="1" vertex="1" value="&lt;b&gt;Harness：验收起点&lt;/b&gt;&lt;br&gt;编译 / ABI / 资源 / 正确性&lt;br&gt;配对计时 + 有限修复&lt;br&gt;冻结有效起点、路线与证据" style="rounded=1;arcSize=13;whiteSpace=wrap;html=1;fillColor=#deecf8;strokeColor=#c3c3c3;strokeWidth=2;fontColor=#0169cc;fontFamily=PingFang SC;fontSize=23;align=center;verticalAlign=middle;spacing=12;">
+          <mxGeometry as="geometry" x="1350" y="200" width="350" height="190" />
+        </mxCell>
+        <mxCell id="startlabel" parent="1" vertex="1" value="&lt;b&gt;起点证据 → 选择初始路线与父版本&lt;/b&gt;" style="rounded=1;arcSize=13;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=none;strokeWidth=0;fontColor=#0169cc;fontFamily=PingFang SC;fontSize=23;align=center;verticalAlign=middle;spacing=12;">
+          <mxGeometry as="geometry" x="680" y="415" width="630" height="40" />
+        </mxCell>
+        <mxCell id="stage2" parent="1" vertex="1" value="&lt;b&gt;② 在总预算内反复优化&lt;/b&gt;" style="rounded=1;arcSize=13;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=none;strokeWidth=0;fontColor=#0169cc;fontFamily=PingFang SC;fontSize=26;align=center;verticalAlign=middle;spacing=12;">
+          <mxGeometry as="geometry" x="560" y="485" width="1150" height="42" />
+        </mxCell>
+        <mxCell id="super" parent="1" vertex="1" value="&lt;b&gt;Supervisor / 搜索控制&lt;/b&gt;&lt;br&gt;best、备选路线、剩余预算&lt;br&gt;继续 / 换路 / 重开备选&lt;br&gt;按成本给 grace（拟补齐）&lt;br&gt;SCRS：路线状态与探测预算" style="rounded=1;arcSize=13;whiteSpace=wrap;html=1;fillColor=#fff0c2;strokeColor=#cc9000;strokeWidth=5;fontColor=#0169cc;fontFamily=PingFang SC;fontSize=25;align=center;verticalAlign=middle;spacing=12;">
+          <mxGeometry as="geometry" x="90" y="555" width="390" height="245" />
+        </mxCell>
+        <mxCell id="planner" parent="1" vertex="1" value="&lt;b&gt;P1 / P2：制定计划&lt;/b&gt;&lt;br&gt;P1：计算；P2：访存&lt;br&gt;固定路线内的一份具体计划&lt;br&gt;或退卡，仍消耗一轮" style="rounded=1;arcSize=13;whiteSpace=wrap;html=1;fillColor=#deecf8;strokeColor=#c3c3c3;strokeWidth=2;fontColor=#0169cc;fontFamily=PingFang SC;fontSize=23;align=center;verticalAlign=middle;spacing=12;">
+          <mxGeometry as="geometry" x="560" y="590" width="320" height="175" />
+        </mxCell>
+        <mxCell id="coder" parent="1" vertex="1" value="&lt;b&gt;Coder：实现候选&lt;/b&gt;&lt;br&gt;计划 + 完整父版本源码&lt;br&gt;输出一份手写候选&lt;br&gt;或受阻，仍计入预算" style="rounded=1;arcSize=13;whiteSpace=wrap;html=1;fillColor=#deecf8;strokeColor=#c3c3c3;strokeWidth=2;fontColor=#0169cc;fontFamily=PingFang SC;fontSize=23;align=center;verticalAlign=middle;spacing=12;">
+          <mxGeometry as="geometry" x="960" y="590" width="320" height="175" />
+        </mxCell>
+        <mxCell id="harness" parent="1" vertex="1" value="&lt;b&gt;Harness：评测与裁决&lt;/b&gt;&lt;br&gt;正确性、资源、配对计时&lt;br&gt;记录成败，更新历史最优&lt;br&gt;perf 只作诊断" style="rounded=1;arcSize=13;whiteSpace=wrap;html=1;fillColor=#deecf8;strokeColor=#c3c3c3;strokeWidth=2;fontColor=#0169cc;fontFamily=PingFang SC;fontSize=23;align=center;verticalAlign=middle;spacing=12;">
+          <mxGeometry as="geometry" x="1360" y="590" width="350" height="175" />
+        </mxCell>
+        <mxCell id="feedbacklabel" parent="1" vertex="1" value="&lt;b&gt;有预算：反馈结果，继续搜索&lt;/b&gt;" style="rounded=1;arcSize=13;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=none;strokeWidth=0;fontColor=#0169cc;fontFamily=PingFang SC;fontSize=23;align=center;verticalAlign=middle;spacing=12;">
+          <mxGeometry as="geometry" x="650" y="825" width="520" height="45" />
+        </mxCell>
+        <mxCell id="stage3" parent="1" vertex="1" value="&lt;b&gt;③ 输出成果，积累可复用经验&lt;/b&gt;" style="rounded=1;arcSize=13;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=none;strokeWidth=0;fontColor=#0169cc;fontFamily=PingFang SC;fontSize=26;align=center;verticalAlign=middle;spacing=12;">
+          <mxGeometry as="geometry" x="560" y="885" width="600" height="42" />
+        </mxCell>
+        <mxCell id="p3" parent="1" vertex="1" value="&lt;b&gt;P3：换路时开放选路&lt;/b&gt;&lt;br&gt;输入：任务、硬件、尝试历史&lt;br&gt;输出：新路线、理由、适用性" style="rounded=1;arcSize=13;whiteSpace=wrap;html=1;fillColor=#deecf8;strokeColor=#c3c3c3;strokeWidth=2;fontColor=#0169cc;fontFamily=PingFang SC;fontSize=23;align=center;verticalAlign=middle;spacing=12;">
+          <mxGeometry as="geometry" x="90" y="930" width="390" height="140" />
+        </mxCell>
+        <mxCell id="update" parent="1" vertex="1" value="&lt;b&gt;验证后更新 OpeningBook（拟补齐）&lt;/b&gt;&lt;br&gt;按 workload / 硬件 / source SHA 绑定证据&lt;br&gt;复核后更新复测次数、日期和可信度&lt;br&gt;成功、失败与不适用条件都保留" style="rounded=1;arcSize=13;whiteSpace=wrap;html=1;fillColor=#eeeeee;strokeColor=#a5a5a5;strokeWidth=2;fontColor=#777777;fontFamily=PingFang SC;fontSize=23;align=center;verticalAlign=middle;spacing=12;">
+          <mxGeometry as="geometry" x="560" y="960" width="650" height="160" />
+        </mxCell>
+        <mxCell id="output" parent="1" vertex="1" value="&lt;b&gt;输出历史最优&lt;/b&gt;&lt;br&gt;最优源码、路线、成绩&lt;br&gt;保留原始证据与失败记录" style="rounded=1;arcSize=13;whiteSpace=wrap;html=1;fillColor=#deecf8;strokeColor=#c3c3c3;strokeWidth=2;fontColor=#0169cc;fontFamily=PingFang SC;fontSize=24;align=center;verticalAlign=middle;spacing=12;">
+          <mxGeometry as="geometry" x="1360" y="960" width="350" height="140" />
+        </mxCell>
+        <mxCell id="swlabel" parent="1" vertex="1" value="&lt;b&gt;需要换路：调用 P3&lt;/b&gt;" style="rounded=1;arcSize=13;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=none;strokeWidth=0;fontColor=#0169cc;fontFamily=PingFang SC;fontSize=22;align=center;verticalAlign=middle;spacing=12;">
+          <mxGeometry as="geometry" x="85" y="825" width="360" height="45" />
+        </mxCell>
+        <mxCell id="outlabel" parent="1" vertex="1" value="&lt;b&gt;预算用完&lt;/b&gt;" style="rounded=1;arcSize=13;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=none;strokeWidth=0;fontColor=#0169cc;fontFamily=PingFang SC;fontSize=22;align=center;verticalAlign=middle;spacing=12;">
+          <mxGeometry as="geometry" x="1435" y="875" width="270" height="45" />
+        </mxCell>
+        <mxCell id="writebacklabel" parent="1" vertex="1" value="&lt;b&gt;虚线：新路线调度 / 经验回写；实线：生成、评测与搜索主流程&lt;/b&gt;" style="rounded=1;arcSize=13;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=none;strokeWidth=0;fontColor=#0169cc;fontFamily=PingFang SC;fontSize=19;align=center;verticalAlign=middle;spacing=12;">
+          <mxGeometry as="geometry" x="940" y="1135" width="800" height="45" />
+        </mxCell>
+        <mxCell id="e1" parent="1" edge="1" source="task" target="book" value="" style="rounded=1;html=1;endArrow=open;endFill=0;strokeWidth=2.5;strokeColor=#878787;exitX=1.0;exitY=0.5;entryX=0.0;entryY=0.5;exitPerimeter=0;entryPerimeter=0;">
+          <mxGeometry as="geometry" relative="1">
+            <mxPoint as="sourcePoint" x="410" y="295" />
+            <mxPoint as="targetPoint" x="470" y="295" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e2" parent="1" edge="1" source="book" target="arch" value="" style="rounded=1;html=1;endArrow=open;endFill=0;strokeWidth=2.5;strokeColor=#878787;exitX=1.0;exitY=0.5;entryX=0.0;entryY=0.5;exitPerimeter=0;entryPerimeter=0;">
+          <mxGeometry as="geometry" relative="1">
+            <mxPoint as="sourcePoint" x="820" y="295" />
+            <mxPoint as="targetPoint" x="900" y="295" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e3" parent="1" edge="1" source="arch" target="start" value="" style="rounded=1;html=1;endArrow=open;endFill=0;strokeWidth=2.5;strokeColor=#878787;exitX=1.0;exitY=0.5;entryX=0.0;entryY=0.5;exitPerimeter=0;entryPerimeter=0;">
+          <mxGeometry as="geometry" relative="1">
+            <mxPoint as="sourcePoint" x="1270" y="295" />
+            <mxPoint as="targetPoint" x="1350" y="295" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e4" parent="1" edge="1" source="start" target="super" value="" style="rounded=1;html=1;endArrow=open;endFill=0;strokeWidth=2.5;strokeColor=#878787;exitX=0.5;exitY=1.0;entryX=0.5;entryY=0.0;exitPerimeter=0;entryPerimeter=0;">
+          <mxGeometry as="geometry" relative="1">
+            <mxPoint as="sourcePoint" x="1525" y="390" />
+            <mxPoint as="targetPoint" x="285" y="555" />
+            <Array as="points">
+              <mxPoint x="1525" y="465" />
+              <mxPoint x="285" y="465" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e5" parent="1" edge="1" source="super" target="planner" value="" style="rounded=1;html=1;endArrow=open;endFill=0;strokeWidth=2.5;strokeColor=#878787;exitX=1.0;exitY=0.5;entryX=0.0;entryY=0.5;exitPerimeter=0;entryPerimeter=0;">
+          <mxGeometry as="geometry" relative="1">
+            <mxPoint as="sourcePoint" x="480" y="677.5" />
+            <mxPoint as="targetPoint" x="560" y="677.5" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e6" parent="1" edge="1" source="planner" target="coder" value="" style="rounded=1;html=1;endArrow=open;endFill=0;strokeWidth=2.5;strokeColor=#878787;exitX=1.0;exitY=0.5;entryX=0.0;entryY=0.5;exitPerimeter=0;entryPerimeter=0;">
+          <mxGeometry as="geometry" relative="1">
+            <mxPoint as="sourcePoint" x="880" y="677.5" />
+            <mxPoint as="targetPoint" x="960" y="677.5" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e7" parent="1" edge="1" source="coder" target="harness" value="" style="rounded=1;html=1;endArrow=open;endFill=0;strokeWidth=2.5;strokeColor=#878787;exitX=1.0;exitY=0.5;entryX=0.0;entryY=0.5;exitPerimeter=0;entryPerimeter=0;">
+          <mxGeometry as="geometry" relative="1">
+            <mxPoint as="sourcePoint" x="1280" y="677.5" />
+            <mxPoint as="targetPoint" x="1360" y="677.5" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e8" parent="1" edge="1" source="harness" target="super" value="" style="rounded=1;html=1;endArrow=open;endFill=0;strokeWidth=2.5;strokeColor=#878787;exitX=0.34285714285714286;exitY=1.0;entryX=0.5;entryY=1.0;exitPerimeter=0;entryPerimeter=0;">
+          <mxGeometry as="geometry" relative="1">
+            <mxPoint as="sourcePoint" x="1480" y="765" />
+            <mxPoint as="targetPoint" x="285" y="800" />
+            <Array as="points">
+              <mxPoint x="1480" y="815" />
+              <mxPoint x="285" y="815" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e9" parent="1" edge="1" source="super" target="p3" value="" style="rounded=1;html=1;endArrow=open;endFill=0;strokeWidth=2.5;strokeColor=#878787;exitX=0.0;exitY=0.5;entryX=0.0;entryY=0.5;exitPerimeter=0;entryPerimeter=0;dashed=1;dashPattern=7 5;">
+          <mxGeometry as="geometry" relative="1">
+            <mxPoint as="sourcePoint" x="90" y="677.5" />
+            <mxPoint as="targetPoint" x="90" y="1000" />
+            <Array as="points">
+              <mxPoint x="50" y="677.5" />
+              <mxPoint x="50" y="1000" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e10" parent="1" edge="1" source="p3" target="super" value="" style="rounded=1;html=1;endArrow=open;endFill=0;strokeWidth=2.5;strokeColor=#878787;exitX=1.0;exitY=0.5;entryX=1.0;entryY=0.8163265306122449;exitPerimeter=0;entryPerimeter=0;dashed=1;dashPattern=7 5;">
+          <mxGeometry as="geometry" relative="1">
+            <mxPoint as="sourcePoint" x="480" y="1000" />
+            <mxPoint as="targetPoint" x="480" y="755" />
+            <Array as="points">
+              <mxPoint x="515" y="1000" />
+              <mxPoint x="515" y="755" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e11" parent="1" edge="1" source="harness" target="output" value="" style="rounded=1;html=1;endArrow=open;endFill=0;strokeWidth=2.5;strokeColor=#878787;exitX=0.7428571428571429;exitY=1.0;entryX=0.5;entryY=0.0;exitPerimeter=0;entryPerimeter=0;">
+          <mxGeometry as="geometry" relative="1">
+            <mxPoint as="sourcePoint" x="1620" y="765" />
+            <mxPoint as="targetPoint" x="1535" y="960" />
+            <Array as="points">
+              <mxPoint x="1760" y="765" />
+              <mxPoint x="1760" y="930" />
+              <mxPoint x="1535" y="930" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e12" parent="1" edge="1" source="harness" target="update" value="" style="rounded=1;html=1;endArrow=open;endFill=0;strokeWidth=2.5;strokeColor=#878787;exitX=0.6285714285714286;exitY=1.0;entryX=1.0;entryY=0.5;exitPerimeter=0;entryPerimeter=0;dashed=1;dashPattern=7 5;">
+          <mxGeometry as="geometry" relative="1">
+            <mxPoint as="sourcePoint" x="1580" y="765" />
+            <mxPoint as="targetPoint" x="1210" y="1040" />
+            <Array as="points">
+              <mxPoint x="1580" y="870" />
+              <mxPoint x="1260" y="870" />
+              <mxPoint x="1260" y="1040" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e13" parent="1" edge="1" source="update" target="book" value="" style="rounded=1;html=1;endArrow=open;endFill=0;strokeWidth=2.5;strokeColor=#878787;exitX=0.5;exitY=1.0;entryX=0.5;entryY=1.0;exitPerimeter=0;entryPerimeter=0;dashed=1;dashPattern=7 5;">
+          <mxGeometry as="geometry" relative="1">
+            <mxPoint as="sourcePoint" x="885" y="1120" />
+            <mxPoint as="targetPoint" x="645" y="390" />
+            <Array as="points">
+              <mxPoint x="885" y="1190" />
+              <mxPoint x="20" y="1190" />
+              <mxPoint x="20" y="420" />
+              <mxPoint x="645" y="420" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
