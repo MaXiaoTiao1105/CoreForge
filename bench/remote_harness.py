@@ -20,7 +20,7 @@ class RemoteHarness:
         self.driver_cache = driver_cache or str(self.remote_root / "runs" / "armv8_sve_codex" / "kernelbench_driver_cache")
 
     def _invoke(self, problem, args, source, language, run_dir, evaluation_dir,
-                allow_slow_candidate=False):
+                allow_slow_candidate=False, preflight=False):
         task_name = f"KERNELBENCH_L1_{problem:03d}"
         request = {
             "problem": problem, "source": source, "language": language,
@@ -37,11 +37,16 @@ class RemoteHarness:
             "allow_slow_candidate": allow_slow_candidate,
             "task": task_name,
         }
+        if preflight:
+            import kernelbench_tasks as tasks
+            request.update(operation="preflight",
+                expected_profile_id=json.loads(Path(args.hw_profile).read_text())["profile_id"],
+                expected_contract=tasks.contract(problem))
         command = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
                    self.ssh_host, "python3",
                    str(self.remote_root / "bench" / "remote_harness_worker.py"),
                    "--request"]
-        outer_timeout = max(60.0, float(args.evaluation_seconds) + 90.0)
+        outer_timeout = 10.0 if preflight else max(60.0, float(args.evaluation_seconds) + 90.0)
         try:
             completed = subprocess.run(command, input=json.dumps(request), text=True,
                                        capture_output=True, timeout=outer_timeout)
@@ -56,6 +61,14 @@ class RemoteHarness:
             raise RemoteHarnessError("remote worker returned invalid JSON") from exc
         if response.get("status") not in ("passed", "failed"):
             raise RemoteHarnessError("remote worker returned an unknown status")
+        return response
+
+    def preflight(self, problem, args):
+        """Check the actual evaluator before spending a model call; never build/run a candidate."""
+        response = self._invoke(problem, args, "", "cpp", self.remote_root,
+                                self.remote_root, preflight=True)
+        if response["status"] != "passed":
+            raise RemoteHarnessError(response.get("error", {}).get("reason", "remote preflight failed"))
         return response
 
     def _write_start(self, base, source, language, response):

@@ -49,6 +49,7 @@ def contract(problem):
         upstream_commit=json.loads(INVENTORY.read_text())["upstream"]["commit"], source=row["source"],
         inventory_sha256=digest(INVENTORY), abi_sha256=digest(ABI), abi=ABI.read_text(),
         semantics=row["source_contract"], init_inputs=row["get_init_inputs_values"],
+        model_constructor_bound_arguments=row["model_constructor_bound_arguments"],
         modules=row["nn_modules"], inputs=row["inputs"], scalar_inputs=row["scalar_inputs"],
         state=row["model_state"], output=row["output"], resources=row["resources"],
         tolerance=dict(rtol=1e-4,atol=1e-4), integer_comparison="exact", route_policy="open",

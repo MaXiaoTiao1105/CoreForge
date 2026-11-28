@@ -11,9 +11,52 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'bench'))
 import kernelbench_architector as arch
 import remote_harness as client
 import remote_harness_worker as worker
+import kernelbench_workflow as workflow
 
 
 class RemoteFailureTests(unittest.TestCase):
+    def test_midrun_remote_setup_failure_stops_instead_of_becoming_an_invalid_kernel(self):
+        for result in ({'status': 'failed', 'failure': {'stage': 'remote_harness', 'reason': 'profile missing'}},
+                       {'status': 'failed', 'failure': {'stage': 'driver_failure', 'reason': 'driver changed'}}):
+            evaluator = SimpleNamespace(evaluate=lambda *args, **kwargs: result)
+            with self.assertRaisesRegex(worker.kernelbench_cpu.harness.StageError, result['failure']['reason']):
+                workflow._evaluate_candidate(36, None, None, evaluator, 'source', 'cpp', 1, None, None)
+
+    def test_workflow_rejects_unready_evaluator_before_any_paid_call(self):
+        args = SimpleNamespace(remote_harness=True, hw_profile=Path('unused'), cores='0',
+            remote_evaluator=client.RemoteHarness(remote_root='/remote/source'))
+        with patch.object(workflow.architector, 'remote_environment', return_value=()), \
+             patch.object(args.remote_evaluator, 'preflight',
+                          side_effect=client.RemoteHarnessError('missing profile')) as check, \
+             patch.object(workflow.architector, 'construct') as construct:
+            with self.assertRaisesRegex(client.RemoteHarnessError, 'missing profile'):
+                workflow.run(36, args, lambda request: self.fail('paid call'), None)
+        check.assert_called_once_with(36, args)
+        construct.assert_not_called()
+
+    def test_preflight_checks_local_profile_contract_and_existing_driver_without_building(self):
+        contract = worker.tasks.contract(36)
+        request = dict(problem=36, profile='unused', cores='0', driver_cache='/unused',
+                       expected_profile_id='measured', expected_contract=contract)
+        with patch.object(worker.kernelbench_cpu, 'profile',
+                          return_value={'profile_id': 'measured'}), \
+             patch.object(worker.kernelbench_cpu, 'verify_driver',
+                          return_value={'binary_sha256': 'driver'}) as verify, \
+             patch.object(worker.shutil, 'disk_usage',
+                          return_value=SimpleNamespace(free=10**15)), \
+             patch.object(worker, 'driver_for') as build:
+            response = worker.preflight(request)
+            self.assertEqual(response['paid_calls'], 0)
+            verify.assert_called_once()
+            build.assert_not_called()
+            request['expected_profile_id'] = 'wrong-host-profile'
+            with self.assertRaisesRegex(ValueError, 'profile IDs differ'):
+                worker.preflight(request)
+            request['expected_profile_id'] = 'measured'
+            request['expected_contract'] = dict(contract, model_constructor_bound_arguments={})
+            with self.assertRaisesRegex(ValueError, 'contracts differ'):
+                worker.preflight(request)
+
     def test_worker_main_serializes_unexpected_setup_failure(self):
         request = {"run_dir": "/remote/run", "evaluation_dir": "/remote/eval"}
         output = io.StringIO()

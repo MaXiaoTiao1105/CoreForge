@@ -495,10 +495,13 @@ def _evaluate_candidate(problem, args, base, evaluator, source, language, round_
     """Evaluate one candidate and normalize failures for the bounded repair path."""
     if evaluator is not None:
         try:
-            return evaluator.evaluate(problem, args, base, source, language, round_number, attempt=attempt), None
+            result = evaluator.evaluate(problem, args, base, source, language, round_number, attempt=attempt)
         except Exception as exc:
-            return {"status": "failed", "failure": {
-                "stage": "remote_harness", "reason": str(exc)[:4000]}}, None
+            raise harness.StageError("remote_harness", str(exc)[:4000]) from exc
+        failure = _failure_record(result)
+        if failure and failure["stage"] in ("remote_harness", "driver_failure"):
+            raise harness.StageError("remote_harness", failure["reason"])
+        return result, None
     captured = {}
     with tempfile.TemporaryDirectory(prefix="coreforge-kb-round-") as directory:
         candidate = Path(directory) / ("candidate.cpp" if language == "cpp" else "candidate.c")
@@ -540,6 +543,8 @@ def run(problem, args, provider, reserve_run):
                    else architector.environment(problem, args.hw_profile, args.cores))
     contract = tasks.contract(problem)
     evaluator = getattr(args, "remote_evaluator", None)
+    if getattr(args, "remote_harness", False):
+        evaluator.preflight(problem, args)
     base = architector.construct(problem, environment, provider, args, reserve_run,
                                  evaluator=evaluator)
     construction = json.loads((base / "start/construction.json").read_text())
@@ -605,6 +610,8 @@ def resume(problem, args, provider, reserve_run, base):
     next_round = state["round"] + 1
     if any((base / "loop").glob(f"round_{next_round:02d}*/remote_evaluation.json")):
         raise ValueError("resume after an existing evaluation requires explicit reconciliation")
+    if getattr(args, "remote_harness", False):
+        args.remote_evaluator.preflight(problem, args)
     # Failed role requests stay immutable; recovery uses a separate call journal.
     number = 1
     while (base / "loop" / f"resume_{number:02d}").exists():

@@ -97,6 +97,26 @@ def evaluate(request):
         return response
 
 
+def preflight(request):
+    """Validate deployment/profile/driver and the full contract without model calls or tensor allocation."""
+    problem = int(request["problem"])
+    hardware = kernelbench_cpu.profile(Path(request["profile"]), str(request["cores"]))
+    if hardware["profile_id"] != request["expected_profile_id"]:
+        raise ValueError("coordinator and evaluator hardware profile IDs differ")
+    contract = tasks.contract(problem)
+    if contract != request["expected_contract"]:
+        raise ValueError("coordinator and evaluator task contracts differ")
+    driver = Path(request["driver_cache"]) / "kernelbench_driver"
+    identity = kernelbench_cpu.verify_driver(driver)
+    free = shutil.disk_usage(tasks.ROOT).free
+    if free < contract["resources"]["single_case_tensor_payload_bytes"] * 2:
+        raise ValueError("insufficient evaluator disk for original-size inputs")
+    return {"status": "passed", "profile_id": hardware["profile_id"],
+            "problem": problem, "source_sha256": contract["source"]["sha256"],
+            "driver_sha256": identity["binary_sha256"], "disk_free_bytes": free,
+            "paid_calls": 0}
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--request", action="store_true")
@@ -104,7 +124,8 @@ def main():
     request = None
     try:
         request = json.load(__import__("sys").stdin)
-        response = evaluate(request)
+        response = (preflight(request) if request.get("operation") == "preflight"
+                    else evaluate(request))
     except Exception as exc:
         # Keep coordinator-side repair and infrastructure classification alive
         # even when profile/driver setup fails before evaluate() can construct

@@ -42,6 +42,9 @@ class KernelBenchContractTests(unittest.TestCase):
         self.assertEqual(cpu.tasks.contract(73)['modules'][0]['configuration']['groups'],1)
 
     def test_scalar_and_actual_model_configuration(self):
+        self.assertEqual(cpu.tasks.contract(36)['model_constructor_bound_arguments'],
+                         {'num_features': 64, 'eps': 1e-5})
+        self.assertEqual(cpu.tasks.contract(99)['model_constructor_bound_arguments']['margin'], 1.0)
         self.assertEqual(cpu.tasks.contract(5)['scalar_inputs'],[dict(name='s',value=3.14)])
         values=cpu.tasks.flatten_config('config.conv.stride',(2,3))
         self.assertEqual([x['i64'] for x in values],[2,3])
