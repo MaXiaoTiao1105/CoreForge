@@ -50,6 +50,13 @@ tile/panel base offsets, tails, reduction precision, and online rescaling. Do
 not infer an index or numerical invariant from the route name or summary.
 These obligations guide implementation and do not restrict directory-outside
 routes.
+
+SVE ACLE vector types such as svfloat32_t are sizeless types and cannot be
+array elements, struct members, or dynamically allocated arrays in standard
+AArch64 GCC. Never emit declarations such as svfloat32_t acc[N]. Use separate
+named accumulators, scalar arrays of ordinary float values, or a scalar fallback;
+keep every vector value in a standalone variable. The candidate must compile
+with the supplied compiler before it can be accepted.
 """
 
 
@@ -199,6 +206,10 @@ appending any explanation),
 typed ABI, shapes, dtypes, tolerance and state semantics. Repair the concrete
 failure below; you may change the implementation organization or route only
 when needed to make this start valid. Return one complete candidate.
+If the compiler reports that an SVE type is sizeless or cannot be an array
+element, remove every array/struct/container of svfloat32_t or another SVE
+vector type. Use standalone named vector variables or an ordinary scalar
+array/fallback; do not repeat the invalid declaration in the repair.
 """
     request["input"] = deepcopy(request["input"])
     request["input"]["start_repair"] = {"attempt": attempt, "failure": failure,
