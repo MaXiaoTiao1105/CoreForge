@@ -454,7 +454,8 @@ task specialization, selected route, plan, ABI, shapes, dtype, tolerance and num
 semantics. The failure may be compilation, ABI/symbol, correctness, timeout or other
 candidate runtime failure. Do not change route or invent a new optimization plan.
 Return one complete source file or blocked. This is the only repair attempt for this
-round.""", {
+round. The output task field must be exactly the literal task identifier supplied
+below; copy it without any prefix, suffix, explanation, or repair wording.""", {
         "task": contract, "hardware": hardware, "workflow_state": workflow_state_view(state, "Coder"),
         "decision": decision.model_dump(), "plan": plan.model_dump(),
         "parent_source": state["best_source_text"],
@@ -465,6 +466,7 @@ round.""", {
         "diagnostic_feedback": diagnostic_feedback(state),
         "optimization_history": optimization_history(state, "Coder"),
         "route_control": route_control(state),
+        "task_field_rule": f"exactly {contract['task']}",
     }, CoderOutput)
 
 
