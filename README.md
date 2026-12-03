@@ -20,6 +20,14 @@
 
 正式源码按同一 Git 提交对齐。目标环境各自保存硬件画像、driver、运行记录与临时数据。历史批次的源码身份和运行记录可从各批次目录追溯。
 
+| 目录 | 内容 |
+|---|---|
+| `bench/` | 单题入口、工作流、评测和原生 driver 源码 |
+| `tasks/`、`candidates/` | 任务与参考实现、起点和示例候选 |
+| `tests/`、`scripts/` | 回归测试、硬件画像与维护工具 |
+| `doc/` | 项目文档、运行使用的角色 Prompt 和题目清单、图表 |
+| `runs/`、`experiments/` | 各环境的运行证据与实验批次，旧部署及诊断产物归档在 `experiments/local/archive/` |
+
 ## 整体流程（已实现的单线程闭环）
 
 下图的单线程流程已接入代码：首次或换路由 P3 选路，经 Harness 绑定后返回同一个 Supervisor 再安排 P1/P2；继续当前路线只调用一次 Supervisor。验收证据见 `experiments/supervisor_post_route_01/report.md`。
@@ -128,6 +136,7 @@ Architector 起点请求也已泛化到全部 100 题：可用 `--stage architec
 | [Conv2D 与 SDPA 四轮结果](experiments/conv2d_attention_four_round_01/report.md) | 十题的正确性、耗时、成本、best 源码与完整运行入口 | 查看本批结果 |
 | [13_conv2d_attention_results_and_search_review.md](doc/13_conv2d_attention_results_and_search_review.md) | 四十轮选路、online 实现、算法覆盖与测量波动评估 | 讨论下一阶段搜索优化前 |
 | [KernelBench L1 题单与试点](doc/14_kernelbench_l1_inventory_and_pilots.md) | 固定版本100题的语义、兼容性和静态资源清单；机器数据见 [JSON](doc/kernelbench_l1_inventory.json) | 查看固定静态清单；三题参考验收见适配说明 |
+| [KernelBench L1 图表与冻结数据](doc/figures/kernelbench_l1/README.md) | 100题与34题优化图、PDF/PNG、来源记录和 ARM 校验清单 | 查看或复现已保留图表 |
 | [11_conv2d_attention_handoff.md](doc/11_conv2d_attention_handoff.md) | 官方场景候选、待确认边界和新会话 prompt | 下一阶段开始前 |
 | [12_benchmark_task_list.md](doc/12_benchmark_task_list.md) | 统一18题：GEMM/Softmax八题与已验收Conv2D/Attention各五题，逐题规格、来源、选题理由及改编 | 确认扩展题单与逐题实施前 |
 | [AGENTS.md](AGENTS.md) | 项目协作、测试、版本管理和简洁输出规则 | 每次任务遵循 |

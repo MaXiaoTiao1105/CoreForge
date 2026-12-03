@@ -1,0 +1,1100 @@
+[
+  {
+    "problem": 1,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_five_task_rerun_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_001/run_01/start/harness/results.json",
+    "sha256": "626345580423d4fabcd860253c5bf781f8fb5fa15dcc1636f3cf7a9ec413bfca",
+    "verified": true
+  },
+  {
+    "problem": 1,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_five_task_rerun_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_001/run_01/loop/round_01/harness/results.json",
+    "sha256": "bc0dc800e11fde8d506b1783c58f83c433b539a6d735864006b933d860c7d47d",
+    "verified": true
+  },
+  {
+    "problem": 1,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_five_task_rerun_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_001/run_01/loop/round_02/harness/results.json",
+    "sha256": "1e38b05af2bcea0788968e77fc9f5c001316870ca00c124196aac1cec695712d",
+    "verified": true
+  },
+  {
+    "problem": 1,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_five_task_rerun_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_001/run_01/loop/round_03/harness/results.json",
+    "sha256": "1918958de893970066f0497aef331e95e2119ef5e5695d55f4f0deccd4304f4f",
+    "verified": true
+  },
+  {
+    "problem": 1,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_five_task_rerun_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_001/run_01/loop/round_04/harness/results.json",
+    "sha256": "5922872bce41d2c5677676cce40264cc7c6901c98816ff1b6ed69f8793e2d299",
+    "verified": true
+  },
+  {
+    "problem": 2,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_002/run_01/start/harness/results.json",
+    "sha256": "adafde6f0960fe2861754fa79235f102f25f13c86400a092d12dc971aa9ed630",
+    "verified": true
+  },
+  {
+    "problem": 2,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_002/run_01/loop/round_01/harness/results.json",
+    "sha256": "1d8fa698b94908ddeb69c3bca9624616febb09fe817851a9c362e0ee05dafb34",
+    "verified": true
+  },
+  {
+    "problem": 2,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_002/run_01/loop/round_02/harness/results.json",
+    "sha256": "d7fefe9f0a7b77eafaaeddbdcfa57dcc82db22fc7d92adb751d7e43abacd4734",
+    "verified": true
+  },
+  {
+    "problem": 2,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_002/run_01/loop/round_03/harness/results.json",
+    "sha256": "fd85ccf8dbd9d852fafff2c5b395e0dc0c281a0136da5c8cbebe019a71233bdf",
+    "verified": true
+  },
+  {
+    "problem": 2,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_002/run_01/loop/round_04/harness/results.json",
+    "sha256": "a27b874a593d713e6004751739634fe4b86181bff09c1507493a84ff00260c5c",
+    "verified": true
+  },
+  {
+    "problem": 3,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_003/run_01/start/harness/results.json",
+    "sha256": "d352c1c6c2186c2d535c74b4168a3d8e95b9a7097295a71814dbbefd0bae25e0",
+    "verified": true
+  },
+  {
+    "problem": 3,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_003/run_01/loop/round_01/harness/results.json",
+    "sha256": "c62d9e7c464e63b174df81c08921b0393f81cad7f4cf959ed3cccb60cf1401e0",
+    "verified": true
+  },
+  {
+    "problem": 3,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_003/run_01/loop/round_02/harness/results.json",
+    "sha256": "b5d8d56d7165383cd325f5afae6c547bfac24edcad3d361555ea11329ef4524e",
+    "verified": true
+  },
+  {
+    "problem": 3,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_003/run_01/loop/round_02_repair_01/harness/results.json",
+    "sha256": "2e1e68254f64250328ed7c1ca7bc0aa02448ae41f11a7ffe43fde92648933c4f",
+    "verified": true
+  },
+  {
+    "problem": 3,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_003/run_01/loop/round_03/harness/results.json",
+    "sha256": "675fcdc763c25ad3a2f31e67402b2f9feda1b0c4b723d4170bf23444366a1811",
+    "verified": true
+  },
+  {
+    "problem": 3,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_003/run_01/loop/round_03_repair_01/harness/results.json",
+    "sha256": "552709c72b0410798164c5d254c133864feae9a2e62576fc24f5b6f2e2bf34c9",
+    "verified": true
+  },
+  {
+    "problem": 3,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_003/run_01/loop/round_04/harness/results.json",
+    "sha256": "c95c23254ad9927458f18d238326a14e71a7c0a2629fbe8c60c0faacb11fdbd5",
+    "verified": true
+  },
+  {
+    "problem": 4,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_004/run_03/start/harness/results.json",
+    "sha256": "e4d170329e8925c5ac5a3250c3f96fa10eb5ae22334f01c1d9b78272d1b0549e",
+    "verified": true
+  },
+  {
+    "problem": 4,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_004/run_03/loop/round_01/harness/results.json",
+    "sha256": "6f3a196f92495fd83d4b71ee2a31af0362cf1af9d717022f5d845436c5444f78",
+    "verified": true
+  },
+  {
+    "problem": 4,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_004/run_03/loop/round_02/harness/results.json",
+    "sha256": "ddb1763f381b00dc121af43b2c94d51a59c1897d1d6ebc63dcc684f43ebac516",
+    "verified": true
+  },
+  {
+    "problem": 4,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_004/run_03/loop/round_03/harness/results.json",
+    "sha256": "a74d0a6a1b35226f6b377c0c40bfa08bcd576665299ec0bc4415e26711170721",
+    "verified": true
+  },
+  {
+    "problem": 4,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_004/run_03/loop/round_04/harness/results.json",
+    "sha256": "5aac8729b358b0000ab9a07084a52c3aaa07fbe3fcd5717ee9a04d4e390b5812",
+    "verified": true
+  },
+  {
+    "problem": 5,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_005/run_03/start/harness/results.json",
+    "sha256": "d8a517097a65506a4953eb34fc1a567bc8abd72794d79b9a24e53a923690e1d8",
+    "verified": true
+  },
+  {
+    "problem": 5,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_005/run_03/loop/round_01/harness/results.json",
+    "sha256": "006ee8b4f238d9c79f37483b0baec606a36930e4022519a5dabcdf84c6ee6d2e",
+    "verified": true
+  },
+  {
+    "problem": 5,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_005/run_03/loop/round_02/harness/results.json",
+    "sha256": "cdca7534a784b1b0501802102b5e3efe8c65735b495e6d93cc923cd9275d53be",
+    "verified": true
+  },
+  {
+    "problem": 5,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_005/run_03/loop/round_03/harness/results.json",
+    "sha256": "92745a59628d2381344ae908162780d4695544eee8f184fecca956a6b4a62201",
+    "verified": true
+  },
+  {
+    "problem": 5,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_005/run_03/loop/round_04/harness/results.json",
+    "sha256": "a17f19fc921c75d1ff74b286d0c59a98608c1ac5b7e3243d4fc598d66f1647fa",
+    "verified": true
+  },
+  {
+    "problem": 6,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_006/run_02/start/harness/results.json",
+    "sha256": "5aa32e84547330f9138e79c7a2a5812fd40e8275cecd1f62f157afe436a4e53f",
+    "verified": true
+  },
+  {
+    "problem": 6,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_006/run_02/loop/round_01/harness/results.json",
+    "sha256": "3d82f80cff2e727cb142c01172cc22be94938ae04100c06f13f674dc45347dbd",
+    "verified": true
+  },
+  {
+    "problem": 6,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_006/run_02/loop/round_02/harness/results.json",
+    "sha256": "d1c03d8cdd13c987b8a16462bc67cf93a122ca6ee00b968ffdcc399b9b1b41f6",
+    "verified": true
+  },
+  {
+    "problem": 6,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_006/run_02/loop/round_02_repair_01/harness/results.json",
+    "sha256": "b89650051eb24712da3b5f9416519ae9215e0710dbd35446e67b8b14000eb240",
+    "verified": true
+  },
+  {
+    "problem": 6,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_006/run_02/loop/round_03/harness/results.json",
+    "sha256": "0f263cf800ad4db538ed9258878db6f3855b29d7e896872dd45fadfdde54eb08",
+    "verified": true
+  },
+  {
+    "problem": 6,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_006/run_02/loop/round_04/harness/results.json",
+    "sha256": "a4814b11815bde97780a8b3ac11a12c29824c446fd1047c0fd5172470535e4b7",
+    "verified": true
+  },
+  {
+    "problem": 7,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_007/run_01/start/harness/results.json",
+    "sha256": "5052448b375cd9d5e4337abe80604e8a561b762c7ca63d8fb5ace38e363d0b31",
+    "verified": true
+  },
+  {
+    "problem": 7,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_007/run_01/loop/round_01/harness/results.json",
+    "sha256": "c2c69f40a33ff8e717b15d016f46b29e0f6de713d317e5b4d9b9c4f4f9c2c0e9",
+    "verified": true
+  },
+  {
+    "problem": 7,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_007/run_01/loop/round_02/harness/results.json",
+    "sha256": "bba567d11d607571f4bed9983f90151d1fc0f45158a8446523ba5b9d73819ca8",
+    "verified": true
+  },
+  {
+    "problem": 7,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_007/run_01/loop/round_03/harness/results.json",
+    "sha256": "1713e0c805e499735bef09ef9840d174786e870148164efa567b14d0b59fbea8",
+    "verified": true
+  },
+  {
+    "problem": 7,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_007/run_01/loop/round_03_repair_01/harness/results.json",
+    "sha256": "c066c3c1617ec61547115d99f4c6a9b8d064c75a5b7e9789683cc726c590d335",
+    "verified": true
+  },
+  {
+    "problem": 7,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_007/run_01/loop/round_04/harness/results.json",
+    "sha256": "42d362e733e77b4caed414564c7138c0903bc019cebfdba150b53dbc14140d37",
+    "verified": true
+  },
+  {
+    "problem": 8,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_008/run_03/start/harness/results.json",
+    "sha256": "92b144637c6a11706b6407b5deb0dc22152b7afc80fef347fdad33445e61076c",
+    "verified": true
+  },
+  {
+    "problem": 8,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_008/run_03/loop/round_01/harness/results.json",
+    "sha256": "e0669cf88b321121b25339df68bd8e42d583d38bef762a86db5643cdc2f43130",
+    "verified": true
+  },
+  {
+    "problem": 8,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_008/run_03/loop/round_02/harness/results.json",
+    "sha256": "13b9612316c7ede6953ae43c020167898292b99602fec0d41f18102605144a9c",
+    "verified": true
+  },
+  {
+    "problem": 8,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_008/run_03/loop/round_03/harness/results.json",
+    "sha256": "2c5ad12f076fdd01f302e8de1961cf18768a2f05ac61d4b96f8d99d577f48389",
+    "verified": true
+  },
+  {
+    "problem": 8,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_008/run_03/loop/round_04/harness/results.json",
+    "sha256": "64a8385ba7552acd9c896d117e9babf7238f76916717c59c2cc81a5ceab2f48e",
+    "verified": true
+  },
+  {
+    "problem": 9,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_009/run_01/start/harness/results.json",
+    "sha256": "3dda802c1bd15236bd7174200b3dde9807934d28e57a868d78c70edcf99fc923",
+    "verified": true
+  },
+  {
+    "problem": 9,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_009/run_01/loop/round_01/harness/results.json",
+    "sha256": "05144c5f793a1d2a8168631a27fa7ee71218167b78e86df6bc577f5aacb2229a",
+    "verified": true
+  },
+  {
+    "problem": 9,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_009/run_01/loop/round_02/harness/results.json",
+    "sha256": "6fb618e052aab6b96ada5d55e8ac3d153a90c34e502816ba941cc250bd45c5ec",
+    "verified": true
+  },
+  {
+    "problem": 9,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_009/run_01/loop/round_03/harness/results.json",
+    "sha256": "e5529c2c21272c045b4f0947d1d07dd00abb41001bf2bcc3c84590cbf74d99c9",
+    "verified": true
+  },
+  {
+    "problem": 9,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_009/run_01/loop/round_04/harness/results.json",
+    "sha256": "00d6c9e85aaf4f3fb555710445e2acf47fb48e3d7a615a3666b82d2017deef45",
+    "verified": true
+  },
+  {
+    "problem": 9,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_009/run_01/loop/round_04_repair_01/harness/results.json",
+    "sha256": "32d3f9f1b82bf592798a4055fba283ee5cdfd726348fa19fda7af7f795c0cd5d",
+    "verified": true
+  },
+  {
+    "problem": 10,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_010/run_01/start/harness/results.json",
+    "sha256": "2cb9087e238ecadcd156cee076dddcdee40d95583813dd9bff2c702c85e6feb4",
+    "verified": true
+  },
+  {
+    "problem": 10,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_010/run_01/loop/round_01/harness/results.json",
+    "sha256": "48ad9a43bc825cd1c14497a43cdb08ef4ac8cc108b4e7593657c2891d5348b9c",
+    "verified": true
+  },
+  {
+    "problem": 10,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_010/run_01/loop/round_02/harness/results.json",
+    "sha256": "ca4e37a4bfdfee4b0cf98ff7c652f9cd481b9c1804d6482266987d34a6ce15b2",
+    "verified": true
+  },
+  {
+    "problem": 10,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_010/run_01/loop/round_03/harness/results.json",
+    "sha256": "53758e143529c8ae7b0e280d2c7d4d55140e9eb60c44fda618d94d773f1bccbd",
+    "verified": true
+  },
+  {
+    "problem": 10,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_010/run_01/loop/round_04/harness/results.json",
+    "sha256": "8f7b28e051c69392f2ba743520f24166b9fb190608a78e9329a304d146230fcb",
+    "verified": true
+  },
+  {
+    "problem": 11,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_011/run_01/start/harness/results.json",
+    "sha256": "474551e907eae21b43a7b590442198a248a721f8eaea797f427c39909d934c49",
+    "verified": true
+  },
+  {
+    "problem": 11,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_011/run_02/loop/round_01/harness/results.json",
+    "sha256": "98c2c8a2cec97fd7f7607c469c3f2967bcb633c7f15e36f749fd0fcc92222de5",
+    "verified": true
+  },
+  {
+    "problem": 11,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_011/run_02/loop/round_02/harness/results.json",
+    "sha256": "b234dee2f844bd6c179e94438834d924df4ea5cc8bb143c2486da45e0d9f8a8e",
+    "verified": true
+  },
+  {
+    "problem": 11,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_011/run_02/loop/round_03/harness/results.json",
+    "sha256": "5b6316e209d2292b42d780d1de1fc51f31d4c670c0092dbc3122409dc14a199c",
+    "verified": true
+  },
+  {
+    "problem": 11,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_011/run_02/loop/round_04/harness/results.json",
+    "sha256": "2ec2b8fe3bc0585c14faa2aaed1eadd9d0d721e26241edef673fac9ba5293266",
+    "verified": true
+  },
+  {
+    "problem": 12,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_012/run_02/start/harness/results.json",
+    "sha256": "6ac941bf6dcf2f94cc48fe638e5c0fa173674c9c9ee09c2676a5a6bc95fd10c8",
+    "verified": true
+  },
+  {
+    "problem": 12,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_012/run_02/loop/round_01/harness/results.json",
+    "sha256": "b81111622263047b95237f771c85069c26809029ec123e123db9ad908871adb1",
+    "verified": true
+  },
+  {
+    "problem": 12,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_012/run_02/loop/round_02/harness/results.json",
+    "sha256": "62b4bb1dac5ea5c1eae609eed7af31d2004f7aa36971adaae592741578242e0c",
+    "verified": true
+  },
+  {
+    "problem": 12,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_012/run_02/loop/round_03/harness/results.json",
+    "sha256": "04fe16d3151c8192e584f9a1077806cbc776d141ae4a06a81a2149e0eaee6a99",
+    "verified": true
+  },
+  {
+    "problem": 12,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_012/run_02/loop/round_04/harness/results.json",
+    "sha256": "1a971aaef5b05aeae9456f6eca2eda238ebbc38cc1134e390b14528a98d03ff4",
+    "verified": true
+  },
+  {
+    "problem": 13,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_five_task_rerun_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_013/run_01/start/harness/results.json",
+    "sha256": "4aa0db34c9375cd9bd7b0a2ae84581a4274f6c1c6531585dba5d3397f4e11962",
+    "verified": true
+  },
+  {
+    "problem": 13,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_five_task_rerun_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_013/run_01/loop/round_01/harness/results.json",
+    "sha256": "c688d885b359bdcd08a57f7b1d8ccbc49c6484d3131274edab872bae94ceb8b3",
+    "verified": true
+  },
+  {
+    "problem": 13,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_five_task_rerun_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_013/run_01/loop/round_02/harness/results.json",
+    "sha256": "54248368ffe9f43ae5fa7fc558159a2936c45047e6428c85e1a41dd69504e508",
+    "verified": true
+  },
+  {
+    "problem": 13,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_five_task_rerun_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_013/run_01/loop/round_04/harness/results.json",
+    "sha256": "9f3374abed6a13f5cff5d0b40d943d105ae0a75ac0a01d9f0825b03e2e489ef1",
+    "verified": true
+  },
+  {
+    "problem": 14,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_014/run_03/start/harness/results.json",
+    "sha256": "4015b3c5c2248b7582c0fb6f40ce28b350712fac84d220398589133e564ea411",
+    "verified": true
+  },
+  {
+    "problem": 14,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_014/run_03/loop/round_01/harness/results.json",
+    "sha256": "491ca94472c2778606fa55e1b383dfdd17f9eb1751ca002909f28ed2d49db7e9",
+    "verified": true
+  },
+  {
+    "problem": 14,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_014/run_03/loop/round_02/harness/results.json",
+    "sha256": "34a2000e92a482b0500ad979b4bd827a64db6147504759d2d13086bc0578e217",
+    "verified": true
+  },
+  {
+    "problem": 14,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_014/run_03/loop/round_03/harness/results.json",
+    "sha256": "f61b81c65846998f28ff980ff832266d979aa5bfd2f963a9c0d4b29b3c50a2a1",
+    "verified": true
+  },
+  {
+    "problem": 14,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_014/run_03/loop/round_04/harness/results.json",
+    "sha256": "fda4dd0430b11f2cfe198d1ed5e7a0e32ba8e569a60f30002d7cb78f0c75ce6d",
+    "verified": true
+  },
+  {
+    "problem": 14,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_014/run_03/loop/round_04_repair_01/harness/results.json",
+    "sha256": "f8626ff546555c6d6982767b3cdba7141aa657ace72e40666305d59be87d3069",
+    "verified": true
+  },
+  {
+    "problem": 15,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_015/run_01/start/harness/results.json",
+    "sha256": "5e77b919e6f59005d2378969b4d5acf378ca9ed9cc4b17803c6777638c160124",
+    "verified": true
+  },
+  {
+    "problem": 15,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_015/run_01/loop/round_01/harness/results.json",
+    "sha256": "9e5e8468779ff9cdb694ba1eaeab00d06a372f2826932d671aa3804464dd0a03",
+    "verified": true
+  },
+  {
+    "problem": 15,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_015/run_01/loop/round_02/harness/results.json",
+    "sha256": "d7a2c3e3041e8759d287be0ddc36628121cb5a52bb19818fffda0ed99e494341",
+    "verified": true
+  },
+  {
+    "problem": 15,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_015/run_01/loop/round_03/harness/results.json",
+    "sha256": "7dbb7f851d92f25cb2597b0949e26e5c254fe04336f8f97844fc84118681a2cb",
+    "verified": true
+  },
+  {
+    "problem": 15,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/gemm_opening_book_4round_01/opening_book/source/runs/armv8_sve_codex/KERNELBENCH_L1_015/run_01/loop/round_04/harness/results.json",
+    "sha256": "f1d87dee1384b447d2a238ca35b0d402979c14dfc03d1ddcd25ca38c7a3c86a9",
+    "verified": true
+  },
+  {
+    "problem": 16,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_five_task_rerun_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_016/run_01/start/harness/results.json",
+    "sha256": "eefff7a1ebeb5a595e473b82d2fbc6e7cc806e4524d9f3448ae48866bf99df46",
+    "verified": true
+  },
+  {
+    "problem": 16,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_five_task_rerun_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_016/run_01/loop/round_01/harness/results.json",
+    "sha256": "124c5752230bfdbf6675c6f9fc3c71f8a2f4d2d9867640ae2ff7cfa6f77af33c",
+    "verified": true
+  },
+  {
+    "problem": 16,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_five_task_rerun_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_016/run_01/loop/round_02/harness/results.json",
+    "sha256": "1a44f96c7061f236d5f9d4c27fa3466f40a92436e5915fc481cbddd296711eab",
+    "verified": true
+  },
+  {
+    "problem": 16,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_five_task_rerun_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_016/run_01/loop/round_03/harness/results.json",
+    "sha256": "08ce4950c93dc26eb1239c91b7e1be18778ce6865868749959b350d571251ae9",
+    "verified": true
+  },
+  {
+    "problem": 16,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_five_task_rerun_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_016/run_01/loop/round_04/harness/results.json",
+    "sha256": "3b1e436d62d62b7c8c01085964ea1961586cccf296d9d27e15b1d61e8128e97e",
+    "verified": true
+  },
+  {
+    "problem": 17,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_five_task_rerun_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_017/run_01/start/harness/results.json",
+    "sha256": "aa98d2a5ed7f0ae3e8da3fa38a5f1b126007e2941c56f7784c11de3abab05ece",
+    "verified": true
+  },
+  {
+    "problem": 17,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_five_task_rerun_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_017/run_01/loop/round_01/harness/results.json",
+    "sha256": "57cf8cb6069af7f71424bd9a7e69b4c6f6f1ec37a60e665c060b1be3617cd03f",
+    "verified": true
+  },
+  {
+    "problem": 17,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_five_task_rerun_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_017/run_01/loop/round_02/harness/results.json",
+    "sha256": "f27c0ed1ee2dcbe68f03c05080ab772f6991de3d74505f2b8f2c0b2f6ce8bffd",
+    "verified": true
+  },
+  {
+    "problem": 17,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_five_task_rerun_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_017/run_01/loop/round_03/harness/results.json",
+    "sha256": "1aef7625c1996b6e29b4bf989658d07051eed805cd55fc1faf6140d9e7d59941",
+    "verified": true
+  },
+  {
+    "problem": 17,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_five_task_rerun_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_017/run_01/loop/round_04/harness/results.json",
+    "sha256": "2138b9f4836545d26c2239c536719feb94928920c5be186c1400d1d5a4effc78",
+    "verified": true
+  },
+  {
+    "problem": 18,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_five_task_rerun_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_018/run_01/start/harness/results.json",
+    "sha256": "9d263afcdb81b63726c15eb793ba2f5e5b387276487cc8f53f1c81595a1ee913",
+    "verified": true
+  },
+  {
+    "problem": 18,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_five_task_rerun_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_018/run_01/loop/round_01/harness/results.json",
+    "sha256": "251305798206ec33a455780be1444e99806f978b6520645b773e777e2b6a1c2e",
+    "verified": true
+  },
+  {
+    "problem": 18,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_five_task_rerun_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_018/run_01/loop/round_02/harness/results.json",
+    "sha256": "86e73603af62ac5e751f53d8c60419ae0391a2bf572295e02eb605feb24e65ca",
+    "verified": true
+  },
+  {
+    "problem": 18,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_five_task_rerun_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_018/run_01/loop/round_03/harness/results.json",
+    "sha256": "7cf634f06f7b523e9e41d68659d867bcd6152c3327741500eb2b7968bc45b110",
+    "verified": true
+  },
+  {
+    "problem": 18,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_five_task_rerun_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_018/run_01/loop/round_04/harness/results.json",
+    "sha256": "d1b85691127300b6790e4dd0b7301ec0e62858bb1a62332cb19f12e84849a0a7",
+    "verified": true
+  },
+  {
+    "problem": 50,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_050/run_01/start/harness/results.json",
+    "sha256": "488ad9ee53a9656ca3a9e243733f9747fde8df430938b51007d84b20210f8ccb",
+    "verified": true
+  },
+  {
+    "problem": 50,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_050/run_01/loop/round_01/harness/results.json",
+    "sha256": "8dada6a061fe04bb2d724bcac009db8071c8419404c77d86c4ca660cb0334a85",
+    "verified": true
+  },
+  {
+    "problem": 50,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_050/run_01/loop/round_02/harness/results.json",
+    "sha256": "45c26f3613af471ff251447527be2f386f707c9a3ef338e8480506c130ce8c86",
+    "verified": true
+  },
+  {
+    "problem": 50,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_050/run_01/loop/round_03/harness/results.json",
+    "sha256": "fe1b7ff99a6233896082520b47d7de337cbcea9f862d719ab35dbcbbfef29061",
+    "verified": true
+  },
+  {
+    "problem": 50,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_050/run_01/loop/round_04/harness/results.json",
+    "sha256": "d9ef84331d36ba5ffa474af895bbf0504da7cc61275e691ed196ab60a2c86ed4",
+    "verified": true
+  },
+  {
+    "problem": 55,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_055/run_01/start/harness/results.json",
+    "sha256": "e6ed85ab23a7eb68bbbabbd07f446be73d4c4d53517640654abab25ceaa18268",
+    "verified": true
+  },
+  {
+    "problem": 55,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_055/run_01/loop/round_01/harness/results.json",
+    "sha256": "4f16b6b3d7661bcd21130528a1e75c9519f52a2748a1e46aa103fa8b6a577aa2",
+    "verified": true
+  },
+  {
+    "problem": 55,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_055/run_01/loop/round_02/harness/results.json",
+    "sha256": "d231dbd2b09b746f22cb503189c7bda6d650afc74830905c3cac3adab7ea0ca8",
+    "verified": true
+  },
+  {
+    "problem": 55,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_055/run_01/loop/round_03/harness/results.json",
+    "sha256": "29a27f77c71da2460b2c403d22e72f053e68c97a24747bb660cc570f44c0447c",
+    "verified": true
+  },
+  {
+    "problem": 55,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_055/run_01/loop/round_04/harness/results.json",
+    "sha256": "6b92cc2d10ffb52a715724a4f9a96ccd7fbc9f6ff7bfa106b6a26e7cb156bae3",
+    "verified": true
+  },
+  {
+    "problem": 56,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_056/run_01/start/harness/results.json",
+    "sha256": "12d891d61612fce4b6486a2355e9c99a4adc71fd5d1fe263e393aa65f5766327",
+    "verified": true
+  },
+  {
+    "problem": 56,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_056/run_01/loop/round_01/harness/results.json",
+    "sha256": "0fe5a4149216ef47e26ddf18e1f28b4b88002931b6453e30fcb54b1c98555a36",
+    "verified": true
+  },
+  {
+    "problem": 56,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_056/run_01/loop/round_02/harness/results.json",
+    "sha256": "d0a93e807edd4e498ec1498677054a3ab9562fb49c67f5e058dfad2001f7b1cf",
+    "verified": true
+  },
+  {
+    "problem": 56,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_056/run_01/loop/round_03/harness/results.json",
+    "sha256": "b52641a9151f1ce0e2ec3e48167b792799dc5bbb3e5f34119b183b8adf6f4948",
+    "verified": true
+  },
+  {
+    "problem": 56,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_056/run_01/loop/round_04/harness/results.json",
+    "sha256": "bbcecb2a6dd0e9627b18a68bbbb12103a4eaf17ec3a5eab1991326b7425b7759",
+    "verified": true
+  },
+  {
+    "problem": 57,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_057/run_01/start/harness/results.json",
+    "sha256": "a0a02e5b74c5b96b009f504bd945b6845d37e0e9651fcf7efbfbe8cfb1cb63a8",
+    "verified": true
+  },
+  {
+    "problem": 57,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_057/run_01/loop/round_01/harness/results.json",
+    "sha256": "cd09e58943fdbf41f4fa5cc757895983b5f2b9cc08cbeb236c9a0b8fd092d37d",
+    "verified": true
+  },
+  {
+    "problem": 57,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_057/run_01/loop/round_02/harness/results.json",
+    "sha256": "8b6b378679f9f33e19553da4331b7c49d2fe6644382a03f0162b6b5f6e827176",
+    "verified": true
+  },
+  {
+    "problem": 57,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_057/run_01/loop/round_03/harness/results.json",
+    "sha256": "5ebfc023497cdab70388f8543fee7d57ba8ce7af7825acb4110556ef2dfdc847",
+    "verified": true
+  },
+  {
+    "problem": 57,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_057/run_01/loop/round_04/harness/results.json",
+    "sha256": "6abfe2af119d37856bb65c4112002fb8f83b3fc3e754f942b2c022d5fabc77d3",
+    "verified": true
+  },
+  {
+    "problem": 62,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_062/run_01/start/harness/results.json",
+    "sha256": "9db84437a7fcfb8af7747cd5ea87df7f2557c5ad7ff3d97faff4efd86c59b873",
+    "verified": true
+  },
+  {
+    "problem": 62,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_062/run_01/loop/round_01/harness/results.json",
+    "sha256": "6ed8496d53949069d23cc0b09f2e5accb5dd8793dd06bcc1a88d6db1883ac31b",
+    "verified": true
+  },
+  {
+    "problem": 62,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_062/run_01/loop/round_02/harness/results.json",
+    "sha256": "a2f4ea418c2518c1c02c5ebc35e20f3158825a7f6e42b51823c60c07c6b7eece",
+    "verified": true
+  },
+  {
+    "problem": 62,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_062/run_01/loop/round_02_repair_01/harness/results.json",
+    "sha256": "53f9d36947d768dc7cfd01f27850dddaa416a66da5d9f0cb4f716672c3786fc4",
+    "verified": true
+  },
+  {
+    "problem": 62,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_062/run_01/loop/round_03/harness/results.json",
+    "sha256": "ccf65ddd10e683b6315d2849f63fae3e536a0176a8713e9d6990782a2815ae2b",
+    "verified": true
+  },
+  {
+    "problem": 62,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_062/run_01/loop/round_04/harness/results.json",
+    "sha256": "95be8bbe42a11e96e4b295557530ac0a58efcc50dbb30b6a44f75657c7961af0",
+    "verified": true
+  },
+  {
+    "problem": 63,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_063/run_01/start/harness/results.json",
+    "sha256": "2c0b36c39d1a02601e6413c059a70c50296e9566d601b46ff87bfa2607c09816",
+    "verified": true
+  },
+  {
+    "problem": 63,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_063/run_01/loop/round_01/harness/results.json",
+    "sha256": "91c6bfb8d57336682f1ac7f87eb25cd293d715aea4d012f7b936d0b0f911afa7",
+    "verified": true
+  },
+  {
+    "problem": 63,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_063/run_01/loop/round_02/harness/results.json",
+    "sha256": "cd3a1b4feedc6b9a352c0e8c0e415f1472c2eafe4a6d9dae30ee1db960174031",
+    "verified": true
+  },
+  {
+    "problem": 63,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_063/run_01/loop/round_03/harness/results.json",
+    "sha256": "56633ac3fafb1b665478a8dde00f23c6a7521a0bfa8acd1b5e57d4da611b3179",
+    "verified": true
+  },
+  {
+    "problem": 63,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_063/run_01/loop/round_04/harness/results.json",
+    "sha256": "bd2654446c8f42245e66c347ced906e32bca06dfd34c7502be1d83cb72946823",
+    "verified": true
+  },
+  {
+    "problem": 65,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_065/run_01/start/harness/results.json",
+    "sha256": "536c1ef7bba9b7acd4f7e6f00ebc337c163f4713fdd1ecbdb36944d8d0f3089c",
+    "verified": true
+  },
+  {
+    "problem": 65,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_065/run_01/loop/round_01/harness/results.json",
+    "sha256": "eb94b66a1cc94b3be2e8cf623937554fb126b46e9de21223d7f6954c7b772046",
+    "verified": true
+  },
+  {
+    "problem": 65,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_065/run_01/loop/round_02/harness/results.json",
+    "sha256": "05a9c26775044f0a8b4c361db133418135ec8a38b492fa03d9e9d9510045e7b9",
+    "verified": true
+  },
+  {
+    "problem": 65,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_065/run_01/loop/round_03/harness/results.json",
+    "sha256": "c68cb6a4842fce12a05cef6c8e4c6a73a91f881d6b342684a6939e8a2ed8c08a",
+    "verified": true
+  },
+  {
+    "problem": 65,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_065/run_01/loop/round_04/harness/results.json",
+    "sha256": "93b873e8e365e31061e8bbee2519be51ce205ab896bb4452c155c71f77b5d9cc",
+    "verified": true
+  },
+  {
+    "problem": 69,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_069/run_01/start/harness/results.json",
+    "sha256": "6d629abdca1a14f7e074baaa3c69eb2c6b72c8af37e59bf0d283a96ac6dab133",
+    "verified": true
+  },
+  {
+    "problem": 69,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_069/run_01/loop/round_01/harness/results.json",
+    "sha256": "1fdc668b6c152d57bf99fb159c475006be3e6d8e5cfc59395b923b738ada6ecf",
+    "verified": true
+  },
+  {
+    "problem": 69,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_069/run_01/loop/round_02/harness/results.json",
+    "sha256": "52bc93f0da906f3f1af4b6e9563a19a4f4ef5414c32b4175462b1dc1726a6c98",
+    "verified": true
+  },
+  {
+    "problem": 69,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_069/run_01/loop/round_03/harness/results.json",
+    "sha256": "ba02d46836977b327d581f7121eea7d5208445411378e74b095deaa1d6723b1a",
+    "verified": true
+  },
+  {
+    "problem": 69,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_069/run_01/loop/round_04/harness/results.json",
+    "sha256": "93a4f172b5ec9c5a181f08616f47f0c4fd92508368407b5e5980fbde57a03bd6",
+    "verified": true
+  },
+  {
+    "problem": 71,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_071/run_01/start/harness/results.json",
+    "sha256": "5fb991e97faeb7260800209a3954b78635ef71be7c7d3b7171871d91ad3d2663",
+    "verified": true
+  },
+  {
+    "problem": 71,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_071/run_01/loop/round_01/harness/results.json",
+    "sha256": "58736dc351a4b0a2a5bded7eb64a755865f80cded42ca41085e21b7dbfee34ab",
+    "verified": true
+  },
+  {
+    "problem": 71,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_071/run_01/loop/round_01_repair_01/harness/results.json",
+    "sha256": "2dedbce23a33e55d93e9dc2c570ec22c16679920f2a359911d64788f30637f31",
+    "verified": true
+  },
+  {
+    "problem": 71,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_071/run_01/loop/round_02/harness/results.json",
+    "sha256": "ea778ae2cc9bfd21f6cfc3d14ba95eaa7dcb050fd3149a33adb49fb1365d4ce5",
+    "verified": true
+  },
+  {
+    "problem": 71,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_071/run_01/loop/round_03/harness/results.json",
+    "sha256": "7018f6934101bd49d6ca4933416f577a3271ff3e9a138b09b8a365877d5869ac",
+    "verified": true
+  },
+  {
+    "problem": 71,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_071/run_01/loop/round_03_repair_01/harness/results.json",
+    "sha256": "9ddfb89da2d71e8ddc0bf068950485e2bde5da9e563676f1a540e802d85c89be",
+    "verified": true
+  },
+  {
+    "problem": 71,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_071/run_01/loop/round_04/harness/results.json",
+    "sha256": "027fdbc427086be7bdedeb7c59ea9c84f103aef21dc982ae33111eb609ef9634",
+    "verified": true
+  },
+  {
+    "problem": 71,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_071/run_01/loop/round_04_repair_01/harness/results.json",
+    "sha256": "a51b523ca9d1b3868eca4cb27b9932c76b00fc4eacf439798551af2fad8e512d",
+    "verified": true
+  },
+  {
+    "problem": 78,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_078/run_01/start/harness/results.json",
+    "sha256": "b7cee8b0fe5e595cd6d810b7640fa7fe104c8a809dc0bd47861bcc00da756222",
+    "verified": true
+  },
+  {
+    "problem": 78,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_078/run_01/loop/round_01/harness/results.json",
+    "sha256": "fef736e5cecdc3b76774177e3cee31362a0431a9eda3c8fb51998aadaab4ff8f",
+    "verified": true
+  },
+  {
+    "problem": 78,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_078/run_01/loop/round_01_repair_01/harness/results.json",
+    "sha256": "992c736bff20b7ebb2ccef37c438c05ba57a5ab05e97eaab6e4ed8fa08aca8dd",
+    "verified": true
+  },
+  {
+    "problem": 78,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_078/run_01/loop/round_02/harness/results.json",
+    "sha256": "0d7ca110b38c9496383ca8a214db8e4a0b6c3755bbe7fb1eafab1ce096d164a0",
+    "verified": true
+  },
+  {
+    "problem": 78,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_078/run_01/loop/round_02_repair_01/harness/results.json",
+    "sha256": "f007da4f53e4ed53a35d037ebb7a1c0c5586e293502330c7a0be906515f585cd",
+    "verified": true
+  },
+  {
+    "problem": 78,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_078/run_01/loop/round_03/harness/results.json",
+    "sha256": "b817353bf111f2f5100065ee21ffa543ebf39b9e99f42afc24191e71949bf9a7",
+    "verified": true
+  },
+  {
+    "problem": 78,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_078/run_01/loop/round_03_repair_01/harness/results.json",
+    "sha256": "7c71e1c1eb078bd644318072af0ac25755042b1f29cf1e738112ee4d4a89e577",
+    "verified": true
+  },
+  {
+    "problem": 78,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_078/run_01/loop/round_04/harness/results.json",
+    "sha256": "c9d3a1d766d57100832e2048b94cf34c922e6af98e2296c628a7dcd62bd2a322",
+    "verified": true
+  },
+  {
+    "problem": 78,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_078/run_01/loop/round_04_repair_01/harness/results.json",
+    "sha256": "732fb90542783a0800ef05797d8e3dd12ad7acd4d151d49652aaaf462f40bfb1",
+    "verified": true
+  },
+  {
+    "problem": 80,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_080/run_01/start/harness/results.json",
+    "sha256": "06b6a27f02e69db94b0fa89ad53951f7ce4467b68955656398b4acec2d2543cb",
+    "verified": true
+  },
+  {
+    "problem": 80,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_080/run_01/loop/round_01/harness/results.json",
+    "sha256": "66b7209095214bf0f75658d9b913d14b2515359794377abfd0367199c05f0eaf",
+    "verified": true
+  },
+  {
+    "problem": 80,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_080/run_01/loop/round_01_repair_01/harness/results.json",
+    "sha256": "b4da5b488d6683e39bd94c334a07a7e8e784269f8d511ce22e7c55367aca681b",
+    "verified": true
+  },
+  {
+    "problem": 80,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_080/run_01/loop/round_02/harness/results.json",
+    "sha256": "473d8d72d5af90454a725179651e724ac19b811610ea4fe646ebed37d3d6abff",
+    "verified": true
+  },
+  {
+    "problem": 80,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_080/run_01/loop/round_03/harness/results.json",
+    "sha256": "1a00137f7d3f75727463c8a4389581f12c66b5b5a22166f93927404a59d8feda",
+    "verified": true
+  },
+  {
+    "problem": 80,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_080/run_01/loop/round_04/harness/results.json",
+    "sha256": "090556008e5d37c9e3e41d5b480d5b9404909e66daa83b9996fe148d61d1fcde",
+    "verified": true
+  },
+  {
+    "problem": 82,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_082/run_01/start/harness/results.json",
+    "sha256": "9782e294abdbd59cd0c69bf92e8f43079c4367e41f36ca6fc42c90d51f7dedad",
+    "verified": true
+  },
+  {
+    "problem": 82,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_082/run_01/loop/round_01/harness/results.json",
+    "sha256": "d6ba64b20409e86f10c57c65df46c2619b786bfca0a7ad1f25190832eb8dc62e",
+    "verified": true
+  },
+  {
+    "problem": 82,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_082/run_01/loop/round_02/harness/results.json",
+    "sha256": "5445f6e3e87223a4dd3a52fa9006749d1aa7013663b7dc0ee86ef24411d1dbbb",
+    "verified": true
+  },
+  {
+    "problem": 82,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_082/run_01/loop/round_03/harness/results.json",
+    "sha256": "87fbbcad6f87c4d96f147946464a302a6e070e15c7c948fec45485e1bfa57bc6",
+    "verified": true
+  },
+  {
+    "problem": 82,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_082/run_01/loop/round_04/harness/results.json",
+    "sha256": "f5dc9c5251e14789510915f53d976bd491cf09eb799a2bdb8cbd28672f34c579",
+    "verified": true
+  },
+  {
+    "problem": 83,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_083/run_01/start/harness/results.json",
+    "sha256": "fd97df81649f9b234bfd65b36a880ef4f8ca23ba26338e227dd3c5f2f91048e1",
+    "verified": true
+  },
+  {
+    "problem": 83,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_083/run_01/loop/round_01/harness/results.json",
+    "sha256": "3f7447518c1abd5b643a2d5acf2891a4162053cc7d270c1c050d6d298fbcfa52",
+    "verified": true
+  },
+  {
+    "problem": 83,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_083/run_01/loop/round_02/harness/results.json",
+    "sha256": "e2607c1a61e59ccc327f813e3daf93c74e6a56949fb2080738da45ffc3e7d004",
+    "verified": true
+  },
+  {
+    "problem": 83,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_083/run_01/loop/round_03/harness/results.json",
+    "sha256": "9734034660ffae99cb8c986c43102e179c9c564a50089a0e270a52b054d0d707",
+    "verified": true
+  },
+  {
+    "problem": 84,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_084/run_01/start/harness/results.json",
+    "sha256": "77e72290f2c140881204629e58a9977b7e27b56beea4b49ba016f9c8d646446b",
+    "verified": true
+  },
+  {
+    "problem": 84,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_084/run_01/loop/round_01/harness/results.json",
+    "sha256": "e95e58a34f5476c3fa436aedc2891048e1a3e8f2a0393e1e9972dc7c2ae2cdbc",
+    "verified": true
+  },
+  {
+    "problem": 84,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_084/run_01/loop/round_02/harness/results.json",
+    "sha256": "03f41a3395e06630ce0b5ba4fdc1f2c83cacad954c8924007faf87d5b8645bda",
+    "verified": true
+  },
+  {
+    "problem": 84,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_084/run_01/loop/round_03/harness/results.json",
+    "sha256": "3f0db2c1346786ae30a09f999ffd0b7666eaf30926e785eaa7cded1ab88becd1",
+    "verified": true
+  },
+  {
+    "problem": 84,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_084/run_01/loop/round_04/harness/results.json",
+    "sha256": "318048d513d3b618d6d3bd41e386c8861d0b5eb204fabe3d246c5ccaa1131bda",
+    "verified": true
+  },
+  {
+    "problem": 85,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_085/run_02/start/harness/results.json",
+    "sha256": "e18646aefb53ef3a4730b978c3e8ae036242795fd6308f5b955dbfe66efb7d25",
+    "verified": true
+  },
+  {
+    "problem": 85,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_085/run_02/loop/round_01/harness/results.json",
+    "sha256": "b4e81a0ee16e0a809d5a79b36979170fa3a9ae2c855e8e39ba8873559b91c29c",
+    "verified": true
+  },
+  {
+    "problem": 85,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_085/run_02/loop/round_02/harness/results.json",
+    "sha256": "5bb032f81b2cbd209e3e12bc5329f0bf878ca00d9d78ee98a80143e41134b4e7",
+    "verified": true
+  },
+  {
+    "problem": 85,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_085/run_02/loop/round_03/harness/results.json",
+    "sha256": "3cd92093fa97852b3a3d579570ff457b3a7d56fb619aac86ddfda0e30c089b11",
+    "verified": true
+  },
+  {
+    "problem": 85,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_085/run_02/loop/round_04/harness/results.json",
+    "sha256": "6f78c885593b7c657f55f0d79b7192dfba38aca1479a26013996ade3b62ea03b",
+    "verified": true
+  },
+  {
+    "problem": 86,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_086/run_01/start/harness/results.json",
+    "sha256": "709309799450d38692ea64e8a9ed36502cb8cd65101ddffe0fde68a79e5f5a4d",
+    "verified": true
+  },
+  {
+    "problem": 86,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_086/run_01/loop/round_01/harness/results.json",
+    "sha256": "60a2317c5d85d05adc8759d8b5cf1bd92c01f0d681eb94eec3fd63c8dba79131",
+    "verified": true
+  },
+  {
+    "problem": 86,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_086/run_01/loop/round_02/harness/results.json",
+    "sha256": "1a8b7e86ed83843c1260a719c854b837a5b0530728139cd991a9e1e4bdd7a8ca",
+    "verified": true
+  },
+  {
+    "problem": 86,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_086/run_01/loop/round_03/harness/results.json",
+    "sha256": "2e6dff049b9495f749c540cca049ce2932b32046c27a2db29a0fac5f70be141d",
+    "verified": true
+  },
+  {
+    "problem": 86,
+    "path": "/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge/experiments/local/l1_conv2d_19_four_round_01/source/runs/armv8_sve_codex/KERNELBENCH_L1_086/run_01/loop/round_04/harness/results.json",
+    "sha256": "2b017b19ab8bfe623e353e6768eb29ba0e14626448a0abb38583d152aa5e249a",
+    "verified": true
+  }
+]

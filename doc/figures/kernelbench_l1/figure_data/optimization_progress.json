@@ -1,0 +1,2327 @@
+{
+  "captured_utc": "2026-11-27T08:02:48Z",
+  "tasks": [
+    {
+      "problem": 1,
+      "module": "GEMM",
+      "run": "/home/cnndev/coreforge-coordinator/experiments/local/l1_five_task_rerun_01/runs/opening_book/KERNELBENCH_L1_001/run_01",
+      "best_speedup": 0.9248302887771251,
+      "points": [
+        {
+          "stage": 0,
+          "speedup": 0.683251057206859,
+          "best_so_far": 0.683251057206859,
+          "outcome": "passed",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 4343118602.87562,
+          "reference_ns": 2967440376.9895434,
+          "source_sha256": "c9b2db0f25e48ce4ecec76799858122428142ccdc701dda8ff765be07cce79af",
+          "evidence": "start/results.json"
+        },
+        {
+          "stage": 1,
+          "speedup": 0.6756776931896342,
+          "best_so_far": 0.683251057206859,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 4216214939.020574,
+          "reference_ns": 2848802383.9890957,
+          "source_sha256": "22b72a25ddeac1f2d7c4ee58a1d2584e59e7fefac7420100502200238e409b47",
+          "evidence": "loop/round_01/remote_evaluation.json"
+        },
+        {
+          "stage": 2,
+          "speedup": 0.7229161661293644,
+          "best_so_far": 0.7229161661293644,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 4127925806.21317,
+          "reference_ns": 2984144297.8940907,
+          "source_sha256": "68dd878c503290817e790e9ebd0ecfab82ce03567c0cd5c93fbd94fd976a4a65",
+          "evidence": "loop/round_02/remote_evaluation.json"
+        },
+        {
+          "stage": 3,
+          "speedup": 0.9248302887771251,
+          "best_so_far": 0.9248302887771251,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": true,
+          "candidate_ns": 3101269273.5530434,
+          "reference_ns": 2868147757.835686,
+          "source_sha256": "9fd9e847539e235075ea5b6fb45e1de1ace3560a51e5a3d3bbc3a63332aa2ad5",
+          "evidence": "loop/round_03/remote_evaluation.json"
+        },
+        {
+          "stage": 4,
+          "speedup": 0.9158061604793528,
+          "best_so_far": 0.9248302887771251,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 3166378472.931683,
+          "reference_ns": 2899788911.920041,
+          "source_sha256": "9145ebee95b6141378c469f0197b5dbc6b579d3ac2d932a5f0bb24b6941e3b21",
+          "evidence": "loop/round_04/remote_evaluation.json"
+        }
+      ]
+    },
+    {
+      "problem": 2,
+      "module": "GEMM",
+      "run": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_002/run_01",
+      "best_speedup": 0.9304036398978095,
+      "points": [
+        {
+          "stage": 0,
+          "speedup": 0.7203992522423229,
+          "best_so_far": 0.7203992522423229,
+          "outcome": "passed",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 3879784125.8347034,
+          "reference_ns": 2794993583.112955,
+          "source_sha256": "ddef04a6a03c93fc18fa4ffd96283ab33750690f4318b2dc7a0f42522883bebf",
+          "evidence": "start/results.json"
+        },
+        {
+          "stage": 1,
+          "speedup": 0.6657101854704723,
+          "best_so_far": 0.7203992522423229,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 4207777990.028262,
+          "reference_ns": 2801160666.1602855,
+          "source_sha256": "85a7a727dbac571738f861237cfafcfa51690218d81ed3f03de728aa975835d5",
+          "evidence": "loop/round_01/remote_evaluation.json"
+        },
+        {
+          "stage": 2,
+          "speedup": 0.6917134365516238,
+          "best_so_far": 0.7203992522423229,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 4190962890.163064,
+          "reference_ns": 2898945343.2150183,
+          "source_sha256": "c735187bd66ad5a665d704f116e9634603e126b9e361dc544f4ac5e4af05109c",
+          "evidence": "loop/round_02/remote_evaluation.json"
+        },
+        {
+          "stage": 3,
+          "speedup": 0.9135174047629763,
+          "best_so_far": 0.9135174047629763,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 3100243025.9250107,
+          "reference_ns": 2832125963.177532,
+          "source_sha256": "53d462684b31c6a63cdfc3f4a41cb0170ec7377a2ed82414466dc08b6e37e5ec",
+          "evidence": "loop/round_03/remote_evaluation.json"
+        },
+        {
+          "stage": 4,
+          "speedup": 0.9304036398978095,
+          "best_so_far": 0.9304036398978095,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": true,
+          "candidate_ns": 3002957405.9881268,
+          "reference_ns": 2793962500.989437,
+          "source_sha256": "203f0d5abd0a62627a9078ac4eb13fb11d4679e94bbcb53a859851c853d38bea",
+          "evidence": "loop/round_04/remote_evaluation.json"
+        }
+      ]
+    },
+    {
+      "problem": 3,
+      "module": "GEMM",
+      "run": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_003/run_01",
+      "best_speedup": 0.844410586129502,
+      "points": [
+        {
+          "stage": 0,
+          "speedup": 0.6535622817723943,
+          "best_so_far": 0.6535622817723943,
+          "outcome": "passed",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 9411498918.19805,
+          "reference_ns": 6151000707.875937,
+          "source_sha256": "234a57c6a1dfd34e248aed49e688bb88d78d24758572a5e01e6f55eb4ad9d218",
+          "evidence": "start/results.json"
+        },
+        {
+          "stage": 1,
+          "speedup": 0.600040464169172,
+          "best_so_far": 0.6535622817723943,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 9997649881.057442,
+          "reference_ns": 5998994475.230575,
+          "source_sha256": "1fd0e30d9a090bc07dddd99f3c16d9c6aaa42844c860ac65b66d92a775b84e78",
+          "evidence": "loop/round_01/remote_evaluation.json"
+        },
+        {
+          "stage": 2,
+          "speedup": 0.844410586129502,
+          "best_so_far": 0.844410586129502,
+          "outcome": "confirmed_candidate",
+          "repair": true,
+          "is_best": true,
+          "candidate_ns": 7109660034.999251,
+          "reference_ns": 6003472197.335214,
+          "source_sha256": "c05d327f959a7f56209f89dde25e5ba8870a48fec7ae7845bbf28e98b647f5d0",
+          "evidence": "loop/round_02_repair_01/remote_evaluation.json"
+        },
+        {
+          "stage": 3,
+          "speedup": 0.5511382737498384,
+          "best_so_far": 0.844410586129502,
+          "outcome": "confirmed_candidate",
+          "repair": true,
+          "is_best": false,
+          "candidate_ns": 10977904137.689621,
+          "reference_ns": 6050343135.837465,
+          "source_sha256": "66ba55cd88045c1c99b8b9e944ca91f0df23724eb6e665e70616797deb334ef5",
+          "evidence": "loop/round_03_repair_01/remote_evaluation.json"
+        },
+        {
+          "stage": 4,
+          "speedup": 0.2520931822358825,
+          "best_so_far": 0.844410586129502,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 23559987566.89951,
+          "reference_ns": 5939312239.177525,
+          "source_sha256": "8ac5f9e9d5df468fec8db061e2ace8287aaebad86b458b5f84e36b7b45ed5523",
+          "evidence": "loop/round_04/remote_evaluation.json"
+        }
+      ]
+    },
+    {
+      "problem": 4,
+      "module": "GEMM",
+      "run": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_004/run_03",
+      "best_speedup": 1.1264031376846868,
+      "points": [
+        {
+          "stage": 0,
+          "speedup": 0.975523159254261,
+          "best_so_far": 0.975523159254261,
+          "outcome": "passed",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 417661568.61558557,
+          "reference_ns": 407438532.91496634,
+          "source_sha256": "3ebb64f80136a976d62d1b2d89a3390e5d92ba2349b13dba194439ffd5d08822",
+          "evidence": "start/results.json"
+        },
+        {
+          "stage": 1,
+          "speedup": 0.7354991617646666,
+          "best_so_far": 0.975523159254261,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 564796611.2010181,
+          "reference_ns": 415407434.1058731,
+          "source_sha256": "64c9f1a5bc7474f2ee6c4e56ef9b39d2799650774a2f8e287956b9cf47516c77",
+          "evidence": "loop/round_01/remote_evaluation.json"
+        },
+        {
+          "stage": 2,
+          "speedup": 1.0094200120385917,
+          "best_so_far": 1.0094200120385917,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 412582392.8043246,
+          "reference_ns": 416468923.9114523,
+          "source_sha256": "a5108838a373fd7ea80a3050de9e70f25482c6531ee2cedfdcbaaf5a6bc20faa",
+          "evidence": "loop/round_02/remote_evaluation.json"
+        },
+        {
+          "stage": 3,
+          "speedup": 1.1264031376846868,
+          "best_so_far": 1.1264031376846868,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": true,
+          "candidate_ns": 388606532.9425037,
+          "reference_ns": 437727618.03120375,
+          "source_sha256": "64162de17e4842a1337327ddc154dee5872a1fe277b0b2b50f737605c6b30b24",
+          "evidence": "loop/round_03/remote_evaluation.json"
+        },
+        {
+          "stage": 4,
+          "speedup": 1.0540286266729118,
+          "best_so_far": 1.1264031376846868,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 406350634.0608001,
+          "reference_ns": 428305200.76677203,
+          "source_sha256": "0ad8b8c50bdddb6eb005a0d036e0dddaac4a72597e6dd40108cfb17e833d36bd",
+          "evidence": "loop/round_04/remote_evaluation.json"
+        }
+      ]
+    },
+    {
+      "problem": 5,
+      "module": "GEMM",
+      "run": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_005/run_03",
+      "best_speedup": 0.9986430375732084,
+      "points": [
+        {
+          "stage": 0,
+          "speedup": 0.9601015266916383,
+          "best_so_far": 0.9601015266916383,
+          "outcome": "passed",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 297592255.7525337,
+          "reference_ns": 285718779.07961607,
+          "source_sha256": "4717b757ceeb7fa3d19d7183cb1f470c659e71c146e06bf0bce9126874e147dd",
+          "evidence": "start/results.json"
+        },
+        {
+          "stage": 1,
+          "speedup": 0.9882132095578157,
+          "best_so_far": 0.9882132095578157,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 290395760.9087229,
+          "reference_ns": 286972926.9295931,
+          "source_sha256": "b111fb250423de93d695941107cac052c436f65945a993ae2ba941cd8284310e",
+          "evidence": "loop/round_01/remote_evaluation.json"
+        },
+        {
+          "stage": 2,
+          "speedup": 0.9463468700606787,
+          "best_so_far": 0.9882132095578157,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 299841582.3094547,
+          "reference_ns": 283754142.9325938,
+          "source_sha256": "8c685b8379199e57a8beeaf1a7f16c81384ea4a0356e3af71f042ee52be16a87",
+          "evidence": "loop/round_02/remote_evaluation.json"
+        },
+        {
+          "stage": 3,
+          "speedup": 0.9875402961820277,
+          "best_so_far": 0.9882132095578157,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 299055385.4033351,
+          "reference_ns": 295329243.87604,
+          "source_sha256": "bc07c9ad55bc0db8564fe631e546ec97f18fa9e0315c0526104663cfa4cb7195",
+          "evidence": "loop/round_03/remote_evaluation.json"
+        },
+        {
+          "stage": 4,
+          "speedup": 0.9986430375732084,
+          "best_so_far": 0.9986430375732084,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": true,
+          "candidate_ns": 292018548.1198132,
+          "reference_ns": 291622289.9220884,
+          "source_sha256": "8fb9325838bb19b16f288acc4699f3133eeaf401e5a865810b3283d0cfa290ed",
+          "evidence": "loop/round_04/remote_evaluation.json"
+        }
+      ]
+    },
+    {
+      "problem": 6,
+      "module": "GEMM",
+      "run": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_006/run_02",
+      "best_speedup": 0.9045278749702811,
+      "points": [
+        {
+          "stage": 0,
+          "speedup": 0.8474817060646251,
+          "best_so_far": 0.8474817060646251,
+          "outcome": "passed",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 2003156559.0761602,
+          "reference_ns": 1697638538.2004082,
+          "source_sha256": "fd0f54cc9c10d189839eda706cf6ad0492a7ced082e060856a15b0a508220507",
+          "evidence": "start/results.json"
+        },
+        {
+          "stage": 1,
+          "speedup": 0.9045278749702811,
+          "best_so_far": 0.9045278749702811,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": true,
+          "candidate_ns": 1894205414.224416,
+          "reference_ns": 1713361598.085612,
+          "source_sha256": "9186599a84115db6f371fdf83d4ad273a8b7aa9d362aedcfa358a05f579db4a5",
+          "evidence": "loop/round_01/remote_evaluation.json"
+        },
+        {
+          "stage": 2,
+          "speedup": 0.2951247696415838,
+          "best_so_far": 0.9045278749702811,
+          "outcome": "confirmed_candidate",
+          "repair": true,
+          "is_best": false,
+          "candidate_ns": 5514653843.827545,
+          "reference_ns": 1627510945.3126788,
+          "source_sha256": "8afc9da09d9385fe16463f4c31899f2d84abd01ffa528c46d4fc51115cf5c89c",
+          "evidence": "loop/round_02_repair_01/remote_evaluation.json"
+        },
+        {
+          "stage": 3,
+          "speedup": 0.7414292508978795,
+          "best_so_far": 0.9045278749702811,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 2182396971.6206193,
+          "reference_ns": 1618092951.8304765,
+          "source_sha256": "ca1644209d88e1beb2f60f7f32f836e7aee16ddb42ec145aa4af0ed96a05be90",
+          "evidence": "loop/round_03/remote_evaluation.json"
+        },
+        {
+          "stage": 4,
+          "speedup": 0.534329490554433,
+          "best_so_far": 0.9045278749702811,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 3010761047.7134585,
+          "reference_ns": 1608738416.8058634,
+          "source_sha256": "6f26d9ffaca18ef8f63845c8f3c6b6e3e1163f9ceee7871f720c508b6b9ce518",
+          "evidence": "loop/round_04/remote_evaluation.json"
+        }
+      ]
+    },
+    {
+      "problem": 7,
+      "module": "GEMM",
+      "run": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_007/run_01",
+      "best_speedup": 0.9620524127872828,
+      "points": [
+        {
+          "stage": 0,
+          "speedup": 0.466557386664249,
+          "best_so_far": 0.466557386664249,
+          "outcome": "passed",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 11401762388.18094,
+          "reference_ns": 5319576463.196426,
+          "source_sha256": "a8c2f0ddb089f7b94825b0708ab18b8b18143ff9fa4078eff70975b3fa131280",
+          "evidence": "start/results.json"
+        },
+        {
+          "stage": 1,
+          "speedup": 0.4156951651367494,
+          "best_so_far": 0.466557386664249,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 12262099446.263165,
+          "reference_ns": 5097295454.23761,
+          "source_sha256": "f7007270f4fce8d43b2106215744f447cbb5d55468c26339797d7a03c04b4dd5",
+          "evidence": "loop/round_01/remote_evaluation.json"
+        },
+        {
+          "stage": 2,
+          "speedup": 0.4174934521194072,
+          "best_so_far": 0.466557386664249,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 12690097257.960588,
+          "reference_ns": 5298032511.956989,
+          "source_sha256": "b39bbf99bffe2037ff3c21ef664120ceedd062d90ee7bbe473a96ffb216f08ca",
+          "evidence": "loop/round_02/remote_evaluation.json"
+        },
+        {
+          "stage": 3,
+          "speedup": 0.9478449495235107,
+          "best_so_far": 0.9478449495235107,
+          "outcome": "confirmed_candidate",
+          "repair": true,
+          "is_best": false,
+          "candidate_ns": 5275695158.634335,
+          "reference_ns": 5000541011.337191,
+          "source_sha256": "6a5b965135e9e1cc7d7f95d00609a861131c54d4e5a09a9c7b09533b1d4ad8fb",
+          "evidence": "loop/round_03_repair_01/remote_evaluation.json"
+        },
+        {
+          "stage": 4,
+          "speedup": 0.9620524127872828,
+          "best_so_far": 0.9620524127872828,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": true,
+          "candidate_ns": 5175517976.749688,
+          "reference_ns": 4979119556.955994,
+          "source_sha256": "a1682e533f10a2aa69c274c1ee7650d40725596e3745584ec3a2330a273dee04",
+          "evidence": "loop/round_04/remote_evaluation.json"
+        }
+      ]
+    },
+    {
+      "problem": 8,
+      "module": "GEMM",
+      "run": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_008/run_03",
+      "best_speedup": 0.9710950727104297,
+      "points": [
+        {
+          "stage": 0,
+          "speedup": 0.8210762450241648,
+          "best_so_far": 0.8210762450241648,
+          "outcome": "passed",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 7252823617.774993,
+          "reference_ns": 5955121181.90527,
+          "source_sha256": "c30bb7b66c4a2c0b6e2fc433fad43dd107514a091a0c2849d1f304d0f065d568",
+          "evidence": "start/results.json"
+        },
+        {
+          "stage": 1,
+          "speedup": 0.9710950727104297,
+          "best_so_far": 0.9710950727104297,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": true,
+          "candidate_ns": 6011800725.94434,
+          "reference_ns": 5838030063.0815325,
+          "source_sha256": "ce8f5742f6ad731f31715ef3ad7397179b08b6c84fdb0a9bd9ba3d5929689486",
+          "evidence": "loop/round_01/remote_evaluation.json"
+        },
+        {
+          "stage": 2,
+          "speedup": 0.7511983516571268,
+          "best_so_far": 0.9710950727104297,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 7872197668.9994335,
+          "reference_ns": 5913581912.87145,
+          "source_sha256": "56dcfefcc118258ec109d17adf1c9f4764db9bbbdca3c5b31c68af926bc50ea6",
+          "evidence": "loop/round_02/remote_evaluation.json"
+        },
+        {
+          "stage": 3,
+          "speedup": 0.7386466171059614,
+          "best_so_far": 0.9710950727104297,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 7915383376.646787,
+          "reference_ns": 5846671154.25691,
+          "source_sha256": "fa739fbb3f241c1d6d35350b96e9aa113b2c181159b86612a798afa2b30f57c6",
+          "evidence": "loop/round_03/remote_evaluation.json"
+        },
+        {
+          "stage": 4,
+          "speedup": 0.23016901590855443,
+          "best_so_far": 0.9710950727104297,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 25381088335.998356,
+          "reference_ns": 5841940124.984831,
+          "source_sha256": "fd068d4cb505976711b9706a1906e721027cc57a56c34aa2b846b3bd0f482207",
+          "evidence": "loop/round_04/remote_evaluation.json"
+        }
+      ]
+    },
+    {
+      "problem": 9,
+      "module": "GEMM",
+      "run": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_009/run_01",
+      "best_speedup": 3.0263308587484983,
+      "points": [
+        {
+          "stage": 0,
+          "speedup": 0.7892758219514101,
+          "best_so_far": 0.7892758219514101,
+          "outcome": "passed",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 4149152082.3910832,
+          "reference_ns": 3274825420.230627,
+          "source_sha256": "2816824d4819085c1230afe78fbdba3e7e5c7dbf6dfd7c72332fb4cefe142e4d",
+          "evidence": "start/results.json"
+        },
+        {
+          "stage": 1,
+          "speedup": 1.1132155625883104,
+          "best_so_far": 1.1132155625883104,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 2984646464.6980166,
+          "reference_ns": 3322554893.3260145,
+          "source_sha256": "2dc4d047cdcd26eb8d2e11ca74c8469f6c511d36571cd8a6ce244987d343d478",
+          "evidence": "loop/round_01/remote_evaluation.json"
+        },
+        {
+          "stage": 2,
+          "speedup": 1.0010389298340143,
+          "best_so_far": 1.1132155625883104,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 3312112968.880683,
+          "reference_ns": 3315554021.857679,
+          "source_sha256": "256f28ca7389b789601b2d71dfabe73882bb6533268d8932febcfe6544a41e2a",
+          "evidence": "loop/round_02/remote_evaluation.json"
+        },
+        {
+          "stage": 3,
+          "speedup": 2.1802703240732586,
+          "best_so_far": 2.1802703240732586,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 1763842702.8432488,
+          "reference_ns": 3845653901.3423023,
+          "source_sha256": "11c396d6c6b241e663794e0e151984fcb71acff0cd6d37a333b4ce91658fc6a4",
+          "evidence": "loop/round_03/remote_evaluation.json"
+        },
+        {
+          "stage": 4,
+          "speedup": 3.0263308587484983,
+          "best_so_far": 3.0263308587484983,
+          "outcome": "confirmed_candidate",
+          "repair": true,
+          "is_best": true,
+          "candidate_ns": 1832999533.0423117,
+          "reference_ns": 5547263050.917536,
+          "source_sha256": "9f8f85d0517f6a5ec71a9b08794b7937b284da272aa6ca8e35a67c1f5f65c362",
+          "evidence": "loop/round_04_repair_01/remote_evaluation.json"
+        }
+      ]
+    },
+    {
+      "problem": 10,
+      "module": "GEMM",
+      "run": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_010/run_01",
+      "best_speedup": 1.1703126802178259,
+      "points": [
+        {
+          "stage": 0,
+          "speedup": 1.0782109900183614,
+          "best_so_far": 1.0782109900183614,
+          "outcome": "passed",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 3308444235.00821,
+          "reference_ns": 3567200934.0487423,
+          "source_sha256": "ef8340de9758bfba82bc3f39f4ba37f1e2c0533b5859a7ff112c12d5aed18a3c",
+          "evidence": "start/results.json"
+        },
+        {
+          "stage": 1,
+          "speedup": 1.1703126802178259,
+          "best_so_far": 1.1703126802178259,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": true,
+          "candidate_ns": 3021585571.1139736,
+          "reference_ns": 3536199908.2379045,
+          "source_sha256": "9e219ddaa364a5b0e3279c4217faacc661afc458deb5b9217dfbe7c3fbcb315f",
+          "evidence": "loop/round_01/remote_evaluation.json"
+        },
+        {
+          "stage": 2,
+          "speedup": 0.6571939818110205,
+          "best_so_far": 1.1703126802178259,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 1633753775.153309,
+          "reference_ns": 1073693148.79179,
+          "source_sha256": "fac4f3f4af62514261f5b91526a7032ea90fd75e6f60a7728deca318536b0ec6",
+          "evidence": "loop/round_02/remote_evaluation.json"
+        },
+        {
+          "stage": 3,
+          "speedup": 1.047437207165127,
+          "best_so_far": 1.1703126802178259,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 1519102139.864117,
+          "reference_ns": 1591164102.7778387,
+          "source_sha256": "35d6249654324ec257926bc0ea81850877ff9640714741d3d16c6888f8ff5a45",
+          "evidence": "loop/round_03/remote_evaluation.json"
+        },
+        {
+          "stage": 4,
+          "speedup": 1.156664797185818,
+          "best_so_far": 1.1703126802178259,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 3061315314.8442507,
+          "reference_ns": 3540915657.7661633,
+          "source_sha256": "70aac7e7ff2409272cbf7e6d6532dd475e57969ab3a98b3538e5f99f40b6593b",
+          "evidence": "loop/round_04/remote_evaluation.json"
+        }
+      ]
+    },
+    {
+      "problem": 11,
+      "module": "GEMM",
+      "run": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_011/run_02",
+      "best_speedup": 1.0214664068855968,
+      "points": [
+        {
+          "stage": 0,
+          "speedup": 0.5657633300880116,
+          "best_so_far": 0.5657633300880116,
+          "outcome": "passed",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 11508273236.919195,
+          "reference_ns": 6510958990.082145,
+          "source_sha256": "7fd5851d592130e263b1550abca6be0acf5600e2bf5e4d3b3f01b86af878781a",
+          "evidence": "start/results.json"
+        },
+        {
+          "stage": 1,
+          "speedup": 0.5858590526165874,
+          "best_so_far": 0.5858590526165874,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 20230595811.73584,
+          "reference_ns": 11852277696.13266,
+          "source_sha256": "12c87e7e6b7f69df0d27e3e76e1fea077a8a880a73bb05c16a79db87499f00f0",
+          "evidence": "loop/round_01/remote_evaluation.json"
+        },
+        {
+          "stage": 2,
+          "speedup": 0.41964780787485745,
+          "best_so_far": 0.5858590526165874,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 29616847982.16447,
+          "reference_ns": 12428645331.878216,
+          "source_sha256": "747d2b4db0ac666e1d0c3a9db8cf95b7b8c016b46e8c1315a28f068c176e220a",
+          "evidence": "loop/round_02/remote_evaluation.json"
+        },
+        {
+          "stage": 3,
+          "speedup": 0.50667602522366,
+          "best_so_far": 0.5858590526165874,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 24761178633.663803,
+          "reference_ns": 12545895569.957792,
+          "source_sha256": "66f462b831b63e6feb71f5442cdbe0b6a174be5b2af912b3ce5850e2ed75c5cc",
+          "evidence": "loop/round_03/remote_evaluation.json"
+        },
+        {
+          "stage": 4,
+          "speedup": 1.0214664068855968,
+          "best_so_far": 1.0214664068855968,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": true,
+          "candidate_ns": 7598742091.096937,
+          "reference_ns": 7761859780.643135,
+          "source_sha256": "1190eb58623e93799a5cd5a9eada420e5444153bc757e3a3277403082c31ce1c",
+          "evidence": "loop/round_04/remote_evaluation.json"
+        }
+      ]
+    },
+    {
+      "problem": 12,
+      "module": "GEMM",
+      "run": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_012/run_02",
+      "best_speedup": 1.0522777611656444,
+      "points": [
+        {
+          "stage": 0,
+          "speedup": 1.0508861911996754,
+          "best_so_far": 1.0508861911996754,
+          "outcome": "passed",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 4622647.2847841,
+          "reference_ns": 4857876.198366284,
+          "source_sha256": "52102935ab0dbc3942089020fb96b0901b769e10932967ba28c527c7f7adaa3b",
+          "evidence": "start/results.json"
+        },
+        {
+          "stage": 1,
+          "speedup": 0.9666405622349568,
+          "best_so_far": 1.0508861911996754,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 4856044.849888845,
+          "reference_ns": 4694049.9239347195,
+          "source_sha256": "fc64ba128c755ec6a0870c1e9b6c865c48bb81527b611b5108a092b160dd48d7",
+          "evidence": "loop/round_01/remote_evaluation.json"
+        },
+        {
+          "stage": 2,
+          "speedup": 1.0343054371121805,
+          "best_so_far": 1.0508861911996754,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 4532951.353625818,
+          "reference_ns": 4688456.231220202,
+          "source_sha256": "a5021a043f9cb5fbb8f15e1a53b7698361d047074d99261e44dece1bf7552f2a",
+          "evidence": "loop/round_02/remote_evaluation.json"
+        },
+        {
+          "stage": 3,
+          "speedup": 0.8919356954458317,
+          "best_so_far": 1.0508861911996754,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 5816290.568974283,
+          "reference_ns": 5187757.173553109,
+          "source_sha256": "54c4b45392bf9547916c6c5d7134f6d6bcb386fe2bfdfac0be373b85ed420ed8",
+          "evidence": "loop/round_03/remote_evaluation.json"
+        },
+        {
+          "stage": 4,
+          "speedup": 1.0522777611656444,
+          "best_so_far": 1.0522777611656444,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": true,
+          "candidate_ns": 4714229.525151578,
+          "reference_ns": 4960678.890347481,
+          "source_sha256": "97ea2aedc6df74752387ab94664453297353cdcc2b67025c5f1bb019e4b1849e",
+          "evidence": "loop/round_04/remote_evaluation.json"
+        }
+      ]
+    },
+    {
+      "problem": 13,
+      "module": "GEMM",
+      "run": "/home/cnndev/coreforge-coordinator/experiments/local/l1_five_task_rerun_01/runs/opening_book/KERNELBENCH_L1_013/run_01",
+      "best_speedup": 1.2486912938578507,
+      "points": [
+        {
+          "stage": 0,
+          "speedup": 0.7626938127153202,
+          "best_so_far": 0.7626938127153202,
+          "outcome": "passed",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 3752267935.3132844,
+          "reference_ns": 2861831537.9135313,
+          "source_sha256": "295d0a462a8a500f81c6f4b6685816a29a23138fc40537ebe0e2e3a4292fd497",
+          "evidence": "start/results.json"
+        },
+        {
+          "stage": 1,
+          "speedup": 0.5503846526331209,
+          "best_so_far": 0.7626938127153202,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 5028920559.212565,
+          "reference_ns": 2767840695.1017675,
+          "source_sha256": "ce1ef9fa53fbee6e08b2c3bd834c79f16596f07259da4b0bfeed352c408aa216",
+          "evidence": "loop/round_01/remote_evaluation.json"
+        },
+        {
+          "stage": 2,
+          "speedup": 0.703792975944564,
+          "best_so_far": 0.7626938127153202,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 3973492044.955492,
+          "reference_ns": 2796515791.211277,
+          "source_sha256": "a79c3ba777da83d9d1f38ede743d5d2870b497c3b63d5fa4a411f9b9a2c6edc4",
+          "evidence": "loop/round_02/remote_evaluation.json"
+        },
+        {
+          "stage": 3,
+          "speedup": null,
+          "best_so_far": 0.7626938127153202,
+          "outcome": "coder_blocked",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": null,
+          "reference_ns": null,
+          "source_sha256": null,
+          "evidence": null
+        },
+        {
+          "stage": 4,
+          "speedup": 1.2486912938578507,
+          "best_so_far": 1.2486912938578507,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": true,
+          "candidate_ns": 2312825962.9011154,
+          "reference_ns": 2888005644.083023,
+          "source_sha256": "3ca4af00311767e4ada9b917fdafef10fbbca58452e4e6fa1e935c21166467f5",
+          "evidence": "loop/round_04/remote_evaluation.json"
+        }
+      ]
+    },
+    {
+      "problem": 14,
+      "module": "GEMM",
+      "run": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_014/run_03",
+      "best_speedup": 3.7383232795874366,
+      "points": [
+        {
+          "stage": 0,
+          "speedup": 1.8367392224097094,
+          "best_so_far": 1.8367392224097094,
+          "outcome": "passed",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 1512694607.9544723,
+          "reference_ns": 2778425517.957658,
+          "source_sha256": "66a88b4e7dc525cc91827670bf3f47e68d7cae28f99817309faff2e16c9692e0",
+          "evidence": "start/results.json"
+        },
+        {
+          "stage": 1,
+          "speedup": 2.037775380240153,
+          "best_so_far": 2.037775380240153,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 1375055106.8224013,
+          "reference_ns": 2802053443.156183,
+          "source_sha256": "5b872e9232cb3e2a3070b4a29a2a5706ec6eac5becc2e23cc9a21e9091708d5e",
+          "evidence": "loop/round_01/remote_evaluation.json"
+        },
+        {
+          "stage": 2,
+          "speedup": 2.0370167763220803,
+          "best_so_far": 2.037775380240153,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 1373234364.2041087,
+          "reference_ns": 2797301437.705755,
+          "source_sha256": "13a0594a2f4388089f80f3de75083a04b277675285290880dc6286f1fb3353b3",
+          "evidence": "loop/round_02/remote_evaluation.json"
+        },
+        {
+          "stage": 3,
+          "speedup": 1.96538674808443,
+          "best_so_far": 2.037775380240153,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 1415626325.1788914,
+          "reference_ns": 2782253219.746053,
+          "source_sha256": "768aae3a433d36f974179d8a576ea02b605a3092518954f48997436d80125623",
+          "evidence": "loop/round_03/remote_evaluation.json"
+        },
+        {
+          "stage": 4,
+          "speedup": 3.7383232795874366,
+          "best_so_far": 3.7383232795874366,
+          "outcome": "confirmed_candidate",
+          "repair": true,
+          "is_best": true,
+          "candidate_ns": 741916668.6013341,
+          "reference_ns": 2773524353.7463245,
+          "source_sha256": "cb22ceaec94cd56c9a1e33885a499d935bc1f81f02eb8213a422f958530ba21c",
+          "evidence": "loop/round_04_repair_01/remote_evaluation.json"
+        }
+      ]
+    },
+    {
+      "problem": 15,
+      "module": "GEMM",
+      "run": "/home/cnndev/coreforge-coordinator/experiments/local/gemm_opening_book_4round_01/runs/opening_book/KERNELBENCH_L1_015/run_01",
+      "best_speedup": 3.6644149088091877,
+      "points": [
+        {
+          "stage": 0,
+          "speedup": 3.0441721025975768,
+          "best_so_far": 3.0441721025975768,
+          "outcome": "passed",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 1126951187.8490448,
+          "reference_ns": 3430633367.0392632,
+          "source_sha256": "5274f33182ad1976f05284fe93912ba625f2f00a6262fda010f730fda898c03b",
+          "evidence": "start/results.json"
+        },
+        {
+          "stage": 1,
+          "speedup": 3.149483041846747,
+          "best_so_far": 3.149483041846747,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 1287352683.0226183,
+          "reference_ns": 4054495444.055647,
+          "source_sha256": "1cb5d71665024288146e0c34a71d8b575057f2fa6bee216e32c41fbb906d7022",
+          "evidence": "loop/round_01/remote_evaluation.json"
+        },
+        {
+          "stage": 2,
+          "speedup": 3.6644149088091877,
+          "best_so_far": 3.6644149088091877,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": true,
+          "candidate_ns": 919072687.625885,
+          "reference_ns": 3367863658.8156223,
+          "source_sha256": "c009fa0c690d8e7fb1a36c573802923a09f4ec58fed176cfd0b818359c042cf4",
+          "evidence": "loop/round_02/remote_evaluation.json"
+        },
+        {
+          "stage": 3,
+          "speedup": 3.1946188290152286,
+          "best_so_far": 3.6644149088091877,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 1069994784.8916054,
+          "reference_ns": 3418225486.7628217,
+          "source_sha256": "c8b3cb55fbf34a83d6388d6b440f36317ea5d374b14ad8005023baa08d0cc7e3",
+          "evidence": "loop/round_03/remote_evaluation.json"
+        },
+        {
+          "stage": 4,
+          "speedup": 2.558661842161105,
+          "best_so_far": 3.6644149088091877,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 1331066682.934761,
+          "reference_ns": 3405749530.9971275,
+          "source_sha256": "e8fd946a8ac35ec20161908e60214fbfa47f90c23b9385fff4d815c6cb8b87a7",
+          "evidence": "loop/round_04/remote_evaluation.json"
+        }
+      ]
+    },
+    {
+      "problem": 16,
+      "module": "GEMM",
+      "run": "/home/cnndev/coreforge-coordinator/experiments/local/l1_five_task_rerun_01/runs/opening_book/KERNELBENCH_L1_016/run_01",
+      "best_speedup": 0.8525411092977235,
+      "points": [
+        {
+          "stage": 0,
+          "speedup": 0.24655506026681562,
+          "best_so_far": 0.24655506026681562,
+          "outcome": "passed",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 12130026909.988373,
+          "reference_ns": 2990719515.8302784,
+          "source_sha256": "7d047ae682b998de4952c3b28fe909fbbcc1bee1d4dee8ffd655e1f54509d701",
+          "evidence": "start/results.json"
+        },
+        {
+          "stage": 1,
+          "speedup": 0.771788071125889,
+          "best_so_far": 0.771788071125889,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 3585115594.789386,
+          "reference_ns": 2766949449.6658444,
+          "source_sha256": "70bfbc8068b2d37977f4cad4f11c9a7c8f2d97108c5aa8358aa7ca95af7b6f24",
+          "evidence": "loop/round_01/remote_evaluation.json"
+        },
+        {
+          "stage": 2,
+          "speedup": 0.8525411092977235,
+          "best_so_far": 0.8525411092977235,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": true,
+          "candidate_ns": 3238491704.687476,
+          "reference_ns": 2760947310.3657365,
+          "source_sha256": "f96ddc38111b9aad13204cf1c2f910a2feb303a3a13c0ad0a3c5f817ca95c778",
+          "evidence": "loop/round_02/remote_evaluation.json"
+        },
+        {
+          "stage": 3,
+          "speedup": 0.7899797738909039,
+          "best_so_far": 0.8525411092977235,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 3570940213.277936,
+          "reference_ns": 2820970542.26324,
+          "source_sha256": "fcb658770cb55485cd1c88406782dd8f2b8b378f020b660bbbfe939fed73c33e",
+          "evidence": "loop/round_03/remote_evaluation.json"
+        },
+        {
+          "stage": 4,
+          "speedup": 0.7037675695789982,
+          "best_so_far": 0.8525411092977235,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 3923139910.679311,
+          "reference_ns": 2760978640.0571465,
+          "source_sha256": "d99727cf166787798a6e8a94c5ac2154e9197f0a2c57772a06bc3c7ce61dbad5",
+          "evidence": "loop/round_04/remote_evaluation.json"
+        }
+      ]
+    },
+    {
+      "problem": 17,
+      "module": "GEMM",
+      "run": "/home/cnndev/coreforge-coordinator/experiments/local/l1_five_task_rerun_01/runs/opening_book/KERNELBENCH_L1_017/run_01",
+      "best_speedup": 0.650173392377264,
+      "points": [
+        {
+          "stage": 0,
+          "speedup": 0.5635544151867903,
+          "best_so_far": 0.5635544151867903,
+          "outcome": "passed",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 3882104471.3258743,
+          "reference_ns": 2187777115.032077,
+          "source_sha256": "79e22708edd3ffda50b6ea5c62483bdd2a59022516d2e94fc98ee2a3e1b2e984",
+          "evidence": "start/results.json"
+        },
+        {
+          "stage": 1,
+          "speedup": 0.4909833908603441,
+          "best_so_far": 0.5635544151867903,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 4615658447.146416,
+          "reference_ns": 2266211635.4331374,
+          "source_sha256": "fd45e1fcdbb048c51f0035a098987fc441660493ee753b1e8569a2c898907118",
+          "evidence": "loop/round_01/remote_evaluation.json"
+        },
+        {
+          "stage": 2,
+          "speedup": 0.5346446621134602,
+          "best_so_far": 0.5635544151867903,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 4350809960.160404,
+          "reference_ns": 2326137321.0698366,
+          "source_sha256": "6556dfecec2dbd039b67b09c461cd4798f1faa9acf85d4db46fd3f470e3bb6a2",
+          "evidence": "loop/round_02/remote_evaluation.json"
+        },
+        {
+          "stage": 3,
+          "speedup": 0.650173392377264,
+          "best_so_far": 0.650173392377264,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": true,
+          "candidate_ns": 3353018101.7704306,
+          "reference_ns": 2180043153.930455,
+          "source_sha256": "db1beb4b0869a40ee91427026abe8e53e4bbd29d2f2b560e3cd7653fb0601604",
+          "evidence": "loop/round_03/remote_evaluation.json"
+        },
+        {
+          "stage": 4,
+          "speedup": 0.48934923439696515,
+          "best_so_far": 0.650173392377264,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 4763286171.015352,
+          "reference_ns": 2330910441.0000143,
+          "source_sha256": "56eb210cf7d6dc8a061efddee9cbd379a856715c5df7bffa015d1ff9ffc6004e",
+          "evidence": "loop/round_04/remote_evaluation.json"
+        }
+      ]
+    },
+    {
+      "problem": 18,
+      "module": "GEMM",
+      "run": "/home/cnndev/coreforge-coordinator/experiments/local/l1_five_task_rerun_01/runs/opening_book/KERNELBENCH_L1_018/run_01",
+      "best_speedup": 0.808705685701671,
+      "points": [
+        {
+          "stage": 0,
+          "speedup": 0.6374150964530212,
+          "best_so_far": 0.6374150964530212,
+          "outcome": "passed",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 4381181437.987834,
+          "reference_ns": 2792631188.8732014,
+          "source_sha256": "5ca47ed91f15327a81e887d2af829c0e441d97bd412c5198d25464b6a87d062c",
+          "evidence": "start/results.json"
+        },
+        {
+          "stage": 1,
+          "speedup": 0.673742631990512,
+          "best_so_far": 0.673742631990512,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 4262719981.8380175,
+          "reference_ns": 2871976180.0020933,
+          "source_sha256": "8220f7121aa0cabd9b53dcacb42523e71b11cfee0cef94fd232a879cbddc2b28",
+          "evidence": "loop/round_01/remote_evaluation.json"
+        },
+        {
+          "stage": 2,
+          "speedup": 0.7259965261374859,
+          "best_so_far": 0.7259965261374859,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 3848594336.770475,
+          "reference_ns": 2794066119.0077662,
+          "source_sha256": "59f83d8c4d149b34b4dcb16b84894e0a42eb71f896bb283719bf41b6cb2f2caa",
+          "evidence": "loop/round_02/remote_evaluation.json"
+        },
+        {
+          "stage": 3,
+          "speedup": 0.6980156226588561,
+          "best_so_far": 0.7259965261374859,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 4239313406.869769,
+          "reference_ns": 2959106987.3422384,
+          "source_sha256": "3a9b38692a86b8ab0eeae94272c3a87abd30f86c5d0aa1ee233e06c6e060f5c2",
+          "evidence": "loop/round_03/remote_evaluation.json"
+        },
+        {
+          "stage": 4,
+          "speedup": 0.808705685701671,
+          "best_so_far": 0.808705685701671,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": true,
+          "candidate_ns": 3499159441.329539,
+          "reference_ns": 2829790135.379881,
+          "source_sha256": "4963d41b957be1df7d5d57c7f55713ef4008c2dc7620ddd6d6f27dbd069cf01f",
+          "evidence": "loop/round_04/remote_evaluation.json"
+        }
+      ]
+    },
+    {
+      "problem": 50,
+      "module": "Conv2D",
+      "run": "/home/cnndev/coreforge-coordinator/experiments/local/l1_conv2d_19_four_round_01/runs/opening_book/KERNELBENCH_L1_050/run_01",
+      "best_speedup": 1.4244659349963666,
+      "points": [
+        {
+          "stage": 0,
+          "speedup": 0.7054908982551654,
+          "best_so_far": 0.7054908982551654,
+          "outcome": "passed",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 1806153441.7793155,
+          "reference_ns": 1274224814.0275478,
+          "source_sha256": "7ca1cdfb51d768a93cd25c5487ac3a75eb0be66e6fbbed34375e0e5d37a850c6",
+          "evidence": "start/results.json"
+        },
+        {
+          "stage": 1,
+          "speedup": 0.8941696483953377,
+          "best_so_far": 0.8941696483953377,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 1423473007.0456862,
+          "reference_ns": 1272826358.2102954,
+          "source_sha256": "f13de103605b76d1e0b3e3f64c3ad406e6fd868444980a87463b0d1fb1fb330a",
+          "evidence": "loop/round_01/remote_evaluation.json"
+        },
+        {
+          "stage": 2,
+          "speedup": 0.6250650445775656,
+          "best_so_far": 0.8941696483953377,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 2020275792.106986,
+          "reference_ns": 1262803778.05233,
+          "source_sha256": "1b26dca406b4bb7ca069e6c69d0d95aed542549460e7cf8e24794e9da6e23d3d",
+          "evidence": "loop/round_02/remote_evaluation.json"
+        },
+        {
+          "stage": 3,
+          "speedup": 1.0774711256832843,
+          "best_so_far": 1.0774711256832843,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 1180056926.7943501,
+          "reference_ns": 1271477265.2834654,
+          "source_sha256": "0a47b9b93415a3e5534897e4794bd621780a049d8fc53446f1287527d721fc98",
+          "evidence": "loop/round_03/remote_evaluation.json"
+        },
+        {
+          "stage": 4,
+          "speedup": 1.4244659349963666,
+          "best_so_far": 1.4244659349963666,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": true,
+          "candidate_ns": 896109039.8952365,
+          "reference_ns": 1276476801.3730645,
+          "source_sha256": "dcda84a2a71912e004e39c5c6925c0c2e6de151b75301662e2e4f9890150f97f",
+          "evidence": "loop/round_04/remote_evaluation.json"
+        }
+      ]
+    },
+    {
+      "problem": 55,
+      "module": "Conv2D",
+      "run": "/home/cnndev/coreforge-coordinator/experiments/local/l1_conv2d_19_four_round_01/runs/opening_book/KERNELBENCH_L1_055/run_01",
+      "best_speedup": 1.0463086314664405,
+      "points": [
+        {
+          "stage": 0,
+          "speedup": 0.8370814486446064,
+          "best_so_far": 0.8370814486446064,
+          "outcome": "passed",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 15402834094.129503,
+          "reference_ns": 12893426676.746458,
+          "source_sha256": "dd3991c3b1e4debcc86633a44a795a6f6dfad143470354677385660c9c564165",
+          "evidence": "start/results.json"
+        },
+        {
+          "stage": 1,
+          "speedup": 0.9284088647164646,
+          "best_so_far": 0.9284088647164646,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 14952688519.842922,
+          "reference_ns": 13882208573.16628,
+          "source_sha256": "e2e508242d7faf73f756237288951c5645269c4e3a40d3849cbd91b7143e57d5",
+          "evidence": "loop/round_01/remote_evaluation.json"
+        },
+        {
+          "stage": 2,
+          "speedup": 0.9968848937724908,
+          "best_so_far": 0.9968848937724908,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 13622922203.037888,
+          "reference_ns": 13580485353.24633,
+          "source_sha256": "256fa2acbf58d31330c8c32db295e99dbe4f22bf857eaa45df412e4b4b894222",
+          "evidence": "loop/round_02/remote_evaluation.json"
+        },
+        {
+          "stage": 3,
+          "speedup": 0.8673209858785016,
+          "best_so_far": 0.9968848937724908,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 15382710444.27529,
+          "reference_ns": 13341747588.012367,
+          "source_sha256": "93bbde4f7e81011b47ffe63571566e68b78825a929b1c95b239c52843cc7f645",
+          "evidence": "loop/round_03/remote_evaluation.json"
+        },
+        {
+          "stage": 4,
+          "speedup": 1.0463086314664405,
+          "best_so_far": 1.0463086314664405,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": true,
+          "candidate_ns": 12829897815.361618,
+          "reference_ns": 13424032825.045288,
+          "source_sha256": "76c8833f9f78b1eefd14e45323a3926bd2c28c3f194497ad4a670b21ae5d2f87",
+          "evidence": "loop/round_04/remote_evaluation.json"
+        }
+      ]
+    },
+    {
+      "problem": 56,
+      "module": "Conv2D",
+      "run": "/home/cnndev/coreforge-coordinator/experiments/local/l1_conv2d_19_four_round_01/runs/opening_book/KERNELBENCH_L1_056/run_01",
+      "best_speedup": 0.8785678854253169,
+      "points": [
+        {
+          "stage": 0,
+          "speedup": 0.5064841520728742,
+          "best_so_far": 0.5064841520728742,
+          "outcome": "passed",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 18780053532.216698,
+          "reference_ns": 9511799489.14796,
+          "source_sha256": "81497fea932bd242529133144017da426e1181406ead318b1d5c49bb11bc8bd1",
+          "evidence": "start/results.json"
+        },
+        {
+          "stage": 1,
+          "speedup": 0.6338967016937492,
+          "best_so_far": 0.6338967016937492,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 14972589442.040771,
+          "reference_ns": 9491075063.124298,
+          "source_sha256": "58ecde4f6867461095d35ce7a42e33134a6c870e32beb50624f470e0f02626c2",
+          "evidence": "loop/round_01/remote_evaluation.json"
+        },
+        {
+          "stage": 2,
+          "speedup": 0.7034369398704183,
+          "best_so_far": 0.7034369398704183,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 13679103319.067509,
+          "reference_ns": 9622386578.93613,
+          "source_sha256": "a5d581a63c9b60805dec207ad42bf3c9b79300c74dc1d7bdd8785ebcda9b05e6",
+          "evidence": "loop/round_02/remote_evaluation.json"
+        },
+        {
+          "stage": 3,
+          "speedup": 0.6369933380780393,
+          "best_so_far": 0.7034369398704183,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 15098975074.011833,
+          "reference_ns": 9617946533.951908,
+          "source_sha256": "be1f236eaadf155d2a2ecef41b13820cb1e062e42a1e5497e7192fa856f1d65d",
+          "evidence": "loop/round_03/remote_evaluation.json"
+        },
+        {
+          "stage": 4,
+          "speedup": 0.8785678854253169,
+          "best_so_far": 0.8785678854253169,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": true,
+          "candidate_ns": 11311148609.034718,
+          "reference_ns": 9937611915.171146,
+          "source_sha256": "6d14b3ecadc7cf5822858b439b1fcc78f7ffb7252705793ef667a8ee987e96c4",
+          "evidence": "loop/round_04/remote_evaluation.json"
+        }
+      ]
+    },
+    {
+      "problem": 57,
+      "module": "Conv2D",
+      "run": "/home/cnndev/coreforge-coordinator/experiments/local/l1_conv2d_19_four_round_01/runs/opening_book/KERNELBENCH_L1_057/run_01",
+      "best_speedup": 2.1855190007071177,
+      "points": [
+        {
+          "stage": 0,
+          "speedup": 0.2046541149123151,
+          "best_so_far": 0.2046541149123151,
+          "outcome": "passed",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 92199495250.82484,
+          "reference_ns": 18869006095.919758,
+          "source_sha256": "23e08384623525ad7d16452ed88cd95d92aa0c38b072a8292629ec686c09ae83",
+          "evidence": "start/results.json"
+        },
+        {
+          "stage": 1,
+          "speedup": 1.5214582073999312,
+          "best_so_far": 1.5214582073999312,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 12223246979.061514,
+          "reference_ns": 18597159437.369556,
+          "source_sha256": "ab91388fe2404c2af6654b29947edfe5c8fba68296c9c9827328dd084129375b",
+          "evidence": "loop/round_01/remote_evaluation.json"
+        },
+        {
+          "stage": 2,
+          "speedup": 1.8761079675165173,
+          "best_so_far": 1.8761079675165173,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 10606169607.955963,
+          "reference_ns": 19898319306.31772,
+          "source_sha256": "8f2f11ad0855c41bbe015d215456ec6e72d6bf8b8f5044286cb4ff9a725dda16",
+          "evidence": "loop/round_02/remote_evaluation.json"
+        },
+        {
+          "stage": 3,
+          "speedup": 1.974879610310777,
+          "best_so_far": 1.974879610310777,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 10499446073.081345,
+          "reference_ns": 20735141969.285904,
+          "source_sha256": "c10a578e455a9cf6165ca672863abd1966587f0310565bfc961c10c8a7013a0b",
+          "evidence": "loop/round_03/remote_evaluation.json"
+        },
+        {
+          "stage": 4,
+          "speedup": 2.1855190007071177,
+          "best_so_far": 2.1855190007071177,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": true,
+          "candidate_ns": 8545099170.87853,
+          "reference_ns": 18675476600.881664,
+          "source_sha256": "54296656c988b4331e10b8868ccdfc45f2a9bbca52edf43f225e5b91f1206e40",
+          "evidence": "loop/round_04/remote_evaluation.json"
+        }
+      ]
+    },
+    {
+      "problem": 62,
+      "module": "Conv2D",
+      "run": "/home/cnndev/coreforge-coordinator/experiments/local/l1_conv2d_19_four_round_01/runs/opening_book/KERNELBENCH_L1_062/run_01",
+      "best_speedup": 1.0679065902650713,
+      "points": [
+        {
+          "stage": 0,
+          "speedup": 1.0679065902650713,
+          "best_so_far": 1.0679065902650713,
+          "outcome": "passed",
+          "repair": false,
+          "is_best": true,
+          "candidate_ns": 6071376711.130142,
+          "reference_ns": 6483663201.797753,
+          "source_sha256": "fbd975fb51d8a9d058d28da4cfe39a02e8ade21380dc3cfa86f33950f1a6b9fb",
+          "evidence": "start/results.json"
+        },
+        {
+          "stage": 1,
+          "speedup": 0.6921100623127313,
+          "best_so_far": 1.0679065902650713,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 9481378542.724997,
+          "reference_ns": 6562157494.015991,
+          "source_sha256": "1097d97fd0510052a731eb72d95eee3c0d8bd2e2f70df26ede46a21890f9b2c5",
+          "evidence": "loop/round_01/remote_evaluation.json"
+        },
+        {
+          "stage": 2,
+          "speedup": 0.8065339343128285,
+          "best_so_far": 1.0679065902650713,
+          "outcome": "confirmed_candidate",
+          "repair": true,
+          "is_best": false,
+          "candidate_ns": 8167315011.844039,
+          "reference_ns": 6587216709.274798,
+          "source_sha256": "1d2a587a5b0caeff27667b0fcb06ebc7fb8f345cba4ed4774aef71458f491806",
+          "evidence": "loop/round_02_repair_01/remote_evaluation.json"
+        },
+        {
+          "stage": 3,
+          "speedup": 0.6186892850215346,
+          "best_so_far": 1.0679065902650713,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 11279185177.292675,
+          "reference_ns": 6978311012.964696,
+          "source_sha256": "2a8c85c4c02dbe84ca98dd1ffc606d312a7955d78191c6f31d73430dc0bdb4f7",
+          "evidence": "loop/round_03/remote_evaluation.json"
+        },
+        {
+          "stage": 4,
+          "speedup": 0.4610282868259438,
+          "best_so_far": 1.0679065902650713,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 15680033682.845533,
+          "reference_ns": 7228939066.175371,
+          "source_sha256": "50c7857b3201854daa7b78c34463aded7b8bc7332ff489732ee1eac07dd12328",
+          "evidence": "loop/round_04/remote_evaluation.json"
+        }
+      ]
+    },
+    {
+      "problem": 63,
+      "module": "Conv2D",
+      "run": "/home/cnndev/coreforge-coordinator/experiments/local/l1_conv2d_19_four_round_01/runs/opening_book/KERNELBENCH_L1_063/run_01",
+      "best_speedup": 1.751904858548705,
+      "points": [
+        {
+          "stage": 0,
+          "speedup": 1.169278158626344,
+          "best_so_far": 1.169278158626344,
+          "outcome": "passed",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 22825430101.715027,
+          "reference_ns": 26689276879.18767,
+          "source_sha256": "45761bca7cdf7b761ca04b9ffa1341aab0bca93be4083ff8a42a0121bbc7c078",
+          "evidence": "start/results.json"
+        },
+        {
+          "stage": 1,
+          "speedup": 1.2422444697172423,
+          "best_so_far": 1.2422444697172423,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 21988437021.616848,
+          "reference_ns": 27315014287.8294,
+          "source_sha256": "1ad3e2dd2d4dabc4671d1d8ebfba2d7cae8ae6c788e957be801c9b113f208693",
+          "evidence": "loop/round_01/remote_evaluation.json"
+        },
+        {
+          "stage": 2,
+          "speedup": 1.1699421284018525,
+          "best_so_far": 1.2422444697172423,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 22568648496.177048,
+          "reference_ns": 26404012656.770645,
+          "source_sha256": "f8f91cb452e24c6884bde152cf993b03d05d968d78652f72fa8257904d5dd1be",
+          "evidence": "loop/round_02/remote_evaluation.json"
+        },
+        {
+          "stage": 3,
+          "speedup": 0.7921269194407735,
+          "best_so_far": 1.2422444697172423,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 33872747502.28971,
+          "reference_ns": 26831515131.983906,
+          "source_sha256": "a27a490263d48dd19539e6d568defe66ed6a0ae117a86566e2b307d2e31c442c",
+          "evidence": "loop/round_03/remote_evaluation.json"
+        },
+        {
+          "stage": 4,
+          "speedup": 1.751904858548705,
+          "best_so_far": 1.751904858548705,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": true,
+          "candidate_ns": 16523716227.151453,
+          "reference_ns": 28947978739.626705,
+          "source_sha256": "30cc6734c3a9fe43e26e14952eeb4b4ab336bf345ccdb633db22ec89e1517483",
+          "evidence": "loop/round_04/remote_evaluation.json"
+        }
+      ]
+    },
+    {
+      "problem": 65,
+      "module": "Conv2D",
+      "run": "/home/cnndev/coreforge-coordinator/experiments/local/l1_conv2d_19_four_round_01/runs/opening_book/KERNELBENCH_L1_065/run_01",
+      "best_speedup": 1.3247902527439899,
+      "points": [
+        {
+          "stage": 0,
+          "speedup": 0.42089345311821463,
+          "best_so_far": 0.42089345311821463,
+          "outcome": "passed",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 29479236125.01472,
+          "reference_ns": 12407617487.944662,
+          "source_sha256": "c8dcbfae15aa4e0f9ceba544230330275d51e05e441fc59af9513bdd40f9b949",
+          "evidence": "start/results.json"
+        },
+        {
+          "stage": 1,
+          "speedup": 1.046077231633039,
+          "best_so_far": 1.046077231633039,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 13168035126.291216,
+          "reference_ns": 13774781730.957329,
+          "source_sha256": "f0b9946b2c671d8b87c71d3f7f966d793ddff03b69119cca3fb657d3c518f009",
+          "evidence": "loop/round_01/remote_evaluation.json"
+        },
+        {
+          "stage": 2,
+          "speedup": 0.9233826549277435,
+          "best_so_far": 1.046077231633039,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 13402618919.96488,
+          "reference_ns": 12375745841.301977,
+          "source_sha256": "cf1a690b6e5ce7e82a076921b286e188fd2fda213c6bee52403fbc014cf379e9",
+          "evidence": "loop/round_02/remote_evaluation.json"
+        },
+        {
+          "stage": 3,
+          "speedup": 0.8660306730122543,
+          "best_so_far": 1.046077231633039,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 14702278099.022806,
+          "reference_ns": 12732623796.910048,
+          "source_sha256": "dcf6516e59d5673b582bb2df8028d65b6af6eeb0ce57bf6dc73206bbf539b8ae",
+          "evidence": "loop/round_03/remote_evaluation.json"
+        },
+        {
+          "stage": 4,
+          "speedup": 1.3247902527439899,
+          "best_so_far": 1.3247902527439899,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": true,
+          "candidate_ns": 10704661976.080387,
+          "reference_ns": 14181431844.830513,
+          "source_sha256": "e21eb445c30d91d44ebc2524e4cba8f0608d8b25f21902437ecd0f7f72e2d10d",
+          "evidence": "loop/round_04/remote_evaluation.json"
+        }
+      ]
+    },
+    {
+      "problem": 69,
+      "module": "Conv2D",
+      "run": "/home/cnndev/coreforge-coordinator/experiments/local/l1_conv2d_19_four_round_01/runs/opening_book/KERNELBENCH_L1_069/run_01",
+      "best_speedup": 1.299535243442502,
+      "points": [
+        {
+          "stage": 0,
+          "speedup": 1.098427123857198,
+          "best_so_far": 1.098427123857198,
+          "outcome": "passed",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 16313625412.993134,
+          "reference_ns": 17919328642.077744,
+          "source_sha256": "842505e6f9ecec6cb699144db385c2b51eb180d446dac1dd2f17b121808c97c3",
+          "evidence": "start/results.json"
+        },
+        {
+          "stage": 1,
+          "speedup": 1.299535243442502,
+          "best_so_far": 1.299535243442502,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": true,
+          "candidate_ns": 14989277754.91029,
+          "reference_ns": 19479094716.254623,
+          "source_sha256": "7fc9a8302ba152ff514dac5cd0cf20025437c78ee9013404eb660fd713b692ff",
+          "evidence": "loop/round_01/remote_evaluation.json"
+        },
+        {
+          "stage": 2,
+          "speedup": 0.9497382140146013,
+          "best_so_far": 1.299535243442502,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 20708289598.114788,
+          "reference_ns": 19667453978.210686,
+          "source_sha256": "16404de54d8dd64ad959e76d5f683294ab019afd7365e8f9ab7e91a3fa923e0c",
+          "evidence": "loop/round_02/remote_evaluation.json"
+        },
+        {
+          "stage": 3,
+          "speedup": 1.295329636960023,
+          "best_so_far": 1.299535243442502,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 14930406379.979103,
+          "reference_ns": 19339797875.84394,
+          "source_sha256": "ba0e504927541924ea2583b59569b0c26e224cc0ed5c2cb3140c5b0c10e1d434",
+          "evidence": "loop/round_03/remote_evaluation.json"
+        },
+        {
+          "stage": 4,
+          "speedup": 1.209159331992666,
+          "best_so_far": 1.299535243442502,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 16529075543.861835,
+          "reference_ns": 19986285943.07229,
+          "source_sha256": "8929d874ea71ea992bb245d5e8b7c8534eb3c9599a23427a8a1149f52f771f9f",
+          "evidence": "loop/round_04/remote_evaluation.json"
+        }
+      ]
+    },
+    {
+      "problem": 71,
+      "module": "Conv2D",
+      "run": "/home/cnndev/coreforge-coordinator/experiments/local/l1_conv2d_19_four_round_01/runs/opening_book/KERNELBENCH_L1_071/run_01",
+      "best_speedup": 0.635296040021347,
+      "points": [
+        {
+          "stage": 0,
+          "speedup": 0.42846117149040497,
+          "best_so_far": 0.42846117149040497,
+          "outcome": "passed",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 7503966916.8181715,
+          "reference_ns": 3215158456.005156,
+          "source_sha256": "6430225a642243ef9ad9efcaf601017f4aa521c19b2037ad6a684f72b8a3d6e7",
+          "evidence": "start/results.json"
+        },
+        {
+          "stage": 1,
+          "speedup": 0.4207110645940092,
+          "best_so_far": 0.42846117149040497,
+          "outcome": "confirmed_candidate",
+          "repair": true,
+          "is_best": false,
+          "candidate_ns": 7705961173.865944,
+          "reference_ns": 3241983129.1772423,
+          "source_sha256": "8676dd784b2289492317d707d3143994dd329d5855559c95e9d0d849095ce4cb",
+          "evidence": "loop/round_01_repair_01/remote_evaluation.json"
+        },
+        {
+          "stage": 2,
+          "speedup": 0.635296040021347,
+          "best_so_far": 0.635296040021347,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": true,
+          "candidate_ns": 5087352917.063981,
+          "reference_ns": 3231975162.4017954,
+          "source_sha256": "b60138d6d358175842b320ef0cc1d3af3452922974e59150dcb4781d7db5ae18",
+          "evidence": "loop/round_02/remote_evaluation.json"
+        },
+        {
+          "stage": 3,
+          "speedup": null,
+          "best_so_far": 0.635296040021347,
+          "outcome": "invalid_candidate",
+          "repair": true,
+          "is_best": false,
+          "candidate_ns": null,
+          "reference_ns": null,
+          "source_sha256": null,
+          "evidence": "loop/round_03_repair_01/remote_evaluation.json"
+        },
+        {
+          "stage": 4,
+          "speedup": 0.5913176612681234,
+          "best_so_far": 0.635296040021347,
+          "outcome": "confirmed_candidate",
+          "repair": true,
+          "is_best": false,
+          "candidate_ns": 5516173440.031708,
+          "reference_ns": 3261810777.708888,
+          "source_sha256": "4f8205385f6d507f1068bc277b875ce975ad82956bb6944c368db57cfdc08df5",
+          "evidence": "loop/round_04_repair_01/remote_evaluation.json"
+        }
+      ]
+    },
+    {
+      "problem": 78,
+      "module": "Conv2D",
+      "run": "/home/cnndev/coreforge-coordinator/experiments/local/l1_conv2d_19_four_round_01/runs/opening_book/KERNELBENCH_L1_078/run_01",
+      "best_speedup": 2.1710941170591402,
+      "points": [
+        {
+          "stage": 0,
+          "speedup": 0.9850103229089694,
+          "best_so_far": 0.9850103229089694,
+          "outcome": "passed",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 10418335055.00108,
+          "reference_ns": 10262167576.700449,
+          "source_sha256": "3bcc9b0acb9060220f861432d9005ca7a6a5fcd77aa63f4bd715ce42d46ebb3e",
+          "evidence": "start/results.json"
+        },
+        {
+          "stage": 1,
+          "speedup": 2.1097840860220933,
+          "best_so_far": 2.1097840860220933,
+          "outcome": "confirmed_candidate",
+          "repair": true,
+          "is_best": false,
+          "candidate_ns": 4844178847.037256,
+          "reference_ns": 10220171441.324055,
+          "source_sha256": "08b9d43a34d12c49d0634af6e6024d175b4aa4033d1b2e06ed0c9cb106dfb481",
+          "evidence": "loop/round_01_repair_01/remote_evaluation.json"
+        },
+        {
+          "stage": 2,
+          "speedup": 2.1710941170591402,
+          "best_so_far": 2.1710941170591402,
+          "outcome": "confirmed_candidate",
+          "repair": true,
+          "is_best": true,
+          "candidate_ns": 4691063052.043319,
+          "reference_ns": 10184739395.044744,
+          "source_sha256": "e3d4c6bdb474dddc8dbb3d4bab6286041bccac188ad00cda6ec1e95191ead4d9",
+          "evidence": "loop/round_02_repair_01/remote_evaluation.json"
+        },
+        {
+          "stage": 3,
+          "speedup": 2.1518919044821385,
+          "best_so_far": 2.1710941170591402,
+          "outcome": "confirmed_candidate",
+          "repair": true,
+          "is_best": false,
+          "candidate_ns": 4696326551.0275955,
+          "reference_ns": 10105987085.960806,
+          "source_sha256": "c27d8afe1cec4d8b4419c65fa7daa62a15dd4f2bb56830a78e4efe732b5d3650",
+          "evidence": "loop/round_03_repair_01/remote_evaluation.json"
+        },
+        {
+          "stage": 4,
+          "speedup": 1.2927663950937947,
+          "best_so_far": 2.1710941170591402,
+          "outcome": "confirmed_candidate",
+          "repair": true,
+          "is_best": false,
+          "candidate_ns": 7893050472.717732,
+          "reference_ns": 10203870405.908674,
+          "source_sha256": "26ccb32fb52d5d8d9b2600876255d3d7b0025afed35505f1597e047920ebeebd",
+          "evidence": "loop/round_04_repair_01/remote_evaluation.json"
+        }
+      ]
+    },
+    {
+      "problem": 80,
+      "module": "Conv2D",
+      "run": "/home/cnndev/coreforge-coordinator/experiments/local/l1_conv2d_19_four_round_01/runs/opening_book/KERNELBENCH_L1_080/run_01",
+      "best_speedup": 0.701576414791065,
+      "points": [
+        {
+          "stage": 0,
+          "speedup": 0.6071765052628517,
+          "best_so_far": 0.6071765052628517,
+          "outcome": "passed",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 20306252921.931446,
+          "reference_ns": 12329479684.121906,
+          "source_sha256": "19e969dceab9678f989c85bffa5165a2337d409dde9254507a5097a7e321280d",
+          "evidence": "start/results.json"
+        },
+        {
+          "stage": 1,
+          "speedup": 0.6669866641593596,
+          "best_so_far": 0.6669866641593596,
+          "outcome": "confirmed_candidate",
+          "repair": true,
+          "is_best": false,
+          "candidate_ns": 17523747162.893414,
+          "reference_ns": 11688105663.75032,
+          "source_sha256": "b7273a03262d28149648d0a51d53b2869d83d00822fece7b7da42eb4c48b30a5",
+          "evidence": "loop/round_01_repair_01/remote_evaluation.json"
+        },
+        {
+          "stage": 2,
+          "speedup": 0.701576414791065,
+          "best_so_far": 0.701576414791065,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": true,
+          "candidate_ns": 17155281792.860477,
+          "reference_ns": 12035741094.965488,
+          "source_sha256": "8328bb6e7b898ec90f21a3fcb56403bd6639e84bbe0d823e03af858ddb43ffb3",
+          "evidence": "loop/round_02/remote_evaluation.json"
+        },
+        {
+          "stage": 3,
+          "speedup": 0.6172811816395392,
+          "best_so_far": 0.701576414791065,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 19631006674.841045,
+          "reference_ns": 12117850997.01956,
+          "source_sha256": "12c0368664b605b938c9a065b93ce5c0274eebfaa235f4bbb0ba5c846681f4a4",
+          "evidence": "loop/round_03/remote_evaluation.json"
+        },
+        {
+          "stage": 4,
+          "speedup": 0.42353729404935375,
+          "best_so_far": 0.701576414791065,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 27726930249.01673,
+          "reference_ns": 11743389009.96372,
+          "source_sha256": "65a6a04cf620cb233546b85d69faf1850f180c9d796510b53df3adae42e75bab",
+          "evidence": "loop/round_04/remote_evaluation.json"
+        }
+      ]
+    },
+    {
+      "problem": 82,
+      "module": "Conv2D",
+      "run": "/home/cnndev/coreforge-coordinator/experiments/local/l1_conv2d_19_four_round_01/runs/opening_book/KERNELBENCH_L1_082/run_01",
+      "best_speedup": 4.525093475300987,
+      "points": [
+        {
+          "stage": 0,
+          "speedup": 4.525093475300987,
+          "best_so_far": 4.525093475300987,
+          "outcome": "passed",
+          "repair": false,
+          "is_best": true,
+          "candidate_ns": 410980194.8070526,
+          "reference_ns": 1859723797.9993224,
+          "source_sha256": "cf659b1698882e3bb327f9bf9c8fe1e24b406a8fb0b2e11679b5b245ae923727",
+          "evidence": "start/results.json"
+        },
+        {
+          "stage": 1,
+          "speedup": 4.500941617358773,
+          "best_so_far": 4.525093475300987,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 411123713.0127847,
+          "reference_ns": 1850443829.7823071,
+          "source_sha256": "dede79062626fb8d4765aa97eb8ef2c7fa2b880f97af4590b4c6af717fcba93c",
+          "evidence": "loop/round_01/remote_evaluation.json"
+        },
+        {
+          "stage": 2,
+          "speedup": 4.207191519037511,
+          "best_so_far": 4.525093475300987,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 437185021.5829909,
+          "reference_ns": 1839321115.0541902,
+          "source_sha256": "7761827e926ff54158dff8d3f07a9c53faddd8481999f6c40d40cdff8dcbd348",
+          "evidence": "loop/round_02/remote_evaluation.json"
+        },
+        {
+          "stage": 3,
+          "speedup": 3.3287439732816684,
+          "best_so_far": 4.525093475300987,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 556885785.8888805,
+          "reference_ns": 1853730203.5838366,
+          "source_sha256": "aa20b5fdc69ca37457c51d875b90b21a774f0030b03fb069d6f57bc8d8d2eaf3",
+          "evidence": "loop/round_03/remote_evaluation.json"
+        },
+        {
+          "stage": 4,
+          "speedup": 4.441902644532403,
+          "best_so_far": 4.525093475300987,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 412326756.86478615,
+          "reference_ns": 1831515311.729163,
+          "source_sha256": "7cd1b777d75bf55740a1531179b04cf223f115fd6adff128db0c5492105fa91b",
+          "evidence": "loop/round_04/remote_evaluation.json"
+        }
+      ]
+    },
+    {
+      "problem": 83,
+      "module": "Conv2D",
+      "run": "/home/cnndev/coreforge-coordinator/experiments/local/l1_conv2d_19_four_round_01/runs/opening_book/KERNELBENCH_L1_083/run_01",
+      "best_speedup": 5.715936181014743,
+      "points": [
+        {
+          "stage": 0,
+          "speedup": 5.109855641395645,
+          "best_so_far": 5.109855641395645,
+          "outcome": "passed",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 153930865.22817612,
+          "reference_ns": 786564500.0711083,
+          "source_sha256": "e3ebde16425e546dae6cc896ae0672e6106793e2b7222610b774775c9bcc5be3",
+          "evidence": "start/results.json"
+        },
+        {
+          "stage": 1,
+          "speedup": 4.631627794222188,
+          "best_so_far": 5.109855641395645,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 168045236.72908545,
+          "reference_ns": 778322989.1210794,
+          "source_sha256": "a64daba3dbb5bd551781e97cf854c285c37a421a42412fa6a355954965dbb4cc",
+          "evidence": "loop/round_01/remote_evaluation.json"
+        },
+        {
+          "stage": 2,
+          "speedup": 5.715936181014743,
+          "best_so_far": 5.715936181014743,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": true,
+          "candidate_ns": 164369636.21526957,
+          "reference_ns": 939526350.7030904,
+          "source_sha256": "7ee3cf2359fe7ffd92ffae93495ba60d404fa6bb0add2fcc30d83a6adff0459d",
+          "evidence": "loop/round_02/remote_evaluation.json"
+        },
+        {
+          "stage": 3,
+          "speedup": 5.315564807936055,
+          "best_so_far": 5.715936181014743,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 170824029.0172398,
+          "reference_ns": 908026196.9938874,
+          "source_sha256": "4415ecacc415540f6d99c5effe4b59ebd22a607a851ee42842e217ff236070bb",
+          "evidence": "loop/round_03/remote_evaluation.json"
+        },
+        {
+          "stage": 4,
+          "speedup": null,
+          "best_so_far": 5.715936181014743,
+          "outcome": "coder_blocked",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": null,
+          "reference_ns": null,
+          "source_sha256": null,
+          "evidence": null
+        }
+      ]
+    },
+    {
+      "problem": 84,
+      "module": "Conv2D",
+      "run": "/home/cnndev/coreforge-coordinator/experiments/local/l1_conv2d_19_four_round_01/runs/opening_book/KERNELBENCH_L1_084/run_01",
+      "best_speedup": 3.901323040511685,
+      "points": [
+        {
+          "stage": 0,
+          "speedup": 3.5795960939267166,
+          "best_so_far": 3.5795960939267166,
+          "outcome": "passed",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 1787769562.099129,
+          "reference_ns": 6399492941.331119,
+          "source_sha256": "2760c89831a6e7300e09d34838df04a6a4296394c046e480b8deecac2d67cf04",
+          "evidence": "start/results.json"
+        },
+        {
+          "stage": 1,
+          "speedup": 3.2839448499895494,
+          "best_so_far": 3.5795960939267166,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 2027546276.8040597,
+          "reference_ns": 6658350153.826178,
+          "source_sha256": "23d6c438ccc6a28b3c1b03f34b7afba3334b532afc171e37621dcb38a6b0c410",
+          "evidence": "loop/round_01/remote_evaluation.json"
+        },
+        {
+          "stage": 2,
+          "speedup": 3.901323040511685,
+          "best_so_far": 3.901323040511685,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": true,
+          "candidate_ns": 1727625198.1966197,
+          "reference_ns": 6740023991.0930395,
+          "source_sha256": "f80ebc94ffa2883602d80ba12e823b5fd2ddefd71098d15c56488a9de7859b7c",
+          "evidence": "loop/round_02/remote_evaluation.json"
+        },
+        {
+          "stage": 3,
+          "speedup": 3.733964559850382,
+          "best_so_far": 3.901323040511685,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 1855365537.1069908,
+          "reference_ns": 6927869161.125273,
+          "source_sha256": "2072ce210dbbbd3e3f1d64fc444455cc36978b53859841ed0171cc1e623d0d8b",
+          "evidence": "loop/round_03/remote_evaluation.json"
+        },
+        {
+          "stage": 4,
+          "speedup": 3.77402338156803,
+          "best_so_far": 3.901323040511685,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 1835415347.944945,
+          "reference_ns": 6926900438.033045,
+          "source_sha256": "1286cabbdadca7dcb91f16ca189a3294eea8c6fb428b3d4c35845ac309e16b1c",
+          "evidence": "loop/round_04/remote_evaluation.json"
+        }
+      ]
+    },
+    {
+      "problem": 85,
+      "module": "Conv2D",
+      "run": "/home/cnndev/coreforge-coordinator/experiments/local/l1_conv2d_19_four_round_01/runs/opening_book/KERNELBENCH_L1_085/run_02",
+      "best_speedup": 2.273794119393929,
+      "points": [
+        {
+          "stage": 0,
+          "speedup": 2.2101050531552944,
+          "best_so_far": 2.2101050531552944,
+          "outcome": "passed",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 382177373.86003137,
+          "reference_ns": 844652145.1696754,
+          "source_sha256": "165eee777e8d61d6928ff15a61dc21efb2ed19d60f23810ad32f82ad698f4877",
+          "evidence": "start/results.json"
+        },
+        {
+          "stage": 1,
+          "speedup": 2.085750199756299,
+          "best_so_far": 2.2101050531552944,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 404550156.09040856,
+          "reference_ns": 843790568.8770115,
+          "source_sha256": "b3ba564cce9c36e283b526e6c8218d68f3bbabfd74213fa7a169e99e9f30c3bb",
+          "evidence": "loop/round_01/remote_evaluation.json"
+        },
+        {
+          "stage": 2,
+          "speedup": 2.1155575791486707,
+          "best_so_far": 2.2101050531552944,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 400602411.94441915,
+          "reference_ns": 847497468.8142538,
+          "source_sha256": "607f4d1353b85c3c85fd128452d04a5a2c333ead8e81d80bf7937897f4bba0ae",
+          "evidence": "loop/round_02/remote_evaluation.json"
+        },
+        {
+          "stage": 3,
+          "speedup": 2.273794119393929,
+          "best_so_far": 2.273794119393929,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": true,
+          "candidate_ns": 374160778.2430947,
+          "reference_ns": 850764577.2770047,
+          "source_sha256": "c6bfc3eb57ffb281561e2e356d5ac2422e27617bf2c6c89635f7e2510603a30b",
+          "evidence": "loop/round_03/remote_evaluation.json"
+        },
+        {
+          "stage": 4,
+          "speedup": 1.995179368859134,
+          "best_so_far": 2.273794119393929,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 413326541.8931842,
+          "reference_ns": 824660588.9871716,
+          "source_sha256": "f2347cd87220d2a3568fc525ccedc05c65ee60fdbf6d35a2f0c342e0c81ca24a",
+          "evidence": "loop/round_04/remote_evaluation.json"
+        }
+      ]
+    },
+    {
+      "problem": 86,
+      "module": "Conv2D",
+      "run": "/home/cnndev/coreforge-coordinator/experiments/local/l1_conv2d_19_four_round_01/runs/opening_book/KERNELBENCH_L1_086/run_01",
+      "best_speedup": 3.5870386690055978,
+      "points": [
+        {
+          "stage": 0,
+          "speedup": 2.992977425852002,
+          "best_so_far": 2.992977425852002,
+          "outcome": "passed",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 3229718917.0494676,
+          "reference_ns": 9666475810.576231,
+          "source_sha256": "467f3c977426e9c1df9c3b2dd305dc09100d8268106d33274d711121bb562581",
+          "evidence": "start/results.json"
+        },
+        {
+          "stage": 1,
+          "speedup": 2.9731234367150727,
+          "best_so_far": 2.992977425852002,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 3227347298.0596123,
+          "reference_ns": 9595301890.280098,
+          "source_sha256": "7b12926898f5bb9f4779cb87197997748e4d71dd08af0f4dd61f9d365215494f",
+          "evidence": "loop/round_01/remote_evaluation.json"
+        },
+        {
+          "stage": 2,
+          "speedup": 3.5870386690055978,
+          "best_so_far": 3.5870386690055978,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": true,
+          "candidate_ns": 2685799500.9049773,
+          "reference_ns": 9634066666.94209,
+          "source_sha256": "1d8932266f7bd03706fb9c70b7a54c6a0932cad04177409686881a8eec698ac7",
+          "evidence": "loop/round_02/remote_evaluation.json"
+        },
+        {
+          "stage": 3,
+          "speedup": 3.527552846191134,
+          "best_so_far": 3.5870386690055978,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 2690117381.97878,
+          "reference_ns": 9489531227.387487,
+          "source_sha256": "0ee327670a19da8fd60e7fb93235d16004a0b2dcc2a3db93473b386a33909b81",
+          "evidence": "loop/round_03/remote_evaluation.json"
+        },
+        {
+          "stage": 4,
+          "speedup": 3.480301567736657,
+          "best_so_far": 3.5870386690055978,
+          "outcome": "confirmed_candidate",
+          "repair": false,
+          "is_best": false,
+          "candidate_ns": 2704906435.2177086,
+          "reference_ns": 9413890107.069164,
+          "source_sha256": "b6db5f619f0cb1d219903cd4a4e32ea5b0c4a1e40ba06553aad0b467589a5cf3",
+          "evidence": "loop/round_04/remote_evaluation.json"
+        }
+      ]
+    }
+  ],
+  "excluded": [
+    75,
+    81,
+    87
+  ],
+  "throughput": "No independently recorded throughput fields found; no throughput values inferred.",
+  "metric": "paired PyTorch CPU reference median / candidate median",
+  "stage_definition": "0: Architector start; 1-4: search rounds; repaired rounds use the final evaluated candidate.",
+  "best_definition": "workflow best_relative_source_sha256 with its matching paired timing; ties follow recorded selection.",
+  "uncertainty": "No confidence intervals: stages are optimization steps, not independent repetitions."
+}

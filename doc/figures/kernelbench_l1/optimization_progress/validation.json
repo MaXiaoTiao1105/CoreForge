@@ -1,0 +1,19 @@
+{
+  "snapshot_utc": "2026-11-27T08:02:48Z",
+  "task_counts": {
+    "GEMM": 18,
+    "Conv2D": 16
+  },
+  "stage_positions": 170,
+  "missing_candidates": 3,
+  "verified_arm_evaluations": 183,
+  "figure_count": 6,
+  "figure_size_inches": [
+    7,
+    4.55
+  ],
+  "png_dpi": 600,
+  "fonts": "Embedded TrueType",
+  "visual_review": "All six PDFs rendered and inspected; no overlap or clipping observed.",
+  "throughput": "Not independently recorded; no derived throughput plotted."
+}

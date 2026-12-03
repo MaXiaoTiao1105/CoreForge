@@ -4,7 +4,7 @@
 
 ![CoreForge 工作流](assets/coreforge_workflow.png)
 
-可编辑文件：[coreforge_workflow.drawio](assets/coreforge_workflow.drawio)。图沿用原 `CoreForge.png` 的蓝色角色模块、黄色 Supervisor、灰色箭头和纵向迭代结构。
+可编辑文件见 [coreforge_workflow.drawio](assets/coreforge_workflow.drawio)。这张图沿用旧版的蓝色角色模块、黄色 Supervisor、灰色箭头和纵向迭代结构。 [旧版流程图](assets/coreforge_workflow_original.png)
 
 ## 起点流程如何变化
 
