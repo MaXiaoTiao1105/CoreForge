@@ -17,14 +17,18 @@
 
 - **单题**使用 [bench/run_task.py](bench/run_task.py)。`--task` 选择 CoreForge 自定义任务，`--kernelbench-problem N` 选择 KernelBench L1 题号。KernelBench 的 `--stage inspect` 可直接核对任务契约，`--stage workflow --remote-harness` 从协调端调用 ARM worker。
 - **批量**使用对应实验批次的 `controller.py`。新批次从正式源码目录冻结同一 Git 版本的协调端与 ARM 源码。控制器从批次的 `source/` 加载工作流，按所配题单和轮数逐题运行，并使用该批次独立的 ARM 评测目录。
+  新版 `controller.py` 将 `source/` 加入 Python 导入路径，从 `bench.kernelbench` 导入工作流与远程客户端，从 `bench.workflow` 导入模型接口。
 
 正式源码按同一 Git 提交对齐。目标环境各自保存硬件画像、driver、运行记录与临时数据。历史批次的源码身份和运行记录可从各批次目录追溯。
 
 | 目录 | 内容 |
 |---|---|
-| `bench/` | 单题入口、工作流、评测和原生 driver 源码 |
-| `tasks/`、`candidates/` | 任务与参考实现、起点和示例候选 |
-| `tests/`、`scripts/` | 回归测试、硬件画像与维护工具 |
+| `bench/run_task.py`、`bench/remote_harness_worker.py` | 单题入口和 ARM SSH worker |
+| `bench/kernelbench/` | L1 任务契约、Architector、Opening Book、搜索和远程客户端 |
+| `bench/workflow/` | 自定义任务流程与共享模型接口 |
+| `bench/harness/` | 候选预检、编译、接纳、计时和 `native/` 下的 C/C++ driver |
+| `tasks/` | 冻结的 KernelBench L1 原题、自定义题目与参考适配 |
+| `tests/`、`scripts/` | 回归、旧流程仍用的候选样例、硬件画像与维护工具 |
 | `doc/` | 项目文档、运行使用的角色 Prompt 和题目清单、图表 |
 | `runs/`、`experiments/` | 各环境的运行证据与实验批次，旧部署及诊断产物归档在 `experiments/local/archive/` |
 
@@ -105,43 +109,30 @@ flowchart LR
 每个功能先开 `codex/<功能名>` 分支，包含前序已验收的完整代码；不直接在 main 提交，
 小功能完成也不合并 main。整个项目完成并由用户最终确认后才做最后合并，具体规矩见 AGENTS.md。
 
-## KernelBench 三道原题参考适配
+## KernelBench L1
 
-已新增 `ROW_SCALE_01`（L1/12）、`CONV2D_06`（L1/82）、`LAYERNORM_01`（L1/40）的固定原尺寸任务与官方 PyTorch 参考，均通过 ARM 单线程参考可行性检查。L1/12 已进一步实现 Architector 起点构造接口及 mock 验收，见 [起点构造试点](doc/16_architector_row_scale_start.md)；其余两题仍为参考层适配。尚未生成真实模型起点；规格与参考资源见 [适配说明](doc/15_kernelbench_pilot_task_adaptation.md)。
+冻结的 100 道题支持原尺寸 CPU 评测。连续入口使用 `--stage workflow`，先由 Architector 构造并冻结起点，再在同一 run 内调用 Supervisor、Planner、Coder 和 ARM Harness。搜索轮数通过 `--round-budget` 指定。使用 `--opening-book` 时，Opening Book 提供构造起点的路线参考。
 
-## KernelBench L1 全题 CPU 评测接入
+在源码目录可用下列命令检查题目契约。
 
-固定版本 L1 的 100 道题已接入统一 typed CPU ABI、官方参考准备、原生 driver、精确比较、资源/时间边界和分阶段验收入口；尚未生成候选或完成 100 题正式性能运行。详见 [全题评测说明](doc/17_kernelbench_l1_cpu_evaluation.md)。
+```sh
+python3 bench/run_task.py --kernelbench-problem 88 --stage inspect
+```
 
-Architector 起点请求也已泛化到全部 100 题：可用 `--stage architector-request` 查看单题请求，`--stage architector-evaluate` 将模型返回的唯一候选交给统一评测并在通过后冻结 start；真实模型入口尚未启动。
+`--stage architector-request` 可查看单题起点请求，`--stage evaluate` 可评测已提供的候选。原尺寸参考的分阶段验收见 [verify_kernelbench_cpu.py](tests/verify_kernelbench_cpu.py)。
 
-连续入口使用 `--stage workflow`：Architector 冻结 start 后，在同一 run 中继续 Supervisor、P1/P2、Coder 和 Harness，轮数由 `--round-budget` 显式控制。
+## 运行资源与实验结果
 
-## 文档地图
+| 资源 | 内容 |
+|---|---|
+| [角色 Prompt](doc/01_architecture_and_prompts.md) | 自定义算子工作流的运行输入 |
+| [KernelBench L1 题目清单](doc/kernelbench_l1_inventory.json) | 官方原题版本、输入和资源契约 |
+| [KernelBench L1 图表与冻结数据](doc/figures/kernelbench_l1/README.md) | 100 题总览、34 题优化过程图与来源校验清单 |
+| [朴素 C++ 四轮实测](experiments/naive_cpp_four_round_01/report.md) | GEMM 与 Softmax 结果和 best 源码 |
+| [Conv2D 与 SDPA 四轮实测](experiments/conv2d_attention_four_round_01/report.md) | 十题结果和 best 源码 |
+| [AGENTS.md](AGENTS.md) | 项目协作、运行和验收约定 |
 
-| 文件 | 内容 | 什么时候看 |
-|---|---|---|
-| [01_architecture_and_prompts.md](doc/01_architecture_and_prompts.md) | 架构、输入、角色 Prompt、可配置轮数闭环和版本状态 | 动手前通读 |
-| [02_info_layers_and_tools.md](doc/02_info_layers_and_tools.md) | 目标画像、角色信息分发、跨平台边界及工具职责 | 实现硬件采集和模型输入前 |
-| [03_search_and_test_rules.md](doc/03_search_and_test_rules.md) | 算法探索、回退标准、测试计时和简洁产物 | 实现评测与搜索前 |
-| [04_dev_stack.md](doc/04_dev_stack.md) | 工具选型、按需引入顺序和代码组织 | **最先看**，决定怎么写 |
-| [05_role_context.md](doc/05_role_context.md) | 独立角色请求、输出契约、本地 mock 与验收样例审核 | 接入模型边界前 |
-| [role_context.py](bench/role_context.py) | 角色上下文组装与可替换本地调用入口 | mock 用法与验收见 05 |
-| [round_loop.py](bench/round_loop.py) | 手写 JSON 单轮/序列编排、可配置预算、接纳与路线状态联动 | 用法与验收见 03 第十节 |
-| [sweep.py](bench/sweep.py) | 策略卡校验、GEMM 参数扫描与获选配置接纳 | 用法与验收见 03 第八节 |
-| [accept.py](bench/accept.py) | GEMM_01 候选接纳、版本状态与提升复测 | 用法与验收见 03 |
-| [route_state.py](bench/route_state.py) | 按 workload 维护路线计数与强制换路状态 | 用法与验收见 03 第九节 |
-| [hw_probe.py](scripts/hw_probe.py) | Linux ARM 硬件画像、工具链探测与角色切片 | 在目标服务器采集；用法与验收见 02 |
-| [四轮 naive C++ 实测](experiments/naive_cpp_four_round_01/report.md) | 八题结果、成本、证据与计时漂移；机器数据见同目录 results.json | 查看最新验收 |
-| [Conv2D 与 SDPA 四轮结果](experiments/conv2d_attention_four_round_01/report.md) | 十题的正确性、耗时、成本、best 源码与完整运行入口 | 查看本批结果 |
-| [13_conv2d_attention_results_and_search_review.md](doc/13_conv2d_attention_results_and_search_review.md) | 四十轮选路、online 实现、算法覆盖与测量波动评估 | 讨论下一阶段搜索优化前 |
-| [KernelBench L1 题单与试点](doc/14_kernelbench_l1_inventory_and_pilots.md) | 固定版本100题的语义、兼容性和静态资源清单；机器数据见 [JSON](doc/kernelbench_l1_inventory.json) | 查看固定静态清单；三题参考验收见适配说明 |
-| [KernelBench L1 图表与冻结数据](doc/figures/kernelbench_l1/README.md) | 100题与34题优化图、PDF/PNG、来源记录和 ARM 校验清单 | 查看或复现已保留图表 |
-| [11_conv2d_attention_handoff.md](doc/11_conv2d_attention_handoff.md) | 官方场景候选、待确认边界和新会话 prompt | 下一阶段开始前 |
-| [12_benchmark_task_list.md](doc/12_benchmark_task_list.md) | 统一18题：GEMM/Softmax八题与已验收Conv2D/Attention各五题，逐题规格、来源、选题理由及改编 | 确认扩展题单与逐题实施前 |
-| [AGENTS.md](AGENTS.md) | 项目协作、测试、版本管理和简洁输出规则 | 每次任务遵循 |
-
-架构以 01 为准；01–04 已同步本次确认的阶段范围。旧架构文档已删除，其内容可从初始 Git 快照追溯。
+早期编号文档可在归档前的项目版本中查阅。 [归档前文档目录](https://github.com/MaXiaoTiao1105/CoreForge/tree/dfcd4b4b1e73d4dedba41d495718dfc2cfd305fb/doc)
 
 ## 已定死的核心决策（不改，除非翻案）
 
@@ -226,30 +217,13 @@ Architector 起点请求也已泛化到全部 100 题：可用 `--stage architec
 
 ## Conv2D 与纯 SDPA Attention 的离线验收
 
-十题均通过 ARM 原尺寸预检、五种子正确性和九组完整调用计时。两类首题用本地 mock 跑通正式闭环入口。题目规格、手写 naive 源码、复现命令和实测见 [统一评测题单](doc/12_benchmark_task_list.md#8-arm-离线验收)。
+十题均通过 ARM 原尺寸预检、五种子正确性和九组完整调用计时。两类首题用本地 mock 跑通正式闭环入口。题目规格与原始验收命令见归档前的 [统一评测题单](https://github.com/MaXiaoTiao1105/CoreForge/blob/dfcd4b4b1e73d4dedba41d495718dfc2cfd305fb/doc/12_benchmark_task_list.md)。
 
 正式模型实验的 API、轮数及 task/source SHA 需要单独确认。
 
-## Vibe coding 约定
+## 开发约定
 
-1. **先读 04 再写代码**；架构以 01 为基础，结合本 README 已确认的阶段调整，
-   逐项同步 02 的接口约定与 03 的测试协议，不直接沿用已暂缓的门槛和复杂机制。
-2. 目录规划：
-   ```
-   src/harness/    bench.py perf_parse.py skeleton.py accept.py ledger.py sweep.py taskgen.py
-   src/graph/      state.py nodes.py prompts/（按当前约定修订的 6 份 prompt）
-   profiles/<target>/hw_profile.json    每个目标独立采集，环境变化后更新
-   tasks/GEMM_01.json                   稳定任务名，任务文件按实现进度加入
-   runs/<target>/GEMM_01/run_01/         report.md、results.jsonl、candidates/round_01.c 或 .cpp
-   ```
-3. **不变量**（任何改动不得违反）：harness 独占评测权；coder 不可触碰
-   wrapper/编译选项/计时协议；静态画像按目标环境复用，环境变化后更新；评测路径禁 try-except 吞异常。
-4. 每次只完成一个小功能，先建独立分支，在 ARM 服务器运行样例及相关回归，通过后提交当前分支，
-   核对两端完整代码与分支/提交一致，并更新本文件进度；运行摘要简短易读，临时产物按需保留。
-
-算法路线层、P1/P2/P3 新职责及后续开发顺序见 [09](doc/09_algorithm_routes_and_roadmap.md)。
-
-单题真实模型运行与历史目录组织见 [10](doc/10_run_layout_and_route_validation.md)。KernelBench 批量实验从各批次的 `controller.py` 启动。
+架构和角色定义见 [01](doc/01_architecture_and_prompts.md)。Harness 管理编译选项、计时边界和结果接纳。硬件画像在目标环境采集。开发分支在 ARM 上验收后提交，同步协调端和两份 Mac checkout。
 
 P1/P2 local context completion and fresh naive GEMM_02/run_05 validation: [report](experiments/planner_context_01/report.md). ARM: 130 tests passed; three real rounds completed, final best 0.926136 ms. This is a historical stage; the latest accepted state is the naive C++ batch above.
 

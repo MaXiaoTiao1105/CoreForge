@@ -6,10 +6,10 @@ import sys
 import time
 import httpx
 ROOT=Path(__file__).resolve().parents[2]
-sys.path.insert(0,str(ROOT/'bench'))
-import role_context as roles
-import algorithm_routes
-import run_gemm as h
+sys.path.insert(0,str(ROOT))
+from bench.workflow import role_context as roles
+from bench.workflow import algorithm_routes
+from bench.harness import run_gemm as h
 
 config=json.loads(sys.stdin.readline())
 work=Path(__file__).resolve().parent/'artifacts'

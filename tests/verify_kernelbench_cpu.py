@@ -10,8 +10,8 @@ from pathlib import Path
 import sys
 
 ROOT=Path(__file__).resolve().parents[1]
-sys.path.insert(0,str(ROOT/'bench'))
-import kernelbench_cpu as cpu
+sys.path.insert(0,str(ROOT))
+from bench.kernelbench import kernelbench_cpu as cpu
 
 
 def smoke_constants(problem):
@@ -61,12 +61,12 @@ def main():
                 cpu.native('reference','sample' if problem==33 else 'correct',case,out,a.driver,None,'0',a.timeout,a.memory_limit_mib*2**20,.01)
                 cpu.compare(case,out,clean=True)
             elif a.stage=='original-prepare':
-                command=[sys.executable,str(ROOT/'bench/kernelbench_cpu.py'),'--kernelbench-problem',str(problem),
+                command=[sys.executable,str(ROOT/'bench/run_task.py'),'--kernelbench-problem',str(problem),
                          '--worker','prepare','--work-dir',str(case),'--seed','1000']
                 cpu.spawn(command,root/f'prepare_log_{problem:03d}',a.timeout,a.memory_limit_mib*2**20,'0')
             elif a.stage=='original-reference':cpu.native('reference','correct',case,out,a.driver,None,'0',a.timeout,a.memory_limit_mib*2**20)
             elif a.stage=='original-compare':
-                command=[sys.executable,str(ROOT/'bench/kernelbench_cpu.py'),'--kernelbench-problem',str(problem),
+                command=[sys.executable,str(ROOT/'bench/run_task.py'),'--kernelbench-problem',str(problem),
                          '--worker','compare','--work-dir',str(case),'--output-dir',str(out),'--clean-outputs']
                 cpu.spawn(command,root/f'compare_log_{problem:03d}',a.timeout,a.memory_limit_mib*2**20,'0')
             result['status']='passed'

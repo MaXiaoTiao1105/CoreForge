@@ -20,4 +20,4 @@
 
 实线表示生成、评测和搜索主流程；虚线表示新路线调度或经验回写。灰色更新模块及标注“拟补齐”的部分是规划能力。图省略工具链细节、每种异常分支和精确预算公式，突出闭环关系。
 
-当前实现依据：`bench/opening_book.py`、`bench/kernelbench_architector.py`、`bench/kernelbench_workflow.py`；当前与目标边界见 `doc/22_architector_opening_book_workflow.md`。本次只生成图和说明，没有实现上述自动机制，也没有启动模型或算子实验。
+当前实现依据：`bench/kernelbench/opening_book.py`、`bench/kernelbench/kernelbench_architector.py`、`bench/kernelbench/kernelbench_workflow.py`；当前与目标边界见 `doc/22_architector_opening_book_workflow.md`。本次只生成图和说明，没有实现上述自动机制，也没有启动模型或算子实验。

@@ -10,11 +10,15 @@ import argparse
 import json
 from pathlib import Path
 import shutil
+import sys
 import tempfile
 from types import SimpleNamespace
 
-import kernelbench_cpu
-import kernelbench_tasks as tasks
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from bench.kernelbench import kernelbench_cpu
+from bench.kernelbench import kernelbench_tasks as tasks
 
 
 def reserve_run(root, task_name):

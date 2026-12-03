@@ -4,7 +4,7 @@
 
 ## 配置与起点
 
-- GEMM_02–05 使用 candidates/gemm_naive.cpp：直接 i/j/k 点积；Softmax_01–04 使用 candidates/softmax_naive.cpp：标量 max→expf→sum→归一化。两个算子各自共享一份 naive 源码，任务形状分别独立。
+- GEMM_02–05 使用 tests/fixtures/candidates/gemm_naive.cpp：直接 i/j/k 点积；Softmax_01–04 使用 tests/fixtures/candidates/softmax_naive.cpp：标量 max→expf→sum→归一化。两个算子各自共享一份 naive 源码，任务形状分别独立。
 - GEMM SHA：9ab44dc420c5cfe994628d61520044badaee5f6169d5d4937b39e979e46baeaa；Softmax SHA：24fdcd3f47f304512429b62884f4afb5d759467a81bcd5e85b12d050d742bc2c。每次启动检查源码及任务 SHA，接纳状态再检查 start 引用。
 - ARM armv8_sve_codex，CPU 0，单线程，g++/C++17，-O3/-march=native，PyTorch CPU 2.8.0；调用配置 gpt-6.1-terra/high，每题明确四轮，评测子进程超时8秒，模型超时600秒。
 - 固定代码 ab8d8fe，前序手写约束及 naive 起点提交 e3eb5df。naive 指源码结构；保留相同编译器优化，不人为禁止自动向量化。
@@ -99,7 +99,7 @@ timeout 10s python3 experiments/local/naive_cpp_batch_01/verify_batch.py
 复现正式运行需先在 ARM 恢复依赖及目标画像，并由用户提供有效服务配置；凭据只经环境注入。以下为每题四轮的正式入口示例，会递增创建全新 run，不续写本批状态，也不共享 admission：
 
 ```sh
-CORE_FORGE_OPENAI_MODEL=gpt-6.1-terra CORE_FORGE_OPENAI_REASONING_EFFORT=high python3 bench/run_task.py --task tasks/GEMM_02.py --start-source candidates/gemm_naive.cpp --round-budget 4 --hw-profile profiles/armv8_sve_codex/hw_profile.json --cores 0 --timeout 8
+CORE_FORGE_OPENAI_MODEL=gpt-6.1-terra CORE_FORGE_OPENAI_REASONING_EFFORT=high python3 bench/run_task.py --task tasks/GEMM_02.py --start-source tests/fixtures/candidates/gemm_naive.cpp --round-budget 4 --hw-profile profiles/armv8_sve_codex/hw_profile.json --cores 0 --timeout 8
 ```
 
-其余三道 GEMM 分别使用对应 task；四道 Softmax 使用对应 task 和 candidates/softmax_naive.cpp。正式运行按显式预算执行；上面的审计命令属于诊断，单条仍限 10 秒。新一轮付费实验需重新确认配置；本次文档归档没有调用模型或改动旧 run。
+其余三道 GEMM 分别使用对应 task；四道 Softmax 使用对应 task 和 tests/fixtures/candidates/softmax_naive.cpp。正式运行按显式预算执行；上面的审计命令属于诊断，单条仍限 10 秒。新一轮付费实验需重新确认配置；本次文档归档没有调用模型或改动旧 run。

@@ -5,9 +5,9 @@ import sys
 import tempfile
 import unittest
 ROOT=Path(__file__).resolve().parents[1]
-sys.path[:0]=[str(ROOT/'scripts'),str(ROOT/'bench')]
+sys.path[:0]=[str(ROOT/'scripts'),str(ROOT)]
 import organize_runs
-import run_task
+from bench import run_task
 
 class RunLayoutTests(unittest.TestCase):
     def test_new_runs_increment_without_touching_existing_runs(self):

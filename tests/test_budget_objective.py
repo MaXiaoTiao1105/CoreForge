@@ -1,7 +1,7 @@
 import unittest
 from copy import deepcopy
 import test_role_context as fixtures
-import role_context as roles
+from bench.workflow import role_context as roles
 
 class BudgetObjectiveTests(unittest.TestCase):
  setUp=fixtures.RoleContextTests.setUp

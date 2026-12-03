@@ -12,8 +12,8 @@ import unittest
 
 import numpy as np
 ROOT=Path(__file__).resolve().parents[1]
-sys.path.insert(0,str(ROOT/'bench'))
-import kernelbench_cpu as cpu
+sys.path.insert(0,str(ROOT))
+from bench.kernelbench import kernelbench_cpu as cpu
 
 
 @unittest.skipUnless(os.environ.get('CORE_FORGE_KB_DRIVER'),'shared native driver must be built separately')

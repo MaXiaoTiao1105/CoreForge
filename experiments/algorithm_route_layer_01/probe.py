@@ -8,11 +8,11 @@ import statistics
 import sys
 
 ROOT=Path(__file__).resolve().parents[2]
-sys.path.insert(0,str(ROOT/'bench'))
-import run_gemm as h
-import role_context as roles
-import algorithm_routes
-import route_state
+sys.path.insert(0,str(ROOT))
+from bench.harness import run_gemm as h
+from bench.workflow import role_context as roles
+from bench.workflow import algorithm_routes
+from bench.workflow import route_state
 
 EXP=Path(__file__).resolve().parent
 ART=EXP/'artifacts'
@@ -47,10 +47,10 @@ def main():
                'parent_versions':request['input']['parent_versions'],'mode':'mock selection + ARM measurement'}
         for name,data in [('P3.request',request),('P3.response',response),('decision',chain)]:
             (work/f'{name}.json').write_text(json.dumps(data,indent=2)+'\n')
-        source=ROOT/'candidates'/('gemm_blocked.c' if gemm else 'softmax_naive.c')
+        source=ROOT/'tests/fixtures/candidates'/('gemm_blocked.c' if gemm else 'softmax_naive.c')
         (work/'selected.c').write_text(source.read_text())
         if gemm:
-            (work/'alternative.c').write_text((ROOT/'candidates/gemm_naive.c').read_text())
+            (work/'alternative.c').write_text((ROOT/'tests/fixtures/candidates/gemm_naive.c').read_text())
         else:
             (work/'alternative.c').write_text('''#include <math.h>
 #include <stdlib.h>

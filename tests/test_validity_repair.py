@@ -8,10 +8,10 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'bench'))
-import gemm_preflight
-import role_context as roles
-import round_loop
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from bench.harness import gemm_preflight
+from bench.workflow import role_context as roles
+from bench.workflow import round_loop
 import test_role_context as fixtures
 
 
@@ -21,7 +21,7 @@ class GateTests(unittest.TestCase):
         task = h.load_task(h.ROOT / 'tasks/GEMM_01.py')
         task.VARIANTS = [{'label': 'smoke', 'M': 2, 'N': 3, 'K': 4}]
         prototype = task.PROTOTYPE
-        good = (h.ROOT / 'candidates/gemm_naive.c').read_text()
+        good = (h.ROOT / 'tests/fixtures/candidates/gemm_naive.c').read_text()
         cases = [('#error fail', 'compile_invalid'),
                  ('void other(void){}', 'abi_invalid'),
                  ('void gemm_f32(void){}', 'abi_invalid'),

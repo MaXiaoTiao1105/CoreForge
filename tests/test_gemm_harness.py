@@ -1,5 +1,4 @@
 """Deterministic boundary checks for the unified single-candidate harness."""
-import importlib.util
 from pathlib import Path
 import sys
 import tempfile
@@ -7,9 +6,8 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location("run_gemm", ROOT / "bench/run_gemm.py")
-harness = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(harness)
+sys.path.insert(0, str(ROOT))
+from bench.harness import run_gemm as harness
 
 
 class GemmHarnessTests(unittest.TestCase):

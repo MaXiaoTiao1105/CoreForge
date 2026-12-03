@@ -3,9 +3,9 @@ from pathlib import Path
 import sys
 import unittest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bench"))
-import candidate_policy as policy
-import role_context
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from bench.harness import candidate_policy as policy
+from bench.workflow import role_context
 
 
 class CandidatePolicyContextTests(unittest.TestCase):

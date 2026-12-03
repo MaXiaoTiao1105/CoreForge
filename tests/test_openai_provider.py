@@ -3,8 +3,8 @@ import sys
 import unittest
 from types import SimpleNamespace
 
-sys.path.insert(0, str(__file__).rsplit("/tests/", 1)[0] + "/bench")
-import role_context
+sys.path.insert(0, str(__file__).rsplit("/tests/", 1)[0])
+from bench.workflow import role_context
 
 
 class FakeResponses:

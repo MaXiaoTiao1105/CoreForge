@@ -31,7 +31,7 @@ New numbers are offline estimates, not actual provider usage. The required compl
 GEMM_02/run_05: CPU 0, one thread, explicit three rounds, gpt-5.6-sol/high. Command:
 
 ```sh
-python3 -u bench/run_task.py --task tasks/GEMM_02.py --start-source candidates/gemm_naive.c --round-budget 3 --hw-profile profiles/armv8_sve_codex/hw_profile.json --cores 0 --timeout 8
+python3 -u bench/run_task.py --task tasks/GEMM_02.py --start-source tests/fixtures/candidates/gemm_naive.c --round-budget 3 --hw-profile profiles/armv8_sve_codex/hw_profile.json --cores 0 --timeout 8
 ```
 
 Naive source SHA-256: 0c9ec49f823f5d8cb9fbceaf24c1e3f9b7005f6e1e784eb0086edc62d936f826. Fresh start validation passed; independent start/admission/loop do not reuse old optimized best/start.

@@ -7,13 +7,14 @@ from pathlib import Path
 import re
 from types import SimpleNamespace
 import sys
-if not (__name__ == '__main__' and any(x=='--kernelbench-problem' or x.startswith('--kernelbench-problem=') for x in sys.argv)):
-    import accept
-    import role_context
-    import round_loop
-    import architector
 
-ROOT=Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[1]
+if not __package__:
+    sys.path.insert(0, str(ROOT))
+
+if not (__name__ == '__main__' and any(x=='--kernelbench-problem' or x.startswith('--kernelbench-problem=') for x in sys.argv)):
+    from bench.harness import accept
+    from bench.workflow import architector, role_context, round_loop
 
 
 def reserve_run(root,task_name):
@@ -52,7 +53,7 @@ def main(argv=None):
     import sys
     arguments=list(sys.argv[1:] if argv is None else argv)
     if any(x=='--kernelbench-problem' or x.startswith('--kernelbench-problem=') for x in arguments):
-        import kernelbench_cpu
+        from bench.kernelbench import kernelbench_cpu
         return kernelbench_cpu.main(arguments,reserve_run=reserve_run)
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--task',type=Path,required=True)

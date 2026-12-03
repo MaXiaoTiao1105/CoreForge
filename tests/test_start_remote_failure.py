@@ -7,11 +7,11 @@ import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'bench'))
-import kernelbench_architector as arch
-import remote_harness as client
-import remote_harness_worker as worker
-import kernelbench_workflow as workflow
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from bench.kernelbench import kernelbench_architector as arch
+from bench.kernelbench import remote_harness as client
+from bench import remote_harness_worker as worker
+from bench.kernelbench import kernelbench_workflow as workflow
 
 
 class RemoteFailureTests(unittest.TestCase):

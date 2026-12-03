@@ -5,9 +5,9 @@ import sys
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "bench"))
-import kernelbench_tasks as tasks
-import opening_book
+sys.path.insert(0, str(ROOT))
+from bench.kernelbench import kernelbench_tasks as tasks
+from bench.kernelbench import opening_book
 
 
 class OpeningBookTests(unittest.TestCase):

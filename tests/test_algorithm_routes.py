@@ -5,9 +5,9 @@ from pathlib import Path
 from types import SimpleNamespace
 import unittest
 import test_role_context as fixtures
-import algorithm_routes as routes
-import role_context as roles
-import round_loop
+from bench.workflow import algorithm_routes as routes
+from bench.workflow import role_context as roles
+from bench.workflow import round_loop
 
 ROOT = Path(__file__).resolve().parents[1]
 

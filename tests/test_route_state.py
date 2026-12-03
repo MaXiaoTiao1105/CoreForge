@@ -6,8 +6,8 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "bench"))
-import route_state
+sys.path.insert(0, str(ROOT))
+from bench.workflow import route_state
 
 
 LABELS = ("square_256", "decode_1x4096", "tall_1024x256", "tail_257x319x127")

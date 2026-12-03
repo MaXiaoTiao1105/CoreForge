@@ -8,9 +8,9 @@ import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "bench"))
-import kernelbench_workflow as workflow
-import kernelbench_tasks as tasks
+sys.path.insert(0, str(ROOT))
+from bench.kernelbench import kernelbench_workflow as workflow
+from bench.kernelbench import kernelbench_tasks as tasks
 
 
 class ContinuousWorkflowTests(unittest.TestCase):

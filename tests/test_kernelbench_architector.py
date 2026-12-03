@@ -9,10 +9,10 @@ import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "bench"))
-import kernelbench_architector as arch
-import kernelbench_tasks as tasks
-import role_context
+sys.path.insert(0, str(ROOT))
+from bench.kernelbench import kernelbench_architector as arch
+from bench.kernelbench import kernelbench_tasks as tasks
+from bench.workflow import role_context
 
 
 class KernelBenchArchitectorTests(unittest.TestCase):

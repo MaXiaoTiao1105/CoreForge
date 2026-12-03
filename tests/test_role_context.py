@@ -7,9 +7,9 @@ import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / 'bench'))
-import role_context as roles
-import round_loop
+sys.path.insert(0, str(ROOT))
+from bench.workflow import role_context as roles
+from bench.workflow import round_loop
 import test_round_loop as fixtures
 from test_accept import TASK, FLAGS, result
 
@@ -45,8 +45,8 @@ class RoleContextTests(unittest.TestCase):
 
     def setUp(self):
         fixtures.RoundLoopTests.setUp(self)
-        self.naive = (ROOT / 'candidates/gemm_naive.c').read_text()
-        self.blocked = (ROOT / 'candidates/gemm_blocked.c').read_text()
+        self.naive = (ROOT / 'tests/fixtures/candidates/gemm_naive.c').read_text()
+        self.blocked = (ROOT / 'tests/fixtures/candidates/gemm_blocked.c').read_text()
         profile = {'profile_id': 'test', 'target': 'armv8_sve_codex',
             'system': {'architecture': 'aarch64'},
             'cpu': {'available_cpus': [0], 'logical_cpu_count': 4, 'physical_core_count': 4,

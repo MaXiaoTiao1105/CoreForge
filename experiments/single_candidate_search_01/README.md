@@ -7,6 +7,6 @@
 命令：
 ```sh
 PYTHONPATH=tests python3 -m unittest test_single_candidate -v
-python3 bench/round_loop.py --provider openai --round-budget 3 --state-dir <fresh admission> --run-dir <loop> --hw-profile <ARM profile> --cores 0
+python3 -m bench.workflow.round_loop --provider openai --round-budget 3 --state-dir <fresh admission> --run-dir <loop> --hw-profile <ARM profile> --cores 0
 ```
 模型调用遵循调用超时；每次 CLI 运行推进一轮，同一目录重复三次。凭据从进程环境读取，不记录密钥。

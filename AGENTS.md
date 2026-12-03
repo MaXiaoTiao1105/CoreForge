@@ -39,13 +39,13 @@
 
 ## 当前实现约定
 
-- 架构依据：`doc/01_architecture_and_prompts.md`；接口与画像见 02，测试与回退见 03，工具选型见 04。
+- 架构依据为 `doc/01_architecture_and_prompts.md`。早期开发文档见 Mac 的 `experiments/local/archive/module_layout_01/doc/` 和归档前提交 `dfcd4b4`。
 - 输入为算子类型、完整 workload、允许误差；线程数、固定随机种子及轮数预算是运行配置；轮数每次显式输入，不能在程序中固定为 8。
 - 任务使用稳定的算子名称加编号：`GEMM_01`、`CONV2D_01`、`ATTENTION_01`；不使用日期、时间或随机串作任务名。编号绑定明确 workload 与容差，跨平台保持一致。
 - 当前 Coder 支持 C11 与 C++17；运行由 start 的 .c/.cpp 后缀固定语言和编译上下文，C++ 入口保留 extern "C" ABI。算法家族/路线由 P3 选择并经 Harness 绑定，P1/P2 与 Coder 在固定路线内优化；可按实测目标能力使用 NEON/SVE 等指令。评测接口、编译配置和计时协议由 Harness 管理。
 - 每个目标环境独立采集硬件画像，并按角色注入模型上下文；不能以 Mac 或其他平台的画像代替目标服务器画像。
-- 防止 prompt 膨胀：每次调用按角色重新组装必要上下文，不累积完整对话；只给相关硬件切片、压缩后的相关历史，只有 Coder 获取出发版本全文。预算与压缩细则统一见 02，实际实现时验证。
-- 每个模型只接收自己的角色 Prompt 和必要的结构化输入；不把六份角色 Prompt、整份设计文档或本 AGENTS.md 一并传给各角色。每次调用仅加载该角色的 Prompt；起点或换路先独立调用 P3，再调用本轮选中的 P1/P2；P4 暂不启用。角色请求清单见 02，角色 Prompt 见 01。
+- 防止 prompt 膨胀：每次调用按角色重新组装必要上下文，不累积完整对话；只给相关硬件切片、压缩后的相关历史，只有 Coder 获取出发版本全文。预算与压缩细则见归档文档 02，实际实现时验证。
+- 每个模型只接收自己的角色 Prompt 和必要的结构化输入；不把六份角色 Prompt、整份设计文档或本 AGENTS.md 一并传给各角色。每次调用仅加载该角色的 Prompt；起点或换路先独立调用 P3，再调用本轮选中的 P1/P2；P4 暂不启用。角色请求清单见归档文档 02，角色 Prompt 见 01。
 - 首版保留算法选路、组合卡、起点/历史最优/探索版本和回退换路。
 - 无效候选不接纳；同一路线连续两轮无确认提升，下一轮必须回退换路。每轮失败或退卡也消耗预算。
 - 以 PyTorch CPU 为参考，匹配线程配置与 CPU 资源；先单线程再多线程。暂不启用 roofline 目标、roofline 多线程门槛和 2σ 规则。
@@ -76,17 +76,17 @@
 ## 最新验收与下一阶段（2026-11-18）
 
 - 生产代码基于 ab8d8fe，已实现 GEMM/Softmax 的 C11/C++17、有限预算目标、手写候选约束及接纳记录修复。八题各四轮 naive C++ 实测已完成：8/8 相对 naive 确认提升，6/8 最终测得超过 PyTorch CPU。归档见 experiments/naive_cpp_four_round_01/report.md、results.json 与 best/；这是成果，不是待跑计划。
-- GEMM 起点仅 candidates/gemm_naive.cpp，Softmax 起点仅 candidates/softmax_naive.cpp；绝不能把历史 run_01/start 或 best 称作 naive。后续新算子也先展示朴素源码与验收样例，经用户确认后冻结 task/source SHA，再启动付费实验；编译器正常优化不影响源码结构为 naive 的定义。
+- GEMM 起点仅 tests/fixtures/candidates/gemm_naive.cpp，Softmax 起点仅 tests/fixtures/candidates/softmax_naive.cpp；绝不能把历史 run_01/start 或 best 称作 naive。后续新算子也先展示朴素源码与验收样例，经用户确认后冻结 task/source SHA，再启动付费实验；编译器正常优化不影响源码结构为 naive 的定义。
 - 候选算子和向量数学必须手写；禁止调用 BLAS/oneDNN/ACL/SLEEF/SVML 等外部优化库、动态加载外部实现或外部执行。基础标准内存工具、标量数学函数及 NEON/SVE intrinsics 允许。限制针对候选；PyTorch CPU 参考保留正常优化后端。Harness 自身加载候选共享对象不属于候选调用外部库。
 - 本批实际 128 次调用、1,117,290 tokens，接口重试/重复阶段/额外 attempt 为 0，另有两次限额内成功 Coder 修复。SOFTMAX_04 有时段漂移，正式结果与独立补测必须分列，不能静默替换原结果或修改旧状态。
-- CONV2D_01–05、ATTENTION_01–05 已按 doc/12_benchmark_task_list.md 通过 ARM 原尺寸离线验收。本批 Conv2D run_01、Attention run_02 已在冻结 task/source SHA 后完成各四轮正式运行；结果见 experiments/conv2d_attention_four_round_01/report.md，选路评估见 doc/13_conv2d_attention_results_and_search_review.md。下一批付费运行仍需确认 task/source SHA、API 及显式轮数。
+- CONV2D_01–05、ATTENTION_01–05 已按归档文档 `12_benchmark_task_list.md` 通过 ARM 原尺寸离线验收。本批 Conv2D run_01、Attention run_02 已在冻结 task/source SHA 后完成各四轮正式运行；结果见 `experiments/conv2d_attention_four_round_01/report.md`，选路评估见归档文档 `13_conv2d_attention_results_and_search_review.md`。下一批付费运行仍需确认 task/source SHA、API 及显式轮数。
 - 诊断脚本及临时产物继续放 experiments/local/<实验名>/，不提交；经用户授权的正式结果摘要和不可变 best 源码可单独归档提交。不得借文档任务启动新付费运行、扩大算子实现范围或合并 main。
 
 ## ROW_SCALE_01 起点试点（2026-11-19）
 
 - L1/12 已接入 Architector 起点构造接口；无需 naive 源码，角色自主选路并生成一份 C++17 源码，冻结后交给 Supervisor；算法名不采用有限白名单。
 - 本次完成接口与 mock 验收、原尺寸参考预测量，未生成真实起点或启动付费调用；真实运行的模型/API、预算及配置仍需单独确认。
-- 只对 ROW_SCALE_01 启用新起点流程，详细输入、有限修复、资源/时间预算、冻结与成本记账见 doc/16_architector_row_scale_start.md；其他任务保留既有流程。
+- 只对 ROW_SCALE_01 启用新起点流程，详细输入、有限修复、资源/时间预算、冻结与成本记账见归档文档 `16_architector_row_scale_start.md`；其他任务保留既有流程。
 
 ## KernelBench L1 全题 CPU 评测（2026-11-19）
 
@@ -94,4 +94,4 @@
 - Architector 请求与候选 handoff 已泛化到 100 道 L1；算法路线采用开放描述，不维护有限白名单。`architector-request` 只构造请求，`architector-evaluate` 才调用 provider 并交给统一 Harness。
 - `workflow` 入口把 Architector、Supervisor、P1/P2、Coder 和 Harness 放在同一 run 状态中；真实模型调用前必须使用显式 `round-budget` 与目标资源配置。
 - semantic smoke 与 original 原尺寸严格分开；smoke 不能产生正式成绩。原尺寸超时/资源不足记录 blocked，不缩题、不写入性能分母。
-- 参考与候选共享 native driver、线程/affinity、状态 reset、输出分配和比较协议；完整边界与 ARM 验收见 doc/17_kernelbench_l1_cpu_evaluation.md。
+- 参考与候选共享 native driver、线程/affinity、状态 reset、输出分配和比较协议；完整边界与 ARM 验收见归档文档 `17_kernelbench_l1_cpu_evaluation.md`。

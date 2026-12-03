@@ -5,8 +5,8 @@ import json
 from pathlib import Path
 import sys
 ROOT=Path(__file__).resolve().parents[2]
-sys.path.insert(0,str(ROOT/'bench'))
-import run_gemm as h
+sys.path.insert(0,str(ROOT))
+from bench.harness import run_gemm as h
 
 p=argparse.ArgumentParser();p.add_argument('--task',required=True);p.add_argument('--old',type=Path,required=True);p.add_argument('--new',type=Path,required=True);a=p.parse_args()
 output=a.new/'comparison';output.mkdir(exist_ok=False)

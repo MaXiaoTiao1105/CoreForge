@@ -17,7 +17,7 @@ spec.loader.exec_module(probe)
 
 class ProbeTests(unittest.TestCase):
     def test_harness_flags_match(self):
-        tree = ast.parse((ROOT / "bench/bench.py").read_text())
+        tree = ast.parse((ROOT / "bench/harness/bench.py").read_text())
         flags = next(ast.literal_eval(n.value) for n in tree.body
                      if isinstance(n, ast.Assign) and
                      any(isinstance(t, ast.Name) and t.id == "FLAGS" for t in n.targets))

@@ -7,12 +7,12 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "bench"))
-import sweep
+sys.path.insert(0, str(ROOT))
+from bench.workflow import sweep
 from test_accept import FLAGS, TASK, result
 
 EXAMPLE = json.loads((ROOT / "tasks/GEMM_01_strategy.json").read_text())
-TEMPLATE = (ROOT / "candidates/gemm_blocked.c").read_text()
+TEMPLATE = (ROOT / "tests/fixtures/candidates/gemm_blocked.c").read_text()
 
 
 def card(data=None):

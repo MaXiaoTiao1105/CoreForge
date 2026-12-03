@@ -4,8 +4,8 @@ from copy import deepcopy
 from pathlib import Path
 import unittest
 ROOT=Path(__file__).resolve().parents[1]
-sys.path.insert(0,str(ROOT/'bench'))
-import role_context as roles
+sys.path.insert(0,str(ROOT))
+from bench.workflow import role_context as roles
 import test_role_context as fixtures
 
 class FeedbackTests(unittest.TestCase):

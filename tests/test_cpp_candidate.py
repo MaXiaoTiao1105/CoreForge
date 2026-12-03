@@ -5,11 +5,11 @@ import tempfile
 import unittest
 from unittest.mock import patch
 import sys
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'bench'))
-import run_gemm as h
-import role_context as roles
-import gemm_preflight
-import operator_preflight
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+from bench.harness import run_gemm as h
+from bench.workflow import role_context as roles
+from bench.harness import gemm_preflight
+from bench.harness import operator_preflight
 import test_role_context as fixtures
 from test_accept import result
 

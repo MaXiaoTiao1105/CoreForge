@@ -12,12 +12,12 @@ import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "bench"))
-import architector as arch
-import algorithm_routes
-import role_context
-import route_state
-import run_task
+sys.path.insert(0, str(ROOT))
+from bench.workflow import architector as arch
+from bench.workflow import algorithm_routes
+from bench.workflow import role_context
+from bench.workflow import route_state
+from bench import run_task
 
 
 class ArchitectorTests(unittest.TestCase):

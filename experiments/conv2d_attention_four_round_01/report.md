@@ -27,4 +27,4 @@ PyTorch CPU 2.8.0+cpu 保留正常优化后端，分别调用 at::conv2d 和 at:
 
 Git 归档本报告、results.json 和 best/ 十份不可变源码。完整运行记录继续位于忽略的 runs/。Mac 主查看目录存在四个用户删除的 GEMM mock/策略文件，归档没有包含这些删除。
 
-逐轮模型决策、路线与实测评估见 [选路评估](../../doc/13_conv2d_attention_results_and_search_review.md)。机器数据包含每轮角色决策、计划、父版本和测量，证据源指向完整运行目录。
+逐轮模型决策、路线与实测评估见 [选路评估](https://github.com/MaXiaoTiao1105/CoreForge/blob/dfcd4b4b1e73d4dedba41d495718dfc2cfd305fb/doc/13_conv2d_attention_results_and_search_review.md)。机器数据包含每轮角色决策、计划、父版本和测量，证据源指向完整运行目录。

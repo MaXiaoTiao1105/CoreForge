@@ -3,12 +3,12 @@ import sys
 from pathlib import Path
 import unittest
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / 'bench'))
-import role_context as roles
+sys.path.insert(0, str(ROOT))
+from bench.workflow import role_context as roles
 
 class PlannerContextTests(unittest.TestCase):
     def test_naive_computation_and_store(self):
-        source = (ROOT/'candidates/gemm_naive.c').read_text()
+        source = (ROOT/'tests/fixtures/candidates/gemm_naive.c').read_text()
         for role in ('P1', 'P2'):
             view = roles.code_view(source, role)
             local = roles.dumps(view['local_context'])

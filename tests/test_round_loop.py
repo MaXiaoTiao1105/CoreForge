@@ -9,8 +9,8 @@ import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "bench"))
-import round_loop
+sys.path.insert(0, str(ROOT))
+from bench.workflow import round_loop
 from test_accept import TASK, FLAGS, result
 
 accept = round_loop.accept

@@ -3,7 +3,7 @@ from copy import deepcopy
 import json
 import unittest
 import test_supervisor_stages as stages
-import role_context as roles
+from bench.workflow import role_context as roles
 
 class StageRetryTests(unittest.TestCase):
     setUp = stages.SupervisorStageTests.setUp

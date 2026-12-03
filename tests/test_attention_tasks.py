@@ -8,16 +8,16 @@ import unittest
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "bench"))
-import operator_preflight
-import role_context
-import run_gemm as harness
+sys.path.insert(0, str(ROOT))
+from bench.harness import operator_preflight
+from bench.workflow import role_context
+from bench.harness import run_gemm as harness
 
 
 class AttentionTests(unittest.TestCase):
     def setUp(self):
         self.task = harness.load_task(ROOT / "tasks/ATTENTION_01.py")
-        self.source = (ROOT / "candidates/attention_naive.cpp").read_text()
+        self.source = (ROOT / "tests/fixtures/candidates/attention_naive.cpp").read_text()
 
     def check_candidate(self, shape, inputs, expected):
         reference = self.task.get_reference(inputs, shape)["O"]

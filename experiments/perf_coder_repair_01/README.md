@@ -15,7 +15,7 @@
 
 ```bash
 PYTHONPATH=bench python3 -m unittest tests.test_perf_harness -v
-python3 bench/round_loop.py --provider openai --round-budget 1 ...
+python3 -m bench.workflow.round_loop --provider openai --round-budget 1 ...
 PYTHONPATH=bench python3 -c 'import perf_harness; print(perf_harness.collect(["true"], timeout=2))'
 ```
 

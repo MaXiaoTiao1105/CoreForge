@@ -8,8 +8,8 @@ import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "bench"))
-import accept
+sys.path.insert(0, str(ROOT))
+from bench.harness import accept
 
 TASK = accept.harness.load_task(ROOT / "tasks/GEMM_01.py")
 FLAGS = accept.harness.candidate_flags(accept.harness.candidate_bench.FLAGS)

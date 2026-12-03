@@ -38,7 +38,7 @@
   "Coder": {
     "status": "ok",
     "language": "c",
-    "source_file": "../candidates/gemm_blocked.c",
+    "source_file": "../tests/fixtures/candidates/gemm_blocked.c",
     "changes": [
       "实现策略卡的 N 维分块"
     ]
