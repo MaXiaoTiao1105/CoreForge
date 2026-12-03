@@ -7,12 +7,20 @@
 代码托管到私有仓库 [MaXiaoTiao1105/CoreForge](https://github.com/MaXiaoTiao1105/CoreForge)，
 本项目的 `origin` 指向该仓库，可使用 HTTPS 或同仓库的 SSH 地址认证。检查通过后推送当前功能分支的完整代码与历史，项目最终完成前不合并 main。
 
-## 整体流程（已实现的单线程闭环）
+## 运行入口与部署目录
 
-Mac 负责开发和文档维护；实际编译、样例测试及性能运行全部在远程
-`armv8_sve_codex` 上进行。两端代码以相同开发分支、Git 提交且无未提交代码差异为一致标准；
-远程目录为 `/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge`。
-运行日志、二进制和临时数据不属于两端代码同步范围。
+| 环境 | 正式源码目录 | 职责 |
+|---|---|---|
+| Mac | `/Users/fzy/Desktop/CoreForge` 与指定开发 worktree | 维护 Git 源码和文档 |
+| `global_out` | `/home/cnndev/coreforge-coordinator/source` | 协调远程任务与发起模型调用 |
+| `armv8_sve_codex` | `/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge` | 编译候选、验证正确性和测量性能 |
+
+- **单题**使用 [bench/run_task.py](bench/run_task.py)。`--task` 选择 CoreForge 自定义任务，`--kernelbench-problem N` 选择 KernelBench L1 题号。KernelBench 的 `--stage inspect` 可直接核对任务契约，`--stage workflow --remote-harness` 从协调端调用 ARM worker。
+- **批量**使用对应实验批次的 `controller.py`。新批次从正式源码目录冻结同一 Git 版本的协调端与 ARM 源码。控制器从批次的 `source/` 加载工作流，按所配题单和轮数逐题运行，并使用该批次独立的 ARM 评测目录。
+
+正式源码按同一 Git 提交对齐。目标环境各自保存硬件画像、driver、运行记录与临时数据。历史批次的源码身份和运行记录可从各批次目录追溯。
+
+## 整体流程（已实现的单线程闭环）
 
 下图的单线程流程已接入代码：首次或换路由 P3 选路，经 Harness 绑定后返回同一个 Supervisor 再安排 P1/P2；继续当前路线只调用一次 Supervisor。验收证据见 `experiments/supervisor_post_route_01/report.md`。
 
@@ -232,7 +240,7 @@ Architector 起点请求也已泛化到全部 100 题：可用 `--stage architec
 
 算法路线层、P1/P2/P3 新职责及后续开发顺序见 [09](doc/09_algorithm_routes_and_roadmap.md)。
 
-完整真实模型运行与历史目录组织见 [10](doc/10_run_layout_and_route_validation.md)，统一使用 `bench/run_task.py`。
+单题真实模型运行与历史目录组织见 [10](doc/10_run_layout_and_route_validation.md)。KernelBench 批量实验从各批次的 `controller.py` 启动。
 
 P1/P2 local context completion and fresh naive GEMM_02/run_05 validation: [report](experiments/planner_context_01/report.md). ARM: 130 tests passed; three real rounds completed, final best 0.926136 ms. This is a historical stage; the latest accepted state is the naive C++ batch above.
 
