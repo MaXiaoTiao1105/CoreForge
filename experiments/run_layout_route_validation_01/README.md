@@ -13,4 +13,4 @@ timeout 10s python3 scripts/organize_runs.py --root runs/armv8_sve_codex --audit
 python3 bench/run_task.py --task tasks/GEMM_02.py --start-source <历史 start 快照> --round-budget 3 --hw-profile profiles/armv8_sve_codex/hw_profile.json --cores 0 --timeout 8
 ```
 
-模型凭据仅在运行环境或 stdin 注入，不进入命令日志或 Git。原始测试日志、迁移备份和映射按环境保存在本目录 artifacts/。最终结果见 report.md，统一运行说明见 doc/10_run_layout_and_route_validation.md。
+模型凭据仅在运行环境或 stdin 注入，不进入命令日志或 Git。原始测试日志、迁移备份和映射按环境保存在本目录 artifacts/。最终结果见 report.md，统一运行说明见 [归档的运行目录说明](https://github.com/MaXiaoTiao1105/CoreForge/blob/dfcd4b4b1e73d4dedba41d495718dfc2cfd305fb/doc/10_run_layout_and_route_validation.md)。

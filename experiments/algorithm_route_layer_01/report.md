@@ -27,4 +27,4 @@ GEMM 理由：B/C 沿连续 N 访问，避免 direct 在 B 上的 1024 字节跨
 
 ## 产物与后续
 
-原始请求、响应、编译产物、样本与测试日志留在 ARM 本目录 artifacts/，不进入 Git。精简证据 results.jsonl、复现脚本、说明及本报告随代码提交。后续顺序与未实现项见 doc/09_algorithm_routes_and_roadmap.md。
+原始请求、响应、编译产物、样本与测试日志留在 ARM 本目录 artifacts/，不进入 Git。精简证据 results.jsonl、复现脚本、说明及本报告随代码提交。后续顺序与未实现项见 [归档的算法路线和路线图](https://github.com/MaXiaoTiao1105/CoreForge/blob/dfcd4b4b1e73d4dedba41d495718dfc2cfd305fb/doc/09_algorithm_routes_and_roadmap.md)。
