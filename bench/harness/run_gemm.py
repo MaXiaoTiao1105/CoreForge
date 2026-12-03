@@ -39,6 +39,7 @@ DEFAULT_TIMEOUT = 30.0
 TIMING_PROTOCOL = "native_operator_v1"
 NATIVE_DIR = Path(__file__).resolve().parent / "native"
 NATIVE_DRIVER = NATIVE_DIR / "gemm_driver.cpp"
+EXAMPLES_DIR = Path(__file__).resolve().parent / "examples"
 THREAD_ENV = {"OMP_NUM_THREADS": "1", "MKL_NUM_THREADS": "1",
               "OPENBLAS_NUM_THREADS": "1", "OMP_DYNAMIC": "FALSE"}
 
@@ -533,7 +534,7 @@ def write_report(path: Path, run: dict[str, Any], variants: list[dict[str, Any]]
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Unified single-candidate GEMM harness")
     parser.add_argument("--task", default=str(ROOT / "tasks/GEMM_01.py"))
-    parser.add_argument("--candidate", default=str(ROOT / "tests/fixtures/candidates/gemm_naive.c"))
+    parser.add_argument("--candidate", default=str(EXAMPLES_DIR / "gemm_naive.c"))
     parser.add_argument("--hw-profile", default=str(ROOT / "profiles/armv8_sve_codex/hw_profile.json"))
     parser.add_argument("--run-dir", default=str(ROOT / "runs/armv8_sve_codex/GEMM_01/run_01"))
     parser.add_argument("--cores", default=None)

@@ -280,7 +280,7 @@ def execute(args, *, environment=None, inputs=None, already_locked=False):
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--strategy", type=Path, required=True)
-    p.add_argument("--template", type=Path, default=harness.ROOT / "tests/fixtures/candidates/gemm_blocked.c")
+    p.add_argument("--template", type=Path, default=harness.EXAMPLES_DIR / "gemm_blocked.c")
     p.add_argument("--state-dir", type=Path, required=True)
     p.add_argument("--run-dir", type=Path, required=True)
     p.add_argument("--hw-profile", type=Path, required=True)

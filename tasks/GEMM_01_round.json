@@ -20,5 +20,5 @@
     "risks": ["尾块处理与重复读取可能影响性能"],
     "validation": "四形状正确性、单线程原生计时及两次提升确认"
   },
-  "template": "../tests/fixtures/candidates/gemm_blocked.c"
+  "template": "../bench/harness/examples/gemm_blocked.c"
 }

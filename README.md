@@ -27,38 +27,19 @@
 | `bench/workflow/` | 自定义任务流程与共享模型接口 |
 | `bench/harness/` | 候选预检、编译、接纳、计时和 `native/` 下的 C/C++ driver |
 | `tasks/` | 冻结的 KernelBench L1 原题、自定义题目与参考适配 |
-| `tests/`、`scripts/` | 回归、旧流程仍用的候选样例、硬件画像与维护工具 |
+| `tests/` | KernelBench L1 批量流程的模拟回归 |
+| `scripts/` | 硬件画像与维护工具 |
 | `doc/` | 项目文档、角色 Prompt 和 L1 题目清单 |
 | `experiments/kernelbench_l1/` | 100 题结果、图表、绘图数据及来源校验 |
 | `runs/`、`experiments/local/` | 各环境的原始运行记录、批次及本地归档 |
 
-## 整体流程（已实现的单线程闭环）
+## 整体流程（KernelBench L1）
 
-下图的单线程流程已接入代码：首次或换路由 P3 选路，经 Harness 绑定后返回同一个 Supervisor 再安排 P1/P2；继续当前路线只调用一次 Supervisor。[归档的 Supervisor 验收](https://github.com/MaXiaoTiao1105/CoreForge/blob/0e59b3819a4e960b9502b463af8fc634742791ce/experiments/supervisor_post_route_01/report.md)
+Architector 根据任务、目标 CPU 和 Opening Book 的参考构造起点。CPU Harness 验证起点后，Supervisor 决定继续当前路线或交给 P3 换路。P1/P2 规划，Coder 提交候选，CPU Harness 评测并把结果反馈给下一轮。
 
-```mermaid
-flowchart TD
-    A["任务与运行配置<br/>算子、尺寸、容差、线程、种子、轮数"]
-    A --> H["Harness：准备<br/>硬件画像、正确起点、PyTorch 基线"]
-    H --> S["Supervisor：决定出发版本、继续或换路<br/>输入：任务、已有结果、版本与尝试历史<br/>继续时同时选择 P1/P2 和优化重点"]
-    S -->|首次或换路| P3["P3：选择算法家族与路线<br/>输入：任务结构、硬件、可用路线及适用条件<br/>输出：路线、理由、适用性"]
-    P3 -->|Harness 校验并绑定路线| S2["Supervisor：根据选路结果安排优化<br/>输入：绑定路线、选择理由及原有诊断<br/>输出：P1 或 P2、本轮优化重点"]
-    S -->|继续当前路线| D{"本轮选定的 Planner"}
-    S2 --> D
-    D --> P1["P1：计算优化<br/>输入：固定路线、计算硬件、代码片段与 perf<br/>输出：一个固定计划和参数，或退卡"]
-    D --> P2["P2：访存优化<br/>输入：固定路线、缓存、访问模式与 perf<br/>输出：一个固定计划和参数，或退卡"]
-    P1 --> C["Coder：实现计划<br/>输入：计划、完整出发源码、接口与工具链<br/>输出：一份 C11/C++17 候选代码，或受阻"]
-    P2 --> C
-    C --> T["Harness：执行并记账<br/>预检、正确性、计时、限额修复、提升复测<br/>确认提升才更新最优；退卡或失败也计一轮"]
-    P1 -->|退卡| T
-    P2 -->|退卡| T
-    T -->|还有预算：反馈结果| S
-    T -->|轮数用完| O["输出历史最优代码与成绩"]
-    P4["P4：多线程优化，当前未启用<br/>预定输入：核数、NUMA、线程与读写关系<br/>预定输出：并行策略"]
-    style S fill:#fff0c2,stroke:#cc9000,stroke-width:3px
-    style S2 fill:#fff0c2,stroke:#cc9000,stroke-width:3px
-    style P4 fill:#eeeeee,stroke:#999,color:#777
-```
+![CoreForge 整体流程](doc/workflow/coreforge_overview.png)
+
+[PDF 原图](doc/workflow/coreforge_overview.pdf)
 
 - **任务输入明确**：算子类型、完整 workload（shape/dtype/布局及算子参数）、允许误差 rtol/atol；
   种子、线程和轮数是运行配置，测试数据由程序生成。
@@ -119,7 +100,7 @@ flowchart LR
 python3 bench/run_task.py --kernelbench-problem 88 --stage inspect
 ```
 
-`--stage architector-request` 可查看单题起点请求，`--stage evaluate` 可评测已提供的候选。原尺寸参考的分阶段验收见 [verify_kernelbench_cpu.py](tests/verify_kernelbench_cpu.py)。
+`--stage architector-request` 可查看单题起点请求，`--stage evaluate` 可评测已提供的候选。批量回归覆盖 100 题派发、失败重跑和调用上限，模型与 ARM 响应使用模拟数据。[批量回归](tests/test_kernelbench_controller.py)
 
 在 `global_out` 的源码目录启动全量批次。协调端和 ARM 使用同一提交和 ARM 实测画像。下例的轮数与资源沿用最近一次实验，画像路径指向该批次使用的 ARM 画像。
 
