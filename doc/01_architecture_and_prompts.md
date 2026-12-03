@@ -1,9 +1,9 @@
-> ROW_SCALE_01 新起点试点：Architector 自主设计起点、开放算法名、参考实测预算、冻结后绑定路线交给 Supervisor；角色模板和已实现边界见 [16](16_architector_row_scale_start.md)。其他任务沿用本页既有流程。
+> ROW_SCALE_01 新起点试点：Architector 自主设计起点、开放算法名、参考实测预算、冻结后绑定路线交给 Supervisor；角色模板和已实现边界见 [16](https://github.com/MaXiaoTiao1105/CoreForge/blob/dfcd4b4b1e73d4dedba41d495718dfc2cfd305fb/doc/16_architector_row_scale_start.md)。其他任务沿用本页既有流程。
 
 # CPU 算子优化工作流：架构与 Prompt
 
 本文件是架构依据；Supervisor/P3 两阶段重组已完成代码与真实验收，简要流程图见 README，当前进度与验收边界见 09 的最新状态。
-Role prompts in section 5 are used by current requests. Two-stage scheduling, P1/P2 context completion and minimal region-perf/decision feedback are implemented; ARM 142 tests and naive GEMM_02/run_06 results are recorded in [the current report](../experiments/perf_decision_feedback_01/report.md). C11/C++17 GEMM/Softmax and the corrected eight-task naive batch are now complete; see [accepted results](../experiments/naive_cpp_four_round_01/report.md). Conv2D/Attention remain pending.
+Role prompts in section 5 are used by current requests. Two-stage scheduling, P1/P2 context completion and minimal region-perf/decision feedback are implemented; ARM 142 tests and naive GEMM_02/run_06 results are recorded in [the current report](https://github.com/MaXiaoTiao1105/CoreForge/blob/0e59b3819a4e960b9502b463af8fc634742791ce/experiments/perf_decision_feedback_01/report.md). C11/C++17 GEMM/Softmax and the corrected eight-task naive batch are now complete; see [accepted results](https://github.com/MaXiaoTiao1105/CoreForge/blob/0e59b3819a4e960b9502b463af8fc634742791ce/experiments/naive_cpp_four_round_01/report.md). Conv2D/Attention remain pending.
 
 ## 一、目标与输入
 

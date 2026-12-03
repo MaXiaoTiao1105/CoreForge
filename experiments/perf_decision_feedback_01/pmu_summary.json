@@ -1,9 +1,0 @@
-{
-  "perf_version": "perf version 5.10.0-312.0.0.215.oe2203sp4.aarch64",
-  "events": {
-    "l1d_cache_refill": "event=0x0003",
-    "l1d_cache": "event=0x0004",
-    "inst_retired": "event=0x0008",
-    "cpu_cycles": "event=0x0011"
-  }
-}

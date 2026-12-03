@@ -101,6 +101,36 @@ class RemoteFailureTests(unittest.TestCase):
         self.assertEqual(budget['total_seconds'],1200)
         self.assertEqual(budget['command_seconds'],180)
 
+    def test_batch_worker_cleans_only_intermediate_profile_output_after_success(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            past_output = root / 'output.bin'
+            past_output.write_bytes(b'past')
+            request = dict(problem=50, source='source', language='cpp', profile='unused', cores='0',
+                driver_cache='unused', evaluation_seconds=600, memory_limit_mib=65536, timeout=60,
+                samples=3, target_seconds=.05, slowdown_allowance=50, execution_floor_seconds=.25,
+                process_overhead_seconds=2, runs_root=tmp, run_dir=tmp,
+                evaluation_dir=str(root / 'harness'), clean_outputs=True)
+
+            def execute(args, hardware, reserve, **kwargs):
+                base = reserve(args.runs_root, 'fixture')
+                profile = base / 'start/perf_candidate'
+                profile.mkdir(parents=True)
+                (profile / 'output.bin').write_bytes(b'intermediate')
+                (profile / 'counters.json').write_text('{}')
+                (base / 'results.json').write_text('{"status":"passed"}')
+                return base
+
+            with patch.object(worker.kernelbench_cpu,'profile',return_value={}), \
+                 patch.object(worker,'driver_for',return_value=Path('unused')), \
+                 patch.object(worker.kernelbench_cpu,'execute',side_effect=execute):
+                response = worker.evaluate(request)
+            profile = root / 'harness/start/perf_candidate'
+            self.assertEqual(response['results'], {'status': 'passed'})
+            self.assertFalse((profile / 'output.bin').exists())
+            self.assertTrue((profile / 'counters.json').is_file())
+            self.assertEqual(past_output.read_bytes(), b'past')
+
 
 class StartAttemptJournalTests(unittest.TestCase):
     def test_response_failure_shares_one_repair_budget_and_keeps_raw_evidence(self):

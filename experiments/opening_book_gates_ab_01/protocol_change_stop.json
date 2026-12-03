@@ -1,6 +1,0 @@
-{
-  "reason": "User confirmed original-input-only acceptance and three attention timing pairs; preserve old run as interrupted, not candidate invalidity",
-  "stopped_process_count": 2,
-  "trial": "L1_097_opening_book repair under interrupted legacy protocol",
-  "raw_evidence": "experiments/local/opening_book_gates_ab_01/protocol_change_stop.json"
-}

@@ -23,7 +23,7 @@
 - 同步代码、文档和可复现样例；运行日志、硬件画像、测试数据及编译产物按目标环境独立保存。
 - `/Users/fzy/Desktop/CoreForge` 与 `/Users/fzy/.codex/worktrees/independent-gemm-workloads/CoreForge` 必须同步到同一最新功能提交。Desktop 保持 detached HEAD，指定 worktree 保持当前功能分支，代码更新、依赖入口和可运行文件树在两处同步核对后，才视为本地交付完成。提交功能分支前先同步并核对这两个目录，远程仓库分支必须指向同一提交。
 - 不覆盖远程已有内容，不提交凭据、大型数据或临时产物。
-- 正式运行统一保存为 `runs/<目标环境>/<任务编号>/run_01/`、`run_02/` 等；每次运行自含 `start/`、`admission/`、`loop/`，不得跨运行共享可变接纳状态。完整入口为 `bench/run_task.py`，轮数显式输入；后续运行递增编号，保留既有内容。
+- 正式运行使用 `runs/<目标环境>/<任务编号>/run_01/`、`run_02/` 等目录。每次运行自含 `start/`、`admission/`、`loop/`，不得跨运行共享可变接纳状态。单题入口为 `bench/run_task.py`，L1 全量入口为 `bench/controller.py`，轮数显式输入。后续运行递增编号，保留既有内容。
 - 历史整理仅调整目录与可执行引用；候选源码和模型原始请求/响应保持原样，迁移前元数据与映射保存在目标环境独立的实验目录。
 
 ## Worktree 与分支占用
@@ -61,7 +61,7 @@
 ## 诊断实验约束
 
 - 针对模型调用、候选生成、评测异常或性能异常的定位实验，必须在独立的
-  `experiments/<实验名>/` 目录中进行，不得混入正式 `runs/` 产物或覆盖既有验收结果。
+  `experiments/local/<实验名>/` 目录中进行，不得混入正式 `runs/` 产物或覆盖既有验收结果。
 - 每个实验目录必须说明实验目的、输入、运行命令和预期判据，并保存 `report.md`；若产生修复，
   修复代码仍进入独立 `codex/<功能名>` 分支并补充对应测试。
 - 单个实验命令的运行时间上限为 10 秒；需要 ARM、模型服务或长时间评测的流程必须拆成多个可独立复现的短实验，
@@ -75,11 +75,11 @@
 
 ## 最新验收与下一阶段（2026-11-18）
 
-- 生产代码基于 ab8d8fe，已实现 GEMM/Softmax 的 C11/C++17、有限预算目标、手写候选约束及接纳记录修复。八题各四轮 naive C++ 实测已完成：8/8 相对 naive 确认提升，6/8 最终测得超过 PyTorch CPU。归档见 experiments/naive_cpp_four_round_01/report.md、results.json 与 best/；这是成果，不是待跑计划。
-- GEMM 起点仅 tests/fixtures/candidates/gemm_naive.cpp，Softmax 起点仅 tests/fixtures/candidates/softmax_naive.cpp；绝不能把历史 run_01/start 或 best 称作 naive。后续新算子也先展示朴素源码与验收样例，经用户确认后冻结 task/source SHA，再启动付费实验；编译器正常优化不影响源码结构为 naive 的定义。
+- 生产代码基于 ab8d8fe，已实现 GEMM/Softmax 的 C11/C++17、有限预算目标、手写候选约束及接纳记录修复。八题各四轮 naive C++ 实测已完成，8/8 相对 naive 确认提升，6/8 最终测得超过 PyTorch CPU。原件可在 Mac 归档和 Git 提交 `0e59b38` 中查阅。[实测归档](https://github.com/MaXiaoTiao1105/CoreForge/blob/0e59b3819a4e960b9502b463af8fc634742791ce/experiments/naive_cpp_four_round_01/report.md)
+- 历史 GEMM 和 Softmax 的朴素起点分别为已归档的 `gemm_naive.cpp` 和 `softmax_naive.cpp`。绝不能把历史 run_01/start 或 best 称作 naive。后续新算子也先展示朴素源码与验收样例，经用户确认后冻结 task/source SHA，再启动付费实验。编译器正常优化不影响源码结构为 naive 的定义。
 - 候选算子和向量数学必须手写；禁止调用 BLAS/oneDNN/ACL/SLEEF/SVML 等外部优化库、动态加载外部实现或外部执行。基础标准内存工具、标量数学函数及 NEON/SVE intrinsics 允许。限制针对候选；PyTorch CPU 参考保留正常优化后端。Harness 自身加载候选共享对象不属于候选调用外部库。
 - 本批实际 128 次调用、1,117,290 tokens，接口重试/重复阶段/额外 attempt 为 0，另有两次限额内成功 Coder 修复。SOFTMAX_04 有时段漂移，正式结果与独立补测必须分列，不能静默替换原结果或修改旧状态。
-- CONV2D_01–05、ATTENTION_01–05 已按归档文档 `12_benchmark_task_list.md` 通过 ARM 原尺寸离线验收。本批 Conv2D run_01、Attention run_02 已在冻结 task/source SHA 后完成各四轮正式运行；结果见 `experiments/conv2d_attention_four_round_01/report.md`，选路评估见归档文档 `13_conv2d_attention_results_and_search_review.md`。下一批付费运行仍需确认 task/source SHA、API 及显式轮数。
+- CONV2D_01–05、ATTENTION_01–05 已按归档文档 `12_benchmark_task_list.md` 通过 ARM 原尺寸离线验收。本批 Conv2D run_01、Attention run_02 已在冻结 task/source SHA 后完成各四轮正式运行，选路评估见归档文档 `13_conv2d_attention_results_and_search_review.md`。下一批付费运行仍需确认 task/source SHA、API 及显式轮数。[实测归档](https://github.com/MaXiaoTiao1105/CoreForge/blob/0e59b3819a4e960b9502b463af8fc634742791ce/experiments/conv2d_attention_four_round_01/report.md)
 - 诊断脚本及临时产物继续放 experiments/local/<实验名>/，不提交；经用户授权的正式结果摘要和不可变 best 源码可单独归档提交。不得借文档任务启动新付费运行、扩大算子实现范围或合并 main。
 
 ## ROW_SCALE_01 起点试点（2026-11-19）

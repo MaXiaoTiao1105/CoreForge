@@ -98,6 +98,12 @@ def evaluate(request):
                     "results": result}
         if status == "failed":
             response["error"] = error
+        elif base is not None and request.get("clean_outputs"):
+            try:
+                for output in base.glob("start/perf_*/output.bin"):
+                    output.unlink(missing_ok=True)
+            except OSError as exc:
+                response["cleanup_error"] = str(exc)
         return response
 
 
@@ -112,7 +118,9 @@ def preflight(request):
         raise ValueError("coordinator and evaluator task contracts differ")
     driver = Path(request["driver_cache"]) / "kernelbench_driver"
     identity = kernelbench_cpu.verify_driver(driver)
-    free = shutil.disk_usage(tasks.ROOT).free
+    runs_root = Path(request.get("runs_root", tasks.ROOT))
+    existing = next(path for path in (runs_root, *runs_root.parents) if path.exists())
+    free = shutil.disk_usage(existing).free
     if free < contract["resources"]["single_case_tensor_payload_bytes"] * 2:
         raise ValueError("insufficient evaluator disk for original-size inputs")
     return {"status": "passed", "profile_id": hardware["profile_id"],

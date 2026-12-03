@@ -14,10 +14,12 @@ class RemoteHarnessError(RuntimeError):
 
 class RemoteHarness:
     def __init__(self, *, ssh_host="lab317_cnndev@172.16.42.4", remote_root,
-                 driver_cache=None):
+                 driver_cache=None, runs_root=None):
         self.ssh_host = ssh_host
         self.remote_root = Path(remote_root)
-        self.driver_cache = driver_cache or str(self.remote_root / "runs" / "armv8_sve_codex" / "kernelbench_driver_cache")
+        target_root = self.remote_root / "runs" / "armv8_sve_codex"
+        self.driver_cache = driver_cache or str(target_root / "kernelbench_driver_cache")
+        self.runs_root = Path(runs_root) if runs_root is not None else target_root
 
     def _invoke(self, problem, args, source, language, run_dir, evaluation_dir,
                 allow_slow_candidate=False, preflight=False):
@@ -32,11 +34,13 @@ class RemoteHarness:
             "slowdown_allowance": args.slowdown_allowance,
             "execution_floor_seconds": args.execution_floor_seconds,
             "process_overhead_seconds": args.process_overhead_seconds,
-            "runs_root": str(self.remote_root / "runs" / "armv8_sve_codex"),
+            "runs_root": str(self.runs_root),
             "run_dir": str(run_dir), "evaluation_dir": str(evaluation_dir),
             "allow_slow_candidate": allow_slow_candidate,
             "task": task_name,
         }
+        if getattr(args, "clean_outputs", False):
+            request["clean_outputs"] = True
         if preflight:
             from bench.kernelbench import kernelbench_tasks as tasks
             request.update(operation="preflight",
@@ -100,7 +104,7 @@ class RemoteHarness:
         base = reserve_run(args.runs_root.resolve(), task_name)
         for name in ("start", "loop"):
             (base / name).mkdir()
-        remote_base = self.remote_root / "runs" / "armv8_sve_codex" / task_name / base.name
+        remote_base = self.runs_root / task_name / base.name
         response = self._invoke(problem, args, source, language, remote_base,
                                 remote_base / "start" / "harness",
                                 allow_slow_candidate=True)
@@ -108,7 +112,7 @@ class RemoteHarness:
 
     def evaluate(self, problem, args, base, source, language, round_number, attempt=0):
         task_name = f"KERNELBENCH_L1_{problem:03d}"
-        remote_base = self.remote_root / "runs" / "armv8_sve_codex" / task_name / base.name
+        remote_base = self.runs_root / task_name / base.name
         suffix = f"_repair_{attempt:02d}" if attempt else ""
         round_name = f"round_{round_number:02d}{suffix}"
         round_dir = base / "loop" / round_name
