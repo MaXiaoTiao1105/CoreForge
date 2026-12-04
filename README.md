@@ -1,225 +1,97 @@
-# CPU 算子优化 Agent Workflow
+# CoreForge V1
 
-免训练的多 agent 工作流：用 LLM 自动优化 CPU 算子，当前支持 GEMM、Softmax、Conv2D 和纯 SDPA Attention，
-以 PyTorch 底层 CPU 实现为参考，报告正确性、耗时和加速比。架构 = 确定性 Harness（纯代码）+ Supervisor（诊断路由）
-+ 4 个 Planner（分职责出策略卡）+ Coder（实现）。
+CoreForge 是面向 ARM CPU 的算子优化框架。给定算子、输入尺寸与数值容差，模型生成手写 C11 或 C++17 内核。CPU Harness 负责验证正确性、与 PyTorch CPU 配对计时，并保存历史最优候选。V1 支持按冻结清单运行 KernelBench L1 的 100 道原尺寸任务，也保留自定义算子的单题入口。
 
-代码托管到私有仓库 [MaXiaoTiao1105/CoreForge](https://github.com/MaXiaoTiao1105/CoreForge)，
-本项目的 `origin` 指向该仓库，可使用 HTTPS 或同仓库的 SSH 地址认证。检查通过后推送当前功能分支的完整代码与历史，项目最终完成前不合并 main。
+## 工作流
 
-## 运行入口与部署目录
+![CoreForge V1 工作流](doc/workflow/coreforge_overview.png)
 
-| 环境 | 正式源码目录 | 职责 |
-|---|---|---|
-| Mac | `/Users/fzy/Desktop/CoreForge` 与指定开发 worktree | 维护 Git 源码和文档 |
-| `global_out` | `/home/cnndev/coreforge-coordinator/source` | 协调远程任务与发起模型调用 |
-| `armv8_sve_codex` | `/mnt/data_nvme4n1/lab317_cnndev/fzy/CoreForge` | 编译候选、验证正确性和测量性能 |
+[查看原始 PDF](doc/workflow/coreforge_overview.pdf)
 
-- **单题**使用 [bench/run_task.py](bench/run_task.py)。`--task` 选择 CoreForge 自定义任务，`--kernelbench-problem N` 选择 KernelBench L1 题号。KernelBench 的 `--stage inspect` 可直接核对任务契约，`--stage workflow --remote-harness` 从协调端调用 ARM worker。
-- **批量**使用 [bench/controller.py](bench/controller.py)。默认按冻结题单依次运行 L1 的 100 道题，轮数显式传入。每题调用同一套 Architector、Opening Book、搜索与 ARM 评测。
+1. **构造起点。** Architector 根据题目契约和目标 CPU 画像生成候选。Opening Book 为相关题型提供路线参考，Architector 据此判断是否适用。起点通过编译、ABI、正确性和计时检查后被冻结。
+2. **决定搜索方向。** Supervisor 根据已有评测和尝试记录选择继续或换路。换路时 P3 独立提出算法路线，经 Harness 绑定后交回 Supervisor。
+3. **生成本轮候选。** Supervisor 选择 P1 或 P2 分别负责计算或访存优化。Planner 给出一个具体计划，Coder 根据计划实现一份候选。
+4. **测量与接纳。** Harness 在 ARM 上运行候选和对应的 PyTorch CPU 参考。有效候选的配对计时决定是否更新历史最优，结构化诊断供下一轮使用。用完显式轮数预算后，输出本次运行的历史最优。
 
-正式源码按同一 Git 提交对齐。目标环境各自保存硬件画像、driver、运行记录与临时数据。历史批次的源码身份和运行记录可从各批次目录追溯。
+## 实现思路
 
-| 目录 | 内容 |
-|---|---|
-| `bench/run_task.py`、`bench/controller.py`、`bench/remote_harness_worker.py` | 单题、L1 批量和 ARM SSH worker |
-| `bench/kernelbench/` | L1 任务契约、Architector、Opening Book、搜索和远程客户端 |
-| `bench/workflow/` | 自定义任务流程与共享模型接口 |
-| `bench/harness/` | 候选预检、编译、接纳、计时和 `native/` 下的 C/C++ driver |
-| `tasks/` | 冻结的 KernelBench L1 原题、自定义题目与参考适配 |
-| `tests/` | KernelBench L1 批量流程的模拟回归 |
-| `scripts/` | 硬件画像与维护工具 |
-| `doc/` | 项目文档、角色 Prompt 和 L1 题目清单 |
-| `experiments/kernelbench_l1/` | 100 题结果、图表、绘图数据及来源校验 |
-| `runs/`、`experiments/local/` | 各环境的原始运行记录、批次及本地归档 |
+- **评测条件由代码控制。** KernelBench 题目契约固定原尺寸、dtype、输入和状态语义，以及数值容差。候选和参考使用同一原生驱动、线程配置和 CPU 绑定，并在测试过程中重置状态。
+- **各角色读取所需信息。** 每次请求按角色重新组装任务契约、硬件切片和相关记录。Coder 获得出发版本的完整源码，其他角色使用摘要及相关源码片段。
+- **搜索预算和失败可追踪。** 起点、接纳状态和迭代记录分别保存。失败或退卡占用一轮，无效候选不进入最优记录。性能计数器作为辅助诊断，计数器不可用时记为 `unknown`。
 
-## 整体流程（KernelBench L1）
+角色定义、提示词与评测边界见[架构说明](doc/01_architecture_and_prompts.md)。
 
-Architector 根据任务、目标 CPU 和 Opening Book 的参考构造起点。CPU Harness 验证起点后，Supervisor 决定继续当前路线或交给 P3 换路。P1/P2 规划，Coder 提交候选，CPU Harness 评测并把结果反馈给下一轮。
+## 实测结果
 
-![CoreForge 整体流程](doc/workflow/coreforge_overview.png)
+加速比按同轮配对计时计算，即 PyTorch CPU 耗时中位数除以候选耗时中位数。大于 `1×` 表示候选比对应的 PyTorch CPU 参考更快。
 
-[PDF 原图](doc/workflow/coreforge_overview.pdf)
+### 历史 KernelBench L1 全量结果
 
-- **任务输入明确**：算子类型、完整 workload（shape/dtype/布局及算子参数）、允许误差 rtol/atol；
-  种子、线程和轮数是运行配置，测试数据由程序生成。
-- **任务命名稳定**：使用 `GEMM_01`、`CONV2D_01`、`ATTENTION_01`；跨平台保持同名，
-  重跑使用 `run_01`、`run_02`，不用时间或随机串作任务名或运行目录名。
-- **硬件信息交给模型**：每个目标独立采集画像，Harness 按角色注入；Supervisor 获得平台摘要，
-  Planner 获得相关优化能力，Coder 获得目标 ISA 和 C/C++ 工具链约束。
-  跨平台重新采集、编译与评测，结果关联画像标识，不沿用其他平台的二进制或成绩。
-- **控制 prompt 膨胀**：每次按角色重新组装上下文，只有 Coder 获取出发版本全文；
-  最近相关卡有界保留，旧卡压缩、同类聚合，发送前检查 token。具体预算与压缩规则统一见 02。
-- **角色 Prompt 独立**：Supervisor、P1–P4、Coder 各用自己的模板；每次调用只加载该角色；目标流程在起点/换路时由 P3 选路，再交回 Supervisor 安排 P1/P2。
-  决策和策略用 JSON 交接，不转发其他角色指令；各角色必要输入清单见 02，模板来源见 01。
-- **算法路线开放**：Attention 可选择标准实现或 FlashAttention 思路；Conv2D 可探索
-  直接卷积、im2col、Winograd、FFT 及内部布局转换。任务语义、数值容差与评测条件保持固定。
-- **选路与回退从首版保留**：存在合理替代路线时，在预算内保留比较机会；
-  不把全部轮次默认投入第一条路线。无效候选不接纳；同一路线连续两轮无确认提升时，下一轮必须回退换路，
-  Supervisor 可凭证据提前换路。参数微调或更名不算新路线；达到本次输入的轮数预算后直接收工，不再增加轮次。
-- **组合优化从首版允许**：例如布局转换与分块可放进一张卡，说明耦合原因后整体实现、整体评测。
-  多样性候选池及组合收益统计后续逐步增加。
-- **停止条件只有迭代预算**：每次运行显式输入正整数轮数，8 轮可作实验配置；退卡、编译失败、正确性或计时失败也计入轮次。
-  不按性能达标提前停止；结束时交付历史最优，而非最后一次尝试。
-- **评测从简**：先单线程、单个 GEMM 样例，再逐步补充 workload、Conv2D、Attention 和多线程。
-  报告正确性、最大误差、双方耗时中位数和加速比（PyTorch 耗时 / 候选耗时）。
-  roofline 目标、roofline 多线程门槛及 2σ 接受规则暂不启用。
-- **状态分开保留**：当前探索版本允许暂时较慢，但不能覆盖历史最优。
-  起点或候选无有效测量时，先补齐评测，不把它当作已验证的性能最优。
+历史结果覆盖 100 道题，每题使用已完成的四轮运行。起点加速比的几何平均为 **1.521×**，四轮最佳结果为 **2.302×**，其中 **82/100** 题超过配对的 PyTorch CPU 参考。
 
-默认产物为易读的 `report.md`、机器记录 `results.jsonl` 和按轮次保存的候选 C/C++ 源码。
-报告只展示任务、目标平台与画像、容差、线程配置、正确性/误差、双方耗时/加速比、每轮简述和最终源码链接。
-测试数据、driver 和二进制使用临时目录，完整调试日志按需保留。具体规范见 03。
+![KernelBench L1 优化过程](experiments/kernelbench_l1/optimization_progress/gemm_speedup_01.png)
 
-开发也按小步闭环推进；实现、自动测试与真实运行的验证状态分别记录：
+[100 题汇总与图表](experiments/kernelbench_l1/full_l1/README.md) · [逐题来源记录](experiments/kernelbench_l1/figure_data/full_l1_source_records.json)
 
-```mermaid
-flowchart LR
-    ALIGN["对齐一个小功能与验收样例"] --> BRANCH["从最新已验收开发成果创建独立功能分支"]
-    BRANCH --> EDIT["Mac 修改代码"]
-    EDIT --> TRANSFER["同步远程测试版本"]
-    TRANSFER --> TEST["ARM 服务器运行样例与相关回归"]
-    TEST --> PASS{"通过？"}
-    PASS -->|否| EDIT
-    PASS -->|是| COMMIT["提交当前功能分支，记录验证结果"]
-    COMMIT --> PUSH["推送当前功能分支到私有 GitHub 仓库"]
-    PUSH --> VERIFY["两端同步完整代码、分支和提交，核对一致"]
-    VERIFY --> NEXT["保留开发分支，下一功能另开分支"]
-```
+### 目录整理后的 ARM 复测
 
-每个功能先开 `codex/<功能名>` 分支，包含前序已验收的完整代码；不直接在 main 提交，
-小功能完成也不合并 main。整个项目完成并由用户最终确认后才做最后合并，具体规矩见 AGENTS.md。
+复测使用代码提交 `f1b6dff`、Architector 和 Opening Book，在 ARM CPU 80 上以单线程运行，每题预算 4 轮，配对计时取 3 组中位数。下表为 2026-12-04 的阶段性记录，历史对照取全量汇总中同题的四轮最佳。
 
-## KernelBench L1
+| 题目 | 历史最佳 | 本次四轮最佳 | 相对变化 |
+| --- | ---: | ---: | ---: |
+| L1/06 | 0.905× | 0.914× | +1.03% |
+| L1/11 | 1.021× | 0.699× | −31.58% |
+| L1/12 | 1.052× | 1.028× | −2.30% |
+| L1/17 | 0.650× | 0.744× | +14.49% |
+| L1/23 | 1.954× | 2.857× | +46.17% |
+| L1/35 | 1.694× | 1.621× | −4.36% |
+| L1/40 | 1.613× | 2.245× | +39.15% |
+| L1/47 | 3.471× | 3.119× | −10.13% |
+| L1/70 | 0.921× | 第 4 轮进行中 |  |
+| L1/82 | 4.525× | 待运行 |  |
 
-冻结的 100 道题支持原尺寸 CPU 评测。连续入口使用 `--stage workflow`，先由 Architector 构造并冻结起点，再在同一 run 内调用 Supervisor、Planner、Coder 和 ARM Harness。搜索轮数通过 `--round-budget` 指定。使用 `--opening-book` 时，Opening Book 提供构造起点的路线参考。
+已完成的 8 题均跑满 4 轮，四轮最佳加速比的几何平均由历史的 **1.360×** 变为本次的 **1.412×**。模型生成的路线与配对参考耗时也随运行变化，这组结果用于验证整理后的端到端流程。
 
-在源码目录可用下列命令检查题目契约。
+## 复现
+
+协调端发起模型请求，并通过 SSH 连接 ARM 评测端。两个环境使用同一份源码和目标 ARM 实测画像。安装 [Python 依赖](requirements.txt)，并准备目标环境的 NumPy、CPU 版 PyTorch 和 C/C++ 工具链。使用 `CORE_FORGE_OPENAI_API_KEY` 等环境变量配置模型接口。
+
+在源码目录查看单题契约，无需发起模型请求。
 
 ```sh
-python3 bench/run_task.py --kernelbench-problem 88 --stage inspect
+python3 bench/run_task.py --kernelbench-problem 6 --stage inspect
 ```
 
-`--stage architector-request` 可查看单题起点请求，`--stage evaluate` 可评测已提供的候选。批量回归覆盖 100 题派发、失败重跑和调用上限，模型与 ARM 响应使用模拟数据。[批量回归](tests/test_kernelbench_controller.py)
+在协调端运行一题。将画像路径换为本次使用的实际文件，并填写目标 CPU 和预算。
 
-在 `global_out` 的源码目录启动全量批次。协调端和 ARM 使用同一提交和 ARM 实测画像。下例的轮数与资源沿用最近一次实验，画像路径指向该批次使用的 ARM 画像。
+```sh
+python3 bench/run_task.py --kernelbench-problem 6 --stage workflow \
+  --remote-harness --opening-book --hw-profile /path/to/arm-hw-profile.json \
+  --round-budget 4 --cores 80 --memory-limit-mib 262144 \
+  --evaluation-seconds 14400 --timeout 1800 --samples 3
+```
+
+运行 L1 批次。下例复现本次抽样题单，省略 `--problems` 时按冻结清单运行全量。
 
 ```sh
 python3 bench/controller.py \
-  --batch-dir ../experiments/local/l1_full_01 \
+  --batch-dir ../experiments/local/l1_check_01 \
   --hw-profile /path/to/arm-hw-profile.json \
   --round-budget 4 --cores 80 --memory-limit-mib 262144 \
-  --evaluation-seconds 14400 --timeout 1800
+  --evaluation-seconds 14400 --timeout 1800 --samples 3 \
+  --problems 6 11 12 17 23 35 40 47 70 82
 ```
 
-`--problems` 可选择部分题号。凭据沿用单题入口的 `CORE_FORGE_OPENAI_*` 环境变量，旧批次使用的 JSON 配置也可通过 `--credentials-stdin` 传入。
+批次的 `status.json` 记录完成状态。使用相同配置恢复批次时，控制器跳过已完成题，未完成题使用新的 run 编号。运行目录保存起点、接纳结果和优化轨迹。批量入口的 100 题派发与恢复测试使用模拟模型和 ARM 响应。[批量回归](tests/test_kernelbench_controller.py)
 
-每题在批次目录的 `status.json` 登记完成或失败。用相同配置再次启动时，控制器跳过已完成的题，未完成题使用下一个 run 编号。配置变更使用新批次目录。ARM 输出默认位于 ARM 源码目录内的 `experiments/local/<批次名>/runs/armv8_sve_codex/`，可用 `--arm-runs-root` 指定。用 `--remote-root` 选择已部署的 ARM 源码副本。
+## 代码位置
 
-## 运行资源与实验结果
+| 路径 | 职责 |
+| --- | --- |
+| `bench/run_task.py`、`bench/controller.py` | 单题和批量入口 |
+| `bench/kernelbench/`、`bench/workflow/` | L1 搜索、远程评测客户端、共享模型接口和自定义任务流程 |
+| `bench/harness/`、`bench/remote_harness_worker.py` | 编译、正确性、测量、接纳与 ARM 远程执行 |
+| `tasks/`、`doc/kernelbench_l1_inventory.json` | 冻结题目和任务清单 |
+| `experiments/kernelbench_l1/` | 历史结果、图表及校验来源 |
 
-| 资源 | 内容 |
-|---|---|
-| [角色 Prompt](doc/01_architecture_and_prompts.md) | 自定义算子工作流的运行输入 |
-| [KernelBench L1 题目清单](doc/kernelbench_l1_inventory.json) | 官方原题版本、输入和资源契约 |
-| [KernelBench L1 图表与冻结数据](experiments/kernelbench_l1/README.md) | 100 题总览、34 题优化过程图与来源校验清单 |
-| [朴素 C++ 四轮实测](https://github.com/MaXiaoTiao1105/CoreForge/blob/0e59b3819a4e960b9502b463af8fc634742791ce/experiments/naive_cpp_four_round_01/report.md) | GEMM 与 Softmax 结果和 best 源码 |
-| [Conv2D 与 SDPA 四轮实测](https://github.com/MaXiaoTiao1105/CoreForge/blob/0e59b3819a4e960b9502b463af8fc634742791ce/experiments/conv2d_attention_four_round_01/report.md) | 十题结果和 best 源码 |
-| [AGENTS.md](AGENTS.md) | 项目协作、运行和验收约定 |
-
-早期编号文档可在归档前的项目版本中查阅。 [归档前文档目录](https://github.com/MaXiaoTiao1105/CoreForge/tree/dfcd4b4b1e73d4dedba41d495718dfc2cfd305fb/doc)
-
-## 已定死的核心决策（不改，除非翻案）
-
-1. **评测归 harness，不归模型**：计时、正确性、历史最优维护、Ledger 全是代码；暂不启用 2σ 规则。
-2. **诊断与路由归模型**：Supervisor 只看归一化摘要+旗标，病因必须引用具体数字；
-   阈值只做旗标不做裁决。
-3. **静态/动态分离**：硬件画像采集一次落盘，按角色切片注入；动态层只传增量。
-4. **跨 agent 只走 JSON**（策略卡/指标表/骨架），禁止自然语言转述。
-5. **每轮单候选**：Planner 提供一个固定计划，参数为具体整数；历史网格工具只用于旧样例回归。
-6. **允许组合卡与回退换路**：首版保留起点、历史最优和当前探索版本；
-   耦合改动打包验证，历史最优不被较慢或无效候选覆盖。复杂候选池和观察期机制后续增加。
-7. **框架开发用开源**（LangGraph/Pydantic/Langfuse/KernelBench 格式），
-   按当前小功能需要逐步引入依赖；脚本职责清楚、避免多余抽象、禁吞异常，不以行数代替正确性。
-8. **迭代预算每次显式输入**：每轮完整流程（诊断→路由→规划→编码→
-   单候选评测→记账），不以性能是否达标决定停不停；退卡或失败仍计入预算。
-   算法方向选错时允许回退换路，存在合理替代路线时保留比较机会。
-
-## 当前状态
-
-**已完成**
-- [x] Conv2D 与纯 SDPA 各五题 ARM 原尺寸验收，并完成每题四轮真实模型评测；结果与选路评估见上表
-- [x] 架构与全部 prompt（01）
-- [x] 信息分层与工具契约（02）
-- [x] 搜索机制与测试规矩（03）
-- [x] 开发栈选型（04）
-- [x] `hw_probe.py` ARM 画像、C/C++ 与 NEON/SVE/OpenMP 编译运行探测，以及角色硬件切片，已在目标服务器验收
-- [x] `bench.py` 初版代码，并补齐 GEMM_01 四形状可复现样例与 ARM 验收
-- [x] 单候选统一 Harness：编译、四形状正确性、画像/源码关联及 JSONL/报告记录
-- [x] 原生公平计时：同一 C++ 驱动调用 PyTorch `at::mm_out` 与 C 候选，统一预热/计时边界并校验实际线程数
-- [x] 手写策略卡校验、GEMM 小网格扫描与按 workload 获选配置接纳
-- [x] 手写 JSON 单轮/序列编排、显式轮数预算、真实接纳与路线版本联动，已在 ARM 验收
-- [x] GEMM_01 候选接纳与历史最优维护：按形状保留起点/探索/最优版本，重新同条件比较并确认提升
-- [x] 角色请求组装与本地 mock 输出校验，复用既有单轮执行（用法、验收见 05）
-- [x] 本 README 中的整体流程与小步开发流程图
-- [x] 补齐 prompt 预算/历史压缩规则、稳定任务命名及独立开发分支规范（文档约定）
-- [x] 明确私有代码仓库及六个角色各自的 Prompt/必要输入边界（文档约定）
-- [x] 将四个 GEMM workload 拆为 `GEMM_02`–`GEMM_05` 独立任务；每题独立接纳、路线状态、轮数预算和历史最优，保留旧 `GEMM_01` 四形状任务
-
-已保存修改前的初始 Git 快照；后续工作改为每个小功能在独立开发分支推进，暂不合并 main。
-已建立两端代码同步，GEMM 最小评测与 ARM 画像/角色硬件切片已在目标服务器验收。
-正式 GEMM 性能比较使用原生计时协议；先前 Python 基线计时的加速比保留作历史记录，需重测后再比较。
-已实现按 workload 的候选接纳与三类版本状态，以及手写策略卡与参数扫描。
-画像切片已接入独立角色请求的本地 mock 链路；已实现路线计数与强制回退状态。
-单轮编排已将单候选评测、真实接纳、路线状态与记账串联；轮数每次显式传入，支持手写序列与单轮续跑。
-历史阶段（Supervisor 重组验收）已接入 Supervisor →（起点/换路时 P3 → Harness 绑定 → Supervisor）→ P1/P2 → Coder 的独立请求及严格输出校验；继续路线跳过括号内步骤。125 项 ARM 自动测试通过；新流程的 GEMM_02/run_04 三轮真实调用已完成，覆盖 blocked_ikj→packed_gemm 主动换路与继续路线；最终 best 0.663439 ms，相对本次起点耗时降低约 3.56%，对同期 PyTorch 为 1.045×。本轮证据见 [验收报告](https://github.com/MaXiaoTiao1105/CoreForge/blob/0e59b3819a4e960b9502b463af8fc634742791ce/experiments/supervisor_post_route_01/report.md)，旧两题结果仍作为旧顺序的历史证据。
-
-**待办（按序）**
-- [x] 项目规矩落盘到 `AGENTS.md`、同步设计文档、删除旧架构文档并建立初始 Git 快照
-- [x] 建立 Mac 与远程 `CoreForge` 代码同步，确认 ARM 编译和运行环境
-- [x] 修订硬件脚本的 ARM/C/C++ 能力检测并验证角色硬件切片（本地 mock 请求组装见 05）
-- [x] GEMM_01 四个固定 workload 的正确性与 PyTorch 单线程对比，补齐可复现样例
-- [x] 十道 Conv2D 和纯 SDPA Attention 题目通过 ARM 离线验收
-- [x] GEMM_01 候选接纳、历史最优/探索版本维护与同条件提升确认
-- [x] 手写策略卡、单线程 GEMM 参数扫描与获选配置接纳
-- [x] 在 ARM 上验收路线计数与强制回退状态
-- [x] 手写 JSON 驱动单轮闭环与可配置轮数预算，ARM 固定序列及 1/3/8 轮验收通过
-- [x] 独立角色上下文组装、输出契约和本地 mock 驱动单轮闭环
-- [x] 接入真实 Supervisor、Planner 与 Coder 服务，完成旧调用顺序下的算法选择、组合卡和回退换路尝试；新重组的验收见本轮报告
-- [x] 跑通 `GEMM_02`–`GEMM_05` 及 `SOFTMAX_01`–`SOFTMAX_04` 每题三轮的真实模型闭环，结果见 06、08、10
-- [ ] 后续再讨论复杂候选池、组合收益统计、roofline 诊断与批量任务
-
-## 最新验收：naive C++ 八题各四轮（2026-11-18）
-
-生产代码基于 `ab8d8fe`：C11/C++17、有限轮数与超越 PyTorch CPU 的目标、显式 naive 起点、手写候选约束及接纳记录修复均已实现。以下是冻结配置 `gpt-6.1-terra/high` 在 ARM CPU 0 单线程的正式结果，耗时单位 ms；最终 best 来自确认提升，不一定是第四轮源码。
-
-| 任务 / run | naive ms | best ms | PyTorch ms | naive/best | PyTorch/best | 确认轮数 |
-|---|---:|---:|---:|---:|---:|---:|
-| GEMM_02 / run_10 | 12.698106 | 0.712583 | 0.698145 | 17.820× | 0.980× | 2/4 |
-| GEMM_03 / run_04 | 64.359941 | 2.328061 | 2.133589 | 27.645× | 0.916× | 2/4 |
-| GEMM_04 / run_04 | 51.195612 | 2.706390 | 2.969106 | 18.917× | 1.097× | 1/4 |
-| GEMM_05 / run_04 | 5.930720 | 0.435849 | 0.449931 | 13.607× | 1.032× | 2/4 |
-| SOFTMAX_01 / run_04 | 0.063338 | 0.020238 | 0.037932 | 3.130× | 1.874× | 3/4 |
-| SOFTMAX_02 / run_03 | 0.124234 | 0.034475 | 0.071431 | 3.604× | 2.072× | 4/4 |
-| SOFTMAX_03 / run_03 | 0.949490 | 0.272794 | 0.578843 | 3.481× | 2.122× | 3/4 |
-| SOFTMAX_04† / run_03 | 63.881854 | 35.057405 | 72.310536 | 1.822× | 2.063× | 3/4 |
-
-† SOFTMAX_04 正式运行中 PyTorch 从约 37 ms 漂移至约 72 ms，故 1.822× 是跨时段记录比值。保持正式状态不变后的九组交替补测：naive 61.751005、best 18.328798、PyTorch 36.876446 ms，即 3.369× naive、2.012× PyTorch；补测独立标注，不替换正式确认。
-
-八题均有确认提升，六题最终测得超过 PyTorch；32 轮为 20 次确认提升、11 次未更快、1 次提升未确认。GEMM 后两轮均未再确认，Softmax 四题末轮仍有确认收益，因此不能预设增加轮数一定继续提升。实际调用 128 次，共 1,117,290 tokens；接口重试、额外 attempt 和重复阶段调用均为 0，包含两次成功的 Coder 预检修复。
-
-参考确实是 PyTorch 2.8.0 CPU：原生驱动中的 `at::mm_out` 与 `at::softmax_out(dim=1)`；双方输出缓冲提前准备，候选内部 packing/分配计入完整调用，排除 Python 调度。候选禁止外部优化库，PyTorch 参考保留其正常 CPU 后端。详细配置、证据边界、各轮失败、调用成本、八份 best 源码及校验值见 [实测归档](https://github.com/MaXiaoTiao1105/CoreForge/blob/0e59b3819a4e960b9502b463af8fc634742791ce/experiments/naive_cpp_four_round_01/report.md) 和 [机器结果](https://github.com/MaXiaoTiao1105/CoreForge/blob/0e59b3819a4e960b9502b463af8fc634742791ce/experiments/naive_cpp_four_round_01/results.json)。
-
-## Conv2D 与纯 SDPA Attention 的离线验收
-
-十题均通过 ARM 原尺寸预检、五种子正确性和九组完整调用计时。两类首题用本地 mock 跑通正式闭环入口。题目规格与原始验收命令见归档前的 [统一评测题单](https://github.com/MaXiaoTiao1105/CoreForge/blob/dfcd4b4b1e73d4dedba41d495718dfc2cfd305fb/doc/12_benchmark_task_list.md)。
-
-正式模型实验的 API、轮数及 task/source SHA 需要单独确认。
-
-## 开发约定
-
-架构和角色定义见 [01](doc/01_architecture_and_prompts.md)。Harness 管理编译选项、计时边界和结果接纳。硬件画像在目标环境采集。开发分支在 ARM 上验收后提交，同步协调端和两份 Mac checkout。
-
-P1/P2 local context completion and fresh naive GEMM_02/run_05 validation: [report](https://github.com/MaXiaoTiao1105/CoreForge/blob/0e59b3819a4e960b9502b463af8fc634742791ce/experiments/planner_context_01/report.md). ARM: 130 tests passed; three real rounds completed, final best 0.926136 ms. This is a historical stage; the latest accepted state is the naive C++ batch above.
-
-Minimal comparable perf and decision feedback: [validation](https://github.com/MaXiaoTiao1105/CoreForge/blob/0e59b3819a4e960b9502b463af8fc634742791ce/experiments/perf_decision_feedback_01/report.md). ARM 142 tests passed; naive GEMM_02/run_06 completed 3/3, final best 1.149038 ms, still slower than PyTorch and run_05. Counter evidence and confirmation magnitudes reached actual decisions, including an active third-round route switch; causal and general performance claims remain unproven.
+`main` 保存 V1 基线。后续迭代从 `codex/coreforge-overview-cleanup` 开始。[开发约定](AGENTS.md)
