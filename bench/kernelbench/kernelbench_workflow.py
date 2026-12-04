@@ -355,13 +355,12 @@ def workflow_state_view(state, role):
 def _include_experiment_feedback(request, feedback, task, parent_sha256):
     if feedback is None or feedback.task != task or feedback.parent_source_sha256 != parent_sha256:
         return
-    summary = feedback.model_dump(exclude={"plan"}, exclude_none=True)
-    if feedback.plan is not None:
-        summary.update(feedback.plan.model_dump(include={"workload", "control", "treatment"}))
-    request["input"]["experiment_feedback"] = summary
+    request["input"]["experiment_feedback"] = feedback.model_dump(exclude_none=True)
     request["system"] += (
-        "\nExperiment feedback describes a separate test workload. Use it as advice for the "
-        "next decision. Only the Harness evaluation on the original task can confirm improvement."
+        "\nUse experiment feedback as advice for the next decision. Each case has its own "
+        "workload and tested variants; an empty overrides list denotes the original workload. "
+        "A result applies to the tested case and variants. Only the official Harness evaluation "
+        "can confirm an improvement on the original task."
     )
 
 
