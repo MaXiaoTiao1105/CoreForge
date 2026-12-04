@@ -14,7 +14,7 @@ from bench.kernelbench import kernelbench_architector as architector
 from bench.kernelbench import kernelbench_cpu
 from bench.kernelbench import kernelbench_tasks as tasks
 from bench.harness import perf_harness
-from bench.workflow import role_context
+from bench.workflow import experiment_agent, role_context
 from bench.harness import run_gemm as harness
 
 
@@ -352,8 +352,22 @@ def workflow_state_view(state, role):
     return view
 
 
-def supervisor_request(contract, hardware, state):
-    return _request("Supervisor", """You are Supervisor in the first decision stage for
+def _include_experiment_feedback(request, feedback, task, parent_sha256):
+    if feedback is None or feedback.task != task or feedback.parent_source_sha256 != parent_sha256:
+        return
+    summary = feedback.model_dump(exclude={"plan"}, exclude_none=True)
+    if feedback.plan is not None:
+        summary.update(feedback.plan.model_dump(include={"workload", "control", "treatment"}))
+    request["input"]["experiment_feedback"] = summary
+    request["system"] += (
+        "\nExperiment feedback describes a separate test workload. Use it as advice for the "
+        "next decision. Only the Harness evaluation on the original task can confirm improvement."
+    )
+
+
+def supervisor_request(contract, hardware, state, *,
+                       experiment_feedback: Optional[experiment_agent.ExperimentFeedback] = None):
+    request = _request("Supervisor", """You are Supervisor in the first decision stage for
 a fixed KernelBench CPU task. Choose the parent and whether to continue the bound
 route or switch. When continuing, also select P1/P2 and focus; when switching, leave
 planner/focus/route empty so the separate P3 can choose a new open route. Do not write
@@ -371,6 +385,8 @@ history to avoid repeating an earlier plan without a new reason.""", {
         "optimization_history": optimization_history(state, "Supervisor"),
         "route_control": route_control(state),
     }, SupervisorDecision)
+    _include_experiment_feedback(request, experiment_feedback, contract["task"], state.get("best_source_sha256"))
+    return request
 
 
 def p3_request(contract, hardware, state, decision):
@@ -407,7 +423,8 @@ faster from PMU cycles alone.""", {
     }, SupervisorDispatch)
 
 
-def planner_request(contract, hardware, state, decision):
+def planner_request(contract, hardware, state, decision, *,
+                    experiment_feedback: Optional[experiment_agent.ExperimentFeedback] = None):
     request = _request(decision.planner, """You are a route-local planner. Propose one
 specific implementation direction for the selected task and route. Use fixed values,
 one plan, and explain expected effect and risks. Do not emit source code or a search
@@ -425,6 +442,9 @@ repeat a prior focus or change signature without explaining the new evidence."""
     route_schema = request["output_schema"]["$defs"]["Route"]["properties"]
     route_schema["family"]["enum"] = [decision.route.family]
     route_schema["route_id"]["enum"] = [decision.route.route_id]
+    source_sha256 = state.get("best_source_sha256")
+    if decision.parent == "best" or state.get("start_source_sha256") == source_sha256:
+        _include_experiment_feedback(request, experiment_feedback, contract["task"], source_sha256)
     return request
 
 
