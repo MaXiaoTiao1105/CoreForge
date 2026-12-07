@@ -90,6 +90,7 @@ python3 bench/controller.py \
 | --- | --- |
 | `bench/run_task.py`、`bench/controller.py` | 单题和批量入口 |
 | `bench/kernelbench/`、`bench/workflow/` | L1 搜索、远程评测客户端、共享模型接口和自定义任务流程 |
+| `bench/kernelshift/`、`bench/run_kernelshift.py` | KernelShift 单题官方评测桥接 |
 | `bench/harness/`、`bench/remote_harness_worker.py` | 编译、正确性、测量、接纳与 ARM 远程执行 |
 | `tasks/`、`doc/kernelbench_l1_inventory.json` | 冻结题目和任务清单 |
 | `experiments/kernelbench_l1/` | 历史结果、图表及校验来源 |
