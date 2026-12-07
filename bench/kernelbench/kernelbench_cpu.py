@@ -230,6 +230,8 @@ def execute(args,hardware,reserve_run,candidate_override=None,allow_slow_candida
     if (args.candidate is None and candidate_override is None) or args.evaluation_seconds is None:
         raise ValueError('candidate and explicit total evaluation seconds required')
     task=tasks.contract(args.kernelbench_problem)
+    experiment_probe = getattr(args, "experiment_probe", False)
+    timing_mode = "probe" if experiment_probe else "sample"
     base=reserve_run(args.runs_root.resolve(),task['task'])
     for part in ('start','admission','loop'):(base/part).mkdir()
     (base/'loop/report.md').write_text('Candidate evaluation only; no model/search rounds executed.\n')
@@ -237,7 +239,8 @@ def execute(args,hardware,reserve_run,candidate_override=None,allow_slow_candida
         inventory_sha256=task['inventory_sha256'],abi_sha256=task['abi_sha256'],profile_id=hardware['profile_id'],
         cpus=sorted(harness.parse_cores(args.cores)),threads=1,memory_limit_bytes=args.memory_limit_mib*2**20,
         budget=dict(total_seconds=args.evaluation_seconds,command_seconds=args.timeout,samples=args.samples,target_seconds=args.target_seconds,slowdown_allowance=args.slowdown_allowance,execution_floor_seconds=args.execution_floor_seconds,process_overhead_seconds=args.process_overhead_seconds),
-        status='pending',cases=[],timing={'candidate_ns':[],'reference_ns':[],'order':[]},
+        status='pending',cases=[],timing={'candidate_ns':[],'reference_ns':[],'order':[],
+                                         'native_mode': timing_mode},
         python_protocol_sha256=tasks.digest(__file__),reference_adapter_sha256=tasks.digest(tasks.__file__),
         native_reference='official scripted unfused forward, checked against eager output/state',paid_calls=0)
     record['correctness_policy']='official_inputs_only'
@@ -296,7 +299,7 @@ def execute(args,hardware,reserve_run,candidate_override=None,allow_slow_candida
                         allowance=2*overhead+max(args.execution_floor_seconds,args.slowdown_allowance*reference_probe['ns']/1e9,5*measured+args.target_seconds)
                         out=base/'start'/f'sample_{sample:02d}_{side}'
                         sample_timeout = limit() if (allow_slow_candidate and side == 'candidate') else min(limit(), allowance)
-                        value=measured_native(side,'sample',case,out,args.driver,library,args.cores,sample_timeout,record['memory_limit_bytes'],args.target_seconds)
+                        value=measured_native(side,timing_mode,case,out,args.driver,library,args.cores,sample_timeout,record['memory_limit_bytes'],args.target_seconds)
                         child('compare',case,out,f'check_sample_{sample:02d}_{side}',seed)
                         record['timing'][side+'_ns'].append(value['ns'])
                 diagnostic_context={
@@ -316,7 +319,7 @@ def execute(args,hardware,reserve_run,candidate_override=None,allow_slow_candida
                 # budget is nearly exhausted, preserve an explicit unknown record.
                 if remaining >= 3.0 and Path(args.driver).is_file() and Path(library).is_file():
                     diagnostic_timeout=min(diagnostic_timeout,max(.5,(remaining-.5)/6.0))
-                    if getattr(args, "experiment_probe", False):
+                    if experiment_probe:
                         diagnostic_timeout = min(diagnostic_timeout, args.timeout)
                     record['perf']={
                         'candidate': profile_native(

@@ -213,6 +213,20 @@ def _load_result(path):
     return nested if isinstance(nested, dict) else value
 
 
+def start_result(base):
+    """Load the frozen evaluation from the coordinator or the local Harness."""
+    return _load_result(base / "start/results.json") or _load_result(base / "results.json")
+
+
+def start_source(base):
+    directory = base / "start/candidate"
+    sources = [path for path in (directory / "candidate.c", directory / "candidate.cpp")
+               if path.is_file()]
+    if len(sources) != 1:
+        raise ValueError("a frozen start requires exactly one C or C++ source")
+    return sources[0]
+
+
 def _timing_values(timing):
     """Return candidate time, reference time and reference/candidate speedup."""
     timing = timing if isinstance(timing, dict) else {}
@@ -550,7 +564,8 @@ def _evaluate_candidate(problem, args, base, evaluator, source, language, round_
         child_args = deepcopy(args)
         child_args.candidate = candidate
         child_args.runs_root = base / "candidate_runs"
-        child_args.experiment_probe = experiment
+        if experiment:
+            child_args.experiment_probe = True
 
         def reserve_candidate(root, name):
             path = reserve_run(root, name)
@@ -599,17 +614,16 @@ def run(problem, args, provider, reserve_run):
 def initial_state(problem, args, base, environment, contract):
     """Initialize search from a frozen and validated original-size start."""
     construction = json.loads((base / "start/construction.json").read_text())
-    candidate_dir = base / "start/candidate"
-    source_path = next(candidate_dir.glob("candidate.*"))
-    start_result = _load_result(base / "start" / "results.json")
-    start_timing = start_result.get("timing", {}) if isinstance(start_result, dict) else {}
+    source_path = start_source(base)
+    result = start_result(base)
+    start_timing = result.get("timing", {})
     start_candidate_ns, start_reference_ns, start_speedup = _timing_values(start_timing)
     start_source_sha256 = tasks.digest(source_path)
-    if (start_result.get("status") != "passed"
-            or start_result.get("task") != contract["task"]
-            or start_result.get("profile_id") != environment[-1]["profile_id"]
-            or start_result.get("cpus") != environment[-1]["cpus"]
-            or start_result.get("candidate", {}).get("source_sha256") != start_source_sha256
+    if (result.get("status") != "passed"
+            or result.get("task") != contract["task"]
+            or result.get("profile_id") != environment[-1]["profile_id"]
+            or result.get("cpus") != environment[-1]["cpus"]
+            or result.get("candidate", {}).get("source_sha256") != start_source_sha256
             or start_candidate_ns is None or start_speedup is None):
         raise ValueError("the frozen start must match the task, candidate and evaluation context")
     return {
@@ -628,7 +642,7 @@ def initial_state(problem, args, base, environment, contract):
         "best_relative_source_sha256": start_source_sha256,
         "selection_metric": "paired_reference_speedup",
         "diagnostics": {"start": _diagnostic_record(
-            start_result,
+            result,
             parent_source_sha256=tasks.digest(source_path)), "recent": []},
     }
 
@@ -642,7 +656,7 @@ def resume(problem, args, provider, reserve_run, base):
     contract = tasks.contract(problem)
     checkpoint = base / "loop/state.json"
     state = json.loads(checkpoint.read_text())
-    start = _load_result(base / "start/results.json")
+    start = start_result(base)
     if (state["task"] != contract["task"] or state["problem"] != problem or
             state["budget"] != args.round_budget or
             not 0 <= state["round"] <= state["budget"] or
@@ -656,7 +670,7 @@ def resume(problem, args, provider, reserve_run, base):
     for key in ("samples", "target_seconds"):
         if key in start.get("budget", {}) and getattr(args, key, None) != start["budget"][key]:
             raise ValueError("resume timing policy differs from admitted run")
-    source = next((base / "start/candidate").glob("candidate.*"))
+    source = start_source(base)
     if (tasks.digest(source) != state["start_source_sha256"] or
             KernelBenchProviderSession._digest(state["best_source_text"]) != state["best_source_sha256"]):
         raise ValueError("resume source identity differs from checkpoint")
@@ -684,7 +698,7 @@ def resume(problem, args, provider, reserve_run, base):
 
 def _run_loop(problem, args, provider, reserve_run, environment, contract, base, state, journal):
     evaluator = getattr(args, "remote_evaluator", None)
-    start_timing = _load_result(base / "start/results.json").get("timing", {})
+    start_timing = start_result(base).get("timing", {})
     start_candidate_ns, _, start_speedup = _timing_values(start_timing)
     config = getattr(args, "workflow_config", None)
     while state["round"] < state["budget"]:
@@ -740,7 +754,7 @@ def _run_loop(problem, args, provider, reserve_run, environment, contract, base,
         parent_source = state["best_source_text"]
         if decision.parent == "start":
             parent_source_sha256 = state["start_source_sha256"]
-            source_path = next((base / "start/candidate").glob("candidate.*"))
+            source_path = start_source(base)
             parent_source = source_path.read_bytes().decode()
             if KernelBenchProviderSession._digest(parent_source) != parent_source_sha256:
                 raise ValueError("selected start source SHA-256 differs from the frozen snapshot")

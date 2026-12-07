@@ -23,7 +23,7 @@ def _tokens(source, language):
 
 
 def _sources(base, state, additional):
-    frozen = next((base / "start/candidate").glob("candidate.*"))
+    frozen = workflow.start_source(base)
     paths = {state["start_source_sha256"]: frozen, **additional}
     sources = {}
     for digest, path in paths.items():

@@ -203,3 +203,11 @@ Use only route-relevant structural/diagnostic evidence; compare reuse benefits a
 4. 按需接入策略卡、扫参、记账、三类版本状态和连续两轮回退规则。
 5. 先串联手写 JSON 驱动的单轮闭环，再接入模型完成单题可配置轮数闭环，验证换算法与组合卡，再加入多线程。
 6. perf、roofline、复杂候选池和批量任务后续讨论，不阻塞简易闭环。
+
+## 七、KernelBench Experiment Agent
+
+**算子层。** 在 `bench/run_task.py --stage workflow` 上传入 `--experiment-dir experiments/local/<名称>`、`--experiment-cases` 和 `--experiment-variants`。每个对照也占用一个版本名额。Agent 可以隔离一处实现变化，比较相互依赖的组合，或从当前版本和经核对的历史源码出发探索新路线。独立的源码差异核验先确认改动，Harness 再用原题输入做正确性和两批交换顺序的计时。诊断计时重复运行 native `probe`，把每次采样控制在显式命令时限内。Supervisor 和 Planner 读取同任务、同出发版本的实验反馈，正式候选仍由 Harness 评测。
+
+**工作流层。** `--workflow-config` 提供 `v1`、`experiment-first` 和 `two-planners`。`two-planners` 让 P1 和 P2 在同一出发版本与绑定路线下各出一份提案，Supervisor 在两份可行提案中选一份交给 Coder。`bench.kernelbench.workflow_experiment` 的 `variant()` 用现有角色编排描述候选流程，`compare()` 从同一已测起点运行多种编排。已有 C/C++ 源码可先交给 `freeze_start()`，由 Harness 在原尺寸上评测并保存路线，再作为比较的共同起点。
+
+为每个比较传入显式轮数、模型请求上限、ARM 核配置和 `experiments/local/<名称>` 下的新输出目录。`comparison.json` 保存起点哈希、硬件、预算和提案依据，`results.json` 记录各流程的实际调用、tokens、完成轮数、耗时和最优候选。用这些记录选择下一轮的角色安排。要衡量 Experiment Agent 是否节省搜索，需要同时比较达到同一性能时的总调用成本。

@@ -41,7 +41,7 @@ class RemoteHarness:
         }
         if getattr(args, "clean_outputs", False):
             request["clean_outputs"] = True
-        if experiment:
+        if experiment or getattr(args, "experiment_probe", False):
             request["experiment_probe"] = True
         if preflight:
             from bench.kernelbench import kernelbench_tasks as tasks

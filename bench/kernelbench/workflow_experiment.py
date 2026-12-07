@@ -77,6 +77,29 @@ def _resolve_variant(proposal):
     return config
 
 
+def freeze_start(problem, args, source_path, algorithm, reserve_run):
+    """Admit an existing candidate on the original task before comparing workflows."""
+    source_path = Path(source_path).resolve()
+    if source_path.suffix not in {".c", ".cpp"}:
+        raise ValueError("a frozen start requires a .c or .cpp source")
+    algorithm = workflow.architector.Route.model_validate(algorithm)
+    evaluator = getattr(args, "remote_evaluator", None)
+    if evaluator is None:
+        environment = workflow.architector.environment(problem, args.hw_profile, args.cores)
+        base = kernelbench_cpu.execute(args, environment[1], reserve_run,
+                                       candidate_override=source_path, allow_slow_candidate=True)
+    else:
+        evaluator.preflight(problem, args)
+        base = evaluator.start(problem, args, reserve_run, source_path.read_bytes().decode(),
+                               source_path.suffix[1:])
+    kernelbench_cpu.save(base / "start/construction.json", {
+        "role": "existing_source", "problem": problem, "task": tasks.contract(problem)["task"],
+        "algorithm": algorithm.model_dump(), "source_sha256": tasks.digest(source_path),
+        "search_rounds_consumed": 0,
+    })
+    return base
+
+
 def compare(problem, args, provider, reserve_run, frozen_start, proposal, *, directory,
             evidence, budget, max_calls):
     """Run workflow variants under one call cap per variant and retain their evidence."""
@@ -92,7 +115,9 @@ def compare(problem, args, provider, reserve_run, frozen_start, proposal, *, dir
         agent.ExperimentBudget(cases=args.experiment_cases, variants=args.experiment_variants)
 
     directory = Path(directory).resolve()
-    if directory.parent.name != "local" or directory.parent.parent.name != "experiments":
+    local_root = next((parent for parent in directory.parents
+                       if parent.name == "local" and parent.parent.name == "experiments"), None)
+    if local_root is None:
         raise ValueError("save comparisons under experiments/local/<name>")
     environment = (workflow.architector.remote_environment if args.remote_harness
                    else workflow.architector.environment)(problem, args.hw_profile, args.cores)
@@ -102,16 +127,20 @@ def compare(problem, args, provider, reserve_run, frozen_start, proposal, *, dir
     evaluator = getattr(args, "remote_evaluator", None)
     if evaluator is not None:
         evaluator.preflight(problem, args)
+        remote_directory = (evaluator.remote_root / "experiments/local"
+                            / directory.relative_to(local_root))
 
     directory.mkdir(parents=True)
     kernelbench_cpu.save(directory / "comparison.json", {
         "task": contract, "start_source_sha256": state["start_source_sha256"],
         "start_candidate_ns": state["best_absolute_candidate_ns"],
         "start_pytorch_speedup": state["best_relative_speedup"],
+        "start_timing_mode": workflow.start_result(frozen_start)["timing"].get("native_mode", "sample"),
         "hardware": environment[-1], "round_budget": args.round_budget, "max_calls_per_variant": max_calls,
         "evaluation": {name: getattr(args, name) for name in (
             "samples", "timeout", "evaluation_seconds", "memory_limit_mib", "target_seconds",
             "slowdown_allowance", "execution_floor_seconds", "process_overhead_seconds")},
+        "timing_mode": "probe" if getattr(args, "experiment_probe", False) else "sample",
         "model": getattr(provider, "model", None),
         "reasoning_effort": getattr(provider, "reasoning_effort", None),
         "proposal": proposal.model_dump(), "evidence": evidence,
@@ -121,22 +150,21 @@ def compare(problem, args, provider, reserve_run, frozen_start, proposal, *, dir
         base = directory / f"workflow_{index:02d}"
         for part in ("start/candidate", "loop", "admission"):
             (base / part).mkdir(parents=True)
-        for rel in ("start/construction.json", "start/results.json", "start/frozen.json", "admission/state.json"):
+        for rel in ("start/construction.json", "start/frozen.json", "admission/state.json"):
             original = frozen_start / rel
             if original.exists():
                 copyfile(original, base / rel)
-        for source in (frozen_start / "start/candidate").glob("candidate.*"):
-            copyfile(source, base / "start/candidate" / source.name)
+        kernelbench_cpu.save(base / "start/results.json", workflow.start_result(frozen_start))
+        source = workflow.start_source(frozen_start)
+        copyfile(source, base / "start/candidate" / source.name)
 
         local = copy(args)
         local.workflow_config = config
         local.experiment_dir = directory / f"operator_{index:02d}"
         if evaluator is not None:
             local.remote_evaluator = copy(evaluator)
-            local.remote_evaluator.runs_root = (evaluator.remote_root / "experiments/local"
-                                                / directory.name / "workflow_runs")
-            local.experiment_remote_dir = (evaluator.remote_root / "experiments/local"
-                                           / directory.name / f"operator_{index:02d}")
+            local.remote_evaluator.runs_root = remote_directory / "workflow_runs"
+            local.experiment_remote_dir = remote_directory / f"operator_{index:02d}"
         current = workflow.initial_state(problem, local, base, environment, contract)
         attempted = 0
         tokens = 0
