@@ -67,6 +67,7 @@ def evaluate(request):
             slowdown_allowance=float(request["slowdown_allowance"]),
             execution_floor_seconds=float(request["execution_floor_seconds"]),
             process_overhead_seconds=float(request["process_overhead_seconds"]),
+            experiment_probe=bool(request.get("experiment_probe", False)),
             driver=driver, cores=cores, runs_root=Path(request["runs_root"]),
         )
         evaluation_dir = Path(request["evaluation_dir"])

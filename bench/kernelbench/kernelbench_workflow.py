@@ -352,13 +352,20 @@ def workflow_state_view(state, role):
     return view
 
 
-def _include_experiment_feedback(request, feedback, task, parent_sha256):
+def _include_experiment_feedback(request, feedback, task, parent_sha256, *, selected_parent=None):
     if feedback is None or feedback.task != task or feedback.parent_source_sha256 != parent_sha256:
         return
-    request["input"]["experiment_feedback"] = feedback.model_dump(exclude_none=True)
+    summary = feedback.model_dump(exclude_none=True)
+    if selected_parent is not None:
+        summary["cases"] = [case for case in summary["cases"] if
+                            case["case"].get("parent_source_sha256", parent_sha256) == selected_parent]
+        if not summary["cases"]:
+            return
+    request["input"]["experiment_feedback"] = summary
     request["system"] += (
         "\nUse experiment feedback as advice for the next decision. Each case has its own "
-        "workload and tested variants; an empty overrides list denotes the original workload. "
+        "source, workload and tested variants; refer to the case parent SHA when present. "
+        "An empty overrides list denotes the original workload. "
         "A result applies to the tested case and variants. Only the official Harness evaluation "
         "can confirm an improvement on the original task."
     )
@@ -388,8 +395,8 @@ history to avoid repeating an earlier plan without a new reason.""", {
     return request
 
 
-def p3_request(contract, hardware, state, decision):
-    return _request("P3", """You are P3, the independent algorithm-route selector.
+def p3_request(contract, hardware, state, decision, *, experiment_feedback=None):
+    request = _request("P3", """You are P3, the independent algorithm-route selector.
 Choose one suitable route for this fixed KernelBench task from your own knowledge and
 the supplied hardware/evidence. There is no route allow-list. Return a route name,
 applicability and reason; do not write code or change the task contract. Prefer a
@@ -404,10 +411,12 @@ route.""", {
         "optimization_history": optimization_history(state, "P3"),
         "route_control": route_control(state),
     }, architector.Route)
+    _include_experiment_feedback(request, experiment_feedback, contract["task"], state.get("best_source_sha256"))
+    return request
 
 
-def dispatch_request(contract, hardware, state, decision, route):
-    return _request("Supervisor", """You are Supervisor in the post-route stage.
+def dispatch_request(contract, hardware, state, decision, route, *, experiment_feedback=None):
+    request = _request("Supervisor", """You are Supervisor in the post-route stage.
 The Harness has bound the route selected by P3. Select P1 or P2 and one optimization
 focus for this round. Keep the bound route fixed and cite the supplied evidence; do
 not write code. The objective remains to exceed PyTorch CPU while improving effective
@@ -420,6 +429,8 @@ faster from PMU cycles alone.""", {
         "optimization_history": optimization_history(state, "Supervisor"),
         "route_control": route_control(state),
     }, SupervisorDispatch)
+    _include_experiment_feedback(request, experiment_feedback, contract["task"], state.get("best_source_sha256"))
+    return request
 
 
 def planner_request(contract, hardware, state, decision, *,
@@ -442,8 +453,9 @@ repeat a prior focus or change signature without explaining the new evidence."""
     route_schema["family"]["enum"] = [decision.route.family]
     route_schema["route_id"]["enum"] = [decision.route.route_id]
     source_sha256 = state.get("best_source_sha256")
-    if decision.parent == "best" or state.get("start_source_sha256") == source_sha256:
-        _include_experiment_feedback(request, experiment_feedback, contract["task"], source_sha256)
+    selected = state.get("start_source_sha256") if decision.parent == "start" else None
+    _include_experiment_feedback(request, experiment_feedback, contract["task"], source_sha256,
+                                 selected_parent=selected)
     return request
 
 
@@ -512,11 +524,13 @@ def _repairable_failure(failure):
 
 
 def _evaluate_candidate(problem, args, base, evaluator, source, language, round_number,
-                        reserve_run, hardware, attempt=0):
+                        reserve_run, hardware, attempt=0, *, experiment=False):
     """Evaluate one candidate and normalize failures for the bounded repair path."""
     if evaluator is not None:
         try:
-            result = evaluator.evaluate(problem, args, base, source, language, round_number, attempt=attempt)
+            options = {"experiment": True} if experiment else {}
+            result = evaluator.evaluate(problem, args, base, source, language, round_number,
+                                        attempt=attempt, **options)
         except Exception as exc:
             raise harness.StageError("remote_harness", str(exc)[:4000]) from exc
         failure = _failure_record(result)
@@ -530,6 +544,7 @@ def _evaluate_candidate(problem, args, base, evaluator, source, language, round_
         child_args = deepcopy(args)
         child_args.candidate = candidate
         child_args.runs_root = base / "candidate_runs"
+        child_args.experiment_probe = experiment
 
         def reserve_candidate(root, name):
             path = reserve_run(root, name)
@@ -537,7 +552,8 @@ def _evaluate_candidate(problem, args, base, evaluator, source, language, round_
             return path
 
         try:
-            child_base = kernelbench_cpu.execute(child_args, hardware, reserve_candidate)
+            options = {"allow_slow_candidate": True} if experiment else {}
+            child_base = kernelbench_cpu.execute(child_args, hardware, reserve_candidate, **options)
             result = _load_result(Path(child_base) / "results.json")
             return result, child_base
         except Exception as exc:
@@ -654,7 +670,17 @@ def _run_loop(problem, args, provider, reserve_run, environment, contract, base,
     start_candidate_ns, _, start_speedup = _timing_values(start_timing)
     while state["round"] < state["budget"]:
         session = KernelBenchProviderSession(provider, journal, state["round"] + 1)
-        parent_source_sha256 = state.get("best_source_sha256")
+        experiment_record = {}
+        feedback_options = {}
+        if getattr(args, "experiment_dir", None):
+            from bench.kernelbench import operator_experiment
+
+            feedback, directory = operator_experiment.run(
+                problem, args, provider, reserve_run, environment, contract, base, state)
+            experiment_record = {"experiment": str(directory)}
+            if feedback is not None:
+                feedback_options["experiment_feedback"] = feedback
+        hardware = architector._hardware(environment)
         def check_supervisor(value):
             if value.parent not in ("start", "best"):
                 raise ValueError("Supervisor parent must be start or best")
@@ -671,31 +697,44 @@ def _run_loop(problem, args, provider, reserve_run, environment, contract, base,
                 ):
                     raise ValueError("continue must retain the bound route; use switch and P3 to change it")
         decision, dmeta, draw = session.call(
-            "Supervisor", supervisor_request(contract, architector._hardware(environment), state),
+            "Supervisor", supervisor_request(contract, hardware, state, **feedback_options),
             SupervisorDecision, check=check_supervisor)
         route = decision.route or architector.Route.model_validate(state["route"])
         route_meta = None
         if decision.action == "switch":
             route, route_meta, _ = session.call(
-                "P3", p3_request(contract, architector._hardware(environment), state, decision),
+                "P3", p3_request(contract, hardware, state, decision, **feedback_options),
                 architector.Route,
                 check=lambda value: (_ for _ in ()).throw(ValueError("P3 switch must select a different route"))
                 if value.route_id == state["route"]["route_id"] else None)
             dispatch, dispatch_meta, _ = session.call(
-                "Supervisor", dispatch_request(contract, architector._hardware(environment), state, decision, route),
+                "Supervisor", dispatch_request(contract, hardware, state, decision, route, **feedback_options),
                 SupervisorDispatch, artifact_role="SupervisorDispatch")
             planner, focus = dispatch.planner, dispatch.focus
         else:
             planner, focus = decision.planner, decision.focus
             dispatch_meta = None
         round_decision = decision.model_copy(update={"planner": planner, "focus": focus, "route": route})
+        parent_source_sha256 = state["best_source_sha256"]
+        parent_source = state["best_source_text"]
+        if decision.parent == "start":
+            parent_source_sha256 = state["start_source_sha256"]
+            source_path = next((base / "start/candidate").glob("candidate.*"))
+            parent_source = source_path.read_bytes().decode()
+            if KernelBenchProviderSession._digest(parent_source) != parent_source_sha256:
+                raise ValueError("selected start source SHA-256 differs from the frozen snapshot")
+
+        def bind_parent(request):
+            request["input"]["parent_source"] = parent_source
+            return request
+
         def check_plan(value):
             if value.task != contract["task"] or value.planner != planner:
                 raise ValueError("Planner task or role differs from Supervisor")
             if value.route.route_id != route.route_id:
                 raise ValueError("Planner changed Supervisor route")
         plan, pmeta, praw = session.call(
-            planner, planner_request(contract, architector._hardware(environment), state, round_decision),
+            planner, bind_parent(planner_request(contract, hardware, state, round_decision, **feedback_options)),
             Plan, check=check_plan)
         repair_meta = None
         result = None
@@ -708,7 +747,7 @@ def _run_loop(problem, args, provider, reserve_run, environment, contract, base,
             coder = None; cmeta = None; craw = None
         else:
             coder, cmeta, craw = session.call(
-                "Coder", coder_request(contract, architector._hardware(environment), state, round_decision, plan),
+                "Coder", bind_parent(coder_request(contract, hardware, state, round_decision, plan)),
                 CoderOutput, check=lambda value: (_ for _ in ()).throw(ValueError("Coder task differs from contract"))
                 if value.task != contract["task"] else None)
             if coder.status == "blocked":
@@ -720,9 +759,8 @@ def _run_loop(problem, args, provider, reserve_run, environment, contract, base,
                     state["round"] + 1, reserve_run, environment[1], attempt=0)
                 failure = _failure_record(result)
                 if result.get("status") != "passed" and _repairable_failure(failure):
-                    repair_request = coder_repair_request(
-                        contract, architector._hardware(environment), state,
-                        round_decision, plan, coder.source, failure)
+                    repair_request = bind_parent(coder_repair_request(
+                        contract, hardware, state, round_decision, plan, coder.source, failure))
                     repaired, repair_meta, _ = session.call(
                         "Coder", repair_request, CoderOutput, artifact_role="Coder.repair_01",
                         check=lambda value: (_ for _ in ()).throw(ValueError("Coder repair task differs from contract"))
@@ -818,6 +856,7 @@ def _run_loop(problem, args, provider, reserve_run, environment, contract, base,
             }
         state["diagnostics"]["recent"].append(round_diagnostic)
         state["history"].append({"round": state["round"] + 1,
+                                 **experiment_record,
                                  "supervisor": round_decision.model_dump(), "planner": plan.model_dump(),
                                  "outcome": outcome, "performance": performance,
                                  "route_control": {"route_changed": route_changed,

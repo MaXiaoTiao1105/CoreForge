@@ -316,6 +316,8 @@ def execute(args,hardware,reserve_run,candidate_override=None,allow_slow_candida
                 # budget is nearly exhausted, preserve an explicit unknown record.
                 if remaining >= 3.0 and Path(args.driver).is_file() and Path(library).is_file():
                     diagnostic_timeout=min(diagnostic_timeout,max(.5,(remaining-.5)/6.0))
+                    if getattr(args, "experiment_probe", False):
+                        diagnostic_timeout = min(diagnostic_timeout, args.timeout)
                     record['perf']={
                         'candidate': profile_native(
                             'candidate',case,base/'start'/'perf_candidate',args.driver,library,
@@ -399,6 +401,10 @@ def main(argv=None,*,reserve_run=None):
     parser.add_argument('--process-overhead-seconds',type=float,default=2.)
     parser.add_argument('--clean-outputs',action='store_true')
     parser.add_argument('--runs-root',type=Path,default=ROOT/'runs/armv8_sve_codex')
+    parser.add_argument("--experiment-dir", type=Path,
+                        help="enable operator experiments in experiments/local/<name>")
+    parser.add_argument("--experiment-cases", type=int, help="maximum operator comparisons per round")
+    parser.add_argument("--experiment-variants", type=int, help="maximum total variants per round, including controls")
     args=parser.parse_args(argv);tasks.entry(args.kernelbench_problem)
     if args.worker:return worker(args.worker,args)
     for value in (args.timeout,args.target_seconds,args.slowdown_allowance,args.execution_floor_seconds,args.process_overhead_seconds):
@@ -427,12 +433,27 @@ def main(argv=None,*,reserve_run=None):
             raise ValueError('workflow requires the run_task.py entry point')
         if args.evaluation_seconds is None or args.round_budget < 1:
             parser.error('workflow requires positive --evaluation-seconds and --round-budget')
+        arm_runs_root = None
+        if args.experiment_dir is not None:
+            args.experiment_dir = args.experiment_dir.resolve()
+            if args.experiment_dir.parent != (ROOT / "experiments/local").resolve():
+                parser.error("--experiment-dir must be experiments/local/<name>")
+            if (args.experiment_cases or 0) < 1 or (args.experiment_variants or 0) < 2:
+                parser.error("enable experiments with explicit --experiment-cases and --experiment-variants")
+            if args.runs_root == ROOT / "runs/armv8_sve_codex":
+                args.runs_root = args.experiment_dir / "workflow_runs"
+            elif not args.runs_root.resolve().is_relative_to(args.experiment_dir):
+                parser.error("experimental --runs-root must be inside --experiment-dir")
+            arm_runs_root = (Path(args.remote_root) / "experiments/local"
+                             / args.experiment_dir.name / "workflow_runs")
+        elif args.experiment_cases is not None or args.experiment_variants is not None:
+            parser.error("experiment budgets require --experiment-dir")
         from bench.kernelbench import kernelbench_workflow as workflow
         from bench.workflow import role_context
         if args.remote_harness:
             from bench.kernelbench.remote_harness import RemoteHarness
             args.remote_evaluator = RemoteHarness(ssh_host=args.ssh_host,
-                                                  remote_root=args.remote_root)
+                                                  remote_root=args.remote_root, runs_root=arm_runs_root)
         provider = role_context.OpenAIResponses()
         return workflow.run(args.kernelbench_problem, args, provider, reserve_run)
     hardware=profile(args.hw_profile,args.cores);memory=args.memory_limit_mib*2**20

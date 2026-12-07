@@ -92,6 +92,7 @@ class VariantCheck(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     variant: ShortText
     correct: bool
+    failure: Optional[ShortText] = None
 
 
 class TimingSample(BaseModel):
@@ -193,6 +194,7 @@ class VariantImplementation(BaseModel):
     variant: ShortText
     source_sha256: SourceDigest
     observed_changes: list[ShortText] = Field(default_factory=list)
+    unexpected_changes: list[ShortText] = Field(default_factory=list)
 
 
 def _source_set(current_parent_source_sha256, allowed_parent_sources=None):
@@ -221,6 +223,9 @@ def validate_operator_proposal(proposal: ExperimentProposal, *, current_parent_s
         if parent not in allowed:
             raise ValueError("experiment parent source is stale or unavailable")
         if strict_evidence:
+            control = next(variant for variant in case.variants if variant.name == case.control)
+            if control.changes:
+                raise ValueError("the declared control must use the selected parent unchanged")
             if case.basis is None:
                 raise ValueError("experiment case must provide an evidence basis")
             missing = set(case.basis.evidence_refs) - evidence_keys
@@ -264,22 +269,26 @@ def design_request(*, task, parent_source_sha256, question, workload, hardware, 
     return {
         "role": "Experiment",
         "system": (
-            "Design the smallest set of controlled comparisons that can answer Supervisor's "
-            "question about this task. Choose controlled comparisons when isolating changes, or "
-            "exploration when a new route or historical parent should be tested. Use its workload, "
-            "hardware and previous evidence to choose "
+            "Choose experiments that could change the next optimization decision. Propose original "
+            "hypotheses, including a different algorithm, internal layout or combination with a "
+            "historical implementation. Choose controlled comparisons to isolate a change or "
+            "interaction, or exploration to test a new direction. Use workload, hardware and "
+            "previous evidence to decide "
             "how many cases are needed and which changes to try together. Cases may use the "
             "original workload (empty overrides) or vary the permitted dimensions within their "
-            "inclusive bounds. Keep the operator semantics, layout and dtype fixed. Within a "
+            "inclusive bounds. Keep the external tensor layout, ABI, operator semantics and dtype fixed. Within a "
             "case, all variants run on the same inputs and are compared with the declared control. "
-            "A variant's changes are the ordered list of edits to apply together. An empty list "
-            "uses the parent's strategy on this workload. Reuse the same edit descriptions across variants when "
+            "A variant's changes are the ordered list of edits to apply together. The control "
+            "has an empty changes list and uses the selected parent unchanged. Reuse the same edit descriptions across variants when "
             "testing their interaction. Include individual variants or subsets when needed to "
             "distinguish which changes help. Allow single edits and combinations of any length, "
             "including combinations of three or more. Charge every variant in every case "
             "against the budget. Describe the implementations for Coder without emitting source "
             "code. Every case must state an observation, expected observation, strongest alternative "
-            "and exact evidence references. Exploration may use only the supplied parent sources. "
+            "and exact top-level evidence keys. Cite relevant evidence as context when proposing an "
+            "untried idea and label the expected result as a hypothesis. Use only the supplied "
+            "parent sources and modes. Avoid repeating a prior attempt on the same source unless "
+            "the new result would resolve a specific uncertainty. "
             "Return an empty cases list with a reason if a meaningful test cannot fit."
         ),
         "input": {
@@ -383,6 +392,7 @@ def run_experiment(provider, evaluate, *, task, parent_source_sha256, question, 
 
     # Validate the whole proposal before consuming evaluation budget.
     workloads = []
+    proposed_edits = set()
     for case in proposal.cases:
         resolved = deepcopy(workload)
         for override in case.overrides:
@@ -391,6 +401,16 @@ def run_experiment(provider, evaluate, *, task, parent_source_sha256, question, 
                 raise ValueError(f"unsupported workload override: {override.name}")
             resolved[override.name] = override.value
         workloads.append(resolved)
+        if strict_contract:
+            parent = case.parent_source_sha256 or parent_source_sha256
+            for variant in case.variants:
+                if variant.name == case.control:
+                    continue
+                signature = (parent, json.dumps(resolved, sort_keys=True),
+                             tuple(change.casefold() for change in variant.changes))
+                if signature in proposed_edits:
+                    raise ValueError("proposal repeats an edit on the same parent and workload")
+                proposed_edits.add(signature)
     feedback.reason = proposal.reason
     for case, resolved in zip(proposal.cases, workloads):
         measurements = ExperimentMeasurements.model_validate(evaluate(case, resolved))

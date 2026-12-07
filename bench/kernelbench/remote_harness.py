@@ -22,7 +22,7 @@ class RemoteHarness:
         self.runs_root = Path(runs_root) if runs_root is not None else target_root
 
     def _invoke(self, problem, args, source, language, run_dir, evaluation_dir,
-                allow_slow_candidate=False, preflight=False):
+                allow_slow_candidate=False, preflight=False, experiment=False):
         task_name = f"KERNELBENCH_L1_{problem:03d}"
         request = {
             "problem": problem, "source": source, "language": language,
@@ -41,6 +41,8 @@ class RemoteHarness:
         }
         if getattr(args, "clean_outputs", False):
             request["clean_outputs"] = True
+        if experiment:
+            request["experiment_probe"] = True
         if preflight:
             from bench.kernelbench import kernelbench_tasks as tasks
             request.update(operation="preflight",
@@ -110,14 +112,18 @@ class RemoteHarness:
                                 allow_slow_candidate=True)
         return self._write_start(base, source, language, response)
 
-    def evaluate(self, problem, args, base, source, language, round_number, attempt=0):
+    def evaluate(self, problem, args, base, source, language, round_number, attempt=0,
+                 *, experiment=False):
         task_name = f"KERNELBENCH_L1_{problem:03d}"
-        remote_base = self.runs_root / task_name / base.name
+        runs_root = (self.remote_root / "experiments" / "local" / args.experiment_dir.name
+                     / "runs" if experiment else self.runs_root)
+        remote_base = runs_root / task_name / base.name
         suffix = f"_repair_{attempt:02d}" if attempt else ""
         round_name = f"round_{round_number:02d}{suffix}"
         round_dir = base / "loop" / round_name
         response = self._invoke(problem, args, source, language, remote_base,
-                                remote_base / "loop" / round_name / "harness")
+                                remote_base / "loop" / round_name / "harness",
+                                allow_slow_candidate=experiment, experiment=experiment)
         output = round_dir / "remote_evaluation.json"
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(json.dumps(response, indent=2) + "\n")
