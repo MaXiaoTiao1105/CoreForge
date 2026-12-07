@@ -405,6 +405,8 @@ def main(argv=None,*,reserve_run=None):
                         help="enable operator experiments in experiments/local/<name>")
     parser.add_argument("--experiment-cases", type=int, help="maximum operator comparisons per round")
     parser.add_argument("--experiment-variants", type=int, help="maximum total variants per round, including controls")
+    parser.add_argument("--workflow-config", choices=("v1", "experiment-first", "two-planners"),
+                        help="choose an alternative role arrangement for a workflow")
     args=parser.parse_args(argv);tasks.entry(args.kernelbench_problem)
     if args.worker:return worker(args.worker,args)
     for value in (args.timeout,args.target_seconds,args.slowdown_allowance,args.execution_floor_seconds,args.process_overhead_seconds):
@@ -449,6 +451,11 @@ def main(argv=None,*,reserve_run=None):
         elif args.experiment_cases is not None or args.experiment_variants is not None:
             parser.error("experiment budgets require --experiment-dir")
         from bench.kernelbench import kernelbench_workflow as workflow
+        if args.workflow_config is not None:
+            from bench.kernelbench.workflow_experiment import PROFILES
+            args.workflow_config = PROFILES[args.workflow_config]
+            if args.workflow_config.run_operator_experiment != (args.experiment_dir is not None):
+                parser.error("the experiment-first configuration requires --experiment-dir and its budgets")
         from bench.workflow import role_context
         if args.remote_harness:
             from bench.kernelbench.remote_harness import RemoteHarness

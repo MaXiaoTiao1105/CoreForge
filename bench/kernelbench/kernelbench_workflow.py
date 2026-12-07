@@ -35,6 +35,12 @@ class SupervisorDispatch(BaseModel):
     diagnosis: str = Field(min_length=1)
 
 
+class PlanSelection(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    planner: Literal["P1", "P2"]
+    reason: str = Field(min_length=1)
+
+
 class Plan(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     status: Literal["propose", "decline"]
@@ -131,7 +137,7 @@ class KernelBenchProviderSession:
                           "request_sha256": request_sha256, "error_type": type(exc).__name__,
                           "error": str(exc)[:1000]}
                 self.records.append(record); self._write()
-                if self.attempt >= self.max_attempts:
+                if self.attempt >= self.max_attempts or not getattr(exc, "retryable", True):
                     failure = role_context.ProviderCallError(
                         f"{role} provider/validation failed: {str(exc)[:500]}")
                     failure.retryable = getattr(exc, "retryable", True)
@@ -584,6 +590,14 @@ def run(problem, args, provider, reserve_run):
         evaluator.preflight(problem, args)
     base = architector.construct(problem, environment, provider, args, reserve_run,
                                  evaluator=evaluator)
+    state = initial_state(problem, args, base, environment, contract)
+    (base / "loop").mkdir(exist_ok=True)
+    return _run_loop(problem, args, provider, reserve_run, environment, contract,
+                     base, state, base / "loop")
+
+
+def initial_state(problem, args, base, environment, contract):
+    """Initialize search from a frozen and validated original-size start."""
     construction = json.loads((base / "start/construction.json").read_text())
     candidate_dir = base / "start/candidate"
     source_path = next(candidate_dir.glob("candidate.*"))
@@ -591,7 +605,14 @@ def run(problem, args, provider, reserve_run):
     start_timing = start_result.get("timing", {}) if isinstance(start_result, dict) else {}
     start_candidate_ns, start_reference_ns, start_speedup = _timing_values(start_timing)
     start_source_sha256 = tasks.digest(source_path)
-    state = {
+    if (start_result.get("status") != "passed"
+            or start_result.get("task") != contract["task"]
+            or start_result.get("profile_id") != environment[-1]["profile_id"]
+            or start_result.get("cpus") != environment[-1]["cpus"]
+            or start_result.get("candidate", {}).get("source_sha256") != start_source_sha256
+            or start_candidate_ns is None or start_speedup is None):
+        raise ValueError("the frozen start must match the task, candidate and evaluation context")
+    return {
         "schema_version": 1, "task": contract["task"], "problem": problem,
         "round": 0, "budget": args.round_budget,
         "start_source_sha256": start_source_sha256, "best_source_sha256": start_source_sha256,
@@ -610,9 +631,6 @@ def run(problem, args, provider, reserve_run):
             start_result,
             parent_source_sha256=tasks.digest(source_path)), "recent": []},
     }
-    (base / "loop").mkdir(exist_ok=True)
-    return _run_loop(problem, args, provider, reserve_run, environment, contract,
-                     base, state, base / "loop")
 
 
 def resume(problem, args, provider, reserve_run, base):
@@ -668,11 +686,14 @@ def _run_loop(problem, args, provider, reserve_run, environment, contract, base,
     evaluator = getattr(args, "remote_evaluator", None)
     start_timing = _load_result(base / "start/results.json").get("timing", {})
     start_candidate_ns, _, start_speedup = _timing_values(start_timing)
+    config = getattr(args, "workflow_config", None)
     while state["round"] < state["budget"]:
         session = KernelBenchProviderSession(provider, journal, state["round"] + 1)
         experiment_record = {}
         feedback_options = {}
-        if getattr(args, "experiment_dir", None):
+        experiment_enabled = (config.should_experiment(state) if config is not None
+                              else bool(getattr(args, "experiment_dir", None)))
+        if experiment_enabled:
             from bench.kernelbench import operator_experiment
 
             feedback, directory = operator_experiment.run(
@@ -728,14 +749,39 @@ def _run_loop(problem, args, provider, reserve_run, environment, contract, base,
             request["input"]["parent_source"] = parent_source
             return request
 
-        def check_plan(value):
-            if value.task != contract["task"] or value.planner != planner:
-                raise ValueError("Planner task or role differs from Supervisor")
-            if value.route.route_id != route.route_id:
-                raise ValueError("Planner changed Supervisor route")
-        plan, pmeta, praw = session.call(
-            planner, bind_parent(planner_request(contract, hardware, state, round_decision, **feedback_options)),
-            Plan, check=check_plan)
+        planners = [planner]
+        if config is not None and config.compare_planners:
+            planners.append("P2" if planner == "P1" else "P1")
+        plans = {}
+        for role in planners:
+            assignment = round_decision.model_copy(update={"planner": role})
+            request = bind_parent(planner_request(contract, hardware, state, assignment, **feedback_options))
+
+            def check_plan(value):
+                if value.task != contract["task"] or value.planner != role:
+                    raise ValueError("Planner task or role differs from the assignment")
+                if value.route.route_id != route.route_id or value.route.family != route.family:
+                    raise ValueError("Planner changed the bound route")
+
+            plans[role] = session.call(role, request, Plan, check=check_plan)
+        viable = [role for role, (result, _, _) in plans.items() if result.status == "propose"]
+        if len(viable) == 2:
+            request = _request("Supervisor",
+                "Compare the two plans on this same task and route. Choose exactly one plan "
+                "to implement. Name the more promising choice and explain why using the "
+                "supplied measurements and plans. Do not create a third plan.",
+                {"task": contract, "plans": [plans[role][0].model_dump() for role in viable],
+                 "diagnostic_feedback": diagnostic_feedback(state)}, PlanSelection)
+            _include_experiment_feedback(request, feedback_options.get("experiment_feedback"),
+                                         contract["task"], state["best_source_sha256"])
+            choice, _, _ = session.call("Supervisor", request, PlanSelection,
+                                        artifact_role="SupervisorPlanChoice")
+            planner = choice.planner
+            experiment_record["plan_selection"] = choice.model_dump()
+        elif viable:
+            planner = viable[0]
+        round_decision = round_decision.model_copy(update={"planner": planner})
+        plan, pmeta, praw = plans[planner]
         repair_meta = None
         result = None
         failure = None

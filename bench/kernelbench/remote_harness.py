@@ -115,8 +115,12 @@ class RemoteHarness:
     def evaluate(self, problem, args, base, source, language, round_number, attempt=0,
                  *, experiment=False):
         task_name = f"KERNELBENCH_L1_{problem:03d}"
-        runs_root = (self.remote_root / "experiments" / "local" / args.experiment_dir.name
-                     / "runs" if experiment else self.runs_root)
+        runs_root = self.runs_root
+        if experiment:
+            experiment_dir = getattr(args, "experiment_remote_dir", None)
+            if experiment_dir is None:
+                experiment_dir = self.remote_root / "experiments/local" / args.experiment_dir.name
+            runs_root = experiment_dir / "runs"
         remote_base = runs_root / task_name / base.name
         suffix = f"_repair_{attempt:02d}" if attempt else ""
         round_name = f"round_{round_number:02d}{suffix}"
