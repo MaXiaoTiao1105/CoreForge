@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import fcntl
-import hashlib
 import json
 import math
 import os
@@ -16,6 +15,7 @@ if not __package__:
     sys.path.insert(0, str(ROOT))
 
 from bench.kernelbench import kernelbench_tasks as tasks, kernelbench_workflow
+from bench.kernelbench import ablation
 from bench.kernelbench.remote_harness import RemoteHarness, RemoteHarnessError
 from bench.run_task import reserve_run
 from bench.workflow.role_context import OpenAIResponses, ProviderCallError
@@ -34,6 +34,9 @@ def parse_args(argv=None):
     parser.add_argument("--evaluation-seconds", type=float, required=True)
     parser.add_argument("--timeout", type=float, required=True, help="time limit for an ARM evaluation subprocess")
     parser.add_argument("--samples", type=int, default=3)
+    parser.add_argument("--opening-book", action=argparse.BooleanOptionalAction, default=True)
+    ablation.add_arguments(parser)
+    parser.add_argument("--driver-cache", type=Path, help="existing verified native ARM driver directory")
     parser.add_argument("--problems", nargs="+", type=int, help="selected L1 IDs (default: the full frozen inventory)")
     parser.add_argument("--remote-root", type=Path, default=Path(DEFAULT_ARM_ROOT))
     parser.add_argument("--ssh-host", default=DEFAULT_ARM_HOST)
@@ -95,18 +98,16 @@ def make_provider(args):
 
 def run_batch(args, provider):
     """Schedule tasks in order and persist each task result before advancing."""
-    source = hashlib.sha256()
-    for path in sorted((ROOT / "bench").rglob("*")):
-        if path.suffix in {".py", ".cpp", ".h", ".json"}:
-            source.update(f"{path.relative_to(ROOT)} {tasks.digest(path)}\n".encode())
     config = {key: getattr(args, key) for key in (
         "problems", "round_budget", "cores", "memory_limit_mib", "evaluation_seconds",
         "timeout", "samples", "ssh_host", "model", "reasoning_effort",
     )}
-    config.update(opening_book=True, source_sha256=source.hexdigest(),
+    config.update(ablation.settings(args))
+    config.update(
                   inventory_sha256=tasks.digest(tasks.INVENTORY), profile_sha256=tasks.digest(args.hw_profile),
                   task_sha256={str(problem): tasks.entry(problem)["source"]["sha256"] for problem in args.problems},
-                  remote_root=str(args.remote_root), arm_runs_root=str(args.arm_runs_root))
+                  remote_root=str(args.remote_root), arm_runs_root=str(args.arm_runs_root),
+                  driver_cache=str(args.driver_cache) if args.driver_cache else None)
 
     args.batch_dir.mkdir(parents=True, exist_ok=True)
     status_path = args.batch_dir / "status.json"
@@ -143,10 +144,10 @@ def run_batch(args, provider):
             return result
 
         evaluator = RemoteHarness(ssh_host=args.ssh_host, remote_root=args.remote_root,
-                                  runs_root=args.arm_runs_root)
+                                  runs_root=args.arm_runs_root, driver_cache=args.driver_cache)
         args.runs_root = args.batch_dir / "runs" / "global_out"
         args.remote_evaluator, args.remote_harness = evaluator, True
-        args.opening_book, args.candidate = True, None
+        args.candidate = None
         args.clean_outputs = True
         args.target_seconds, args.slowdown_allowance = .05, 50.
         args.execution_floor_seconds, args.process_overhead_seconds = .25, 2.

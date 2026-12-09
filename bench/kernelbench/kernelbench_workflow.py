@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from bench.kernelbench import kernelbench_architector as architector
 from bench.kernelbench import kernelbench_cpu
 from bench.kernelbench import kernelbench_tasks as tasks
+from bench.kernelbench import ablation
 from bench.harness import perf_harness
 from bench.workflow import role_context
 from bench.harness import run_gemm as harness
@@ -64,11 +65,15 @@ def _text(response):
 class KernelBenchProviderSession:
     """Persist role calls and retry one failed stage without repeating its prefix."""
 
-    def __init__(self, provider, loop_dir, round_number, *, max_attempts=3):
+    def __init__(self, provider, loop_dir, round_number, *, max_attempts=3,
+                 perf_feedback=True, repair_limit=None):
         self.provider = provider
         self.base = Path(loop_dir) / f"requests_round_{round_number:02d}"
         self.base.mkdir(parents=True, exist_ok=True)
-        self.max_attempts = max_attempts
+        self.max_attempts = max_attempts if repair_limit is None else 1 + 5 * repair_limit
+        self.perf_feedback = perf_feedback
+        self.repair_limit = repair_limit
+        self.stage_calls = {}
         self.attempt = 0
         self.target = None
         self.records = []
@@ -112,7 +117,14 @@ class KernelBenchProviderSession:
 
     def call(self, role, request, model, *, artifact_role=None, check=None):
         artifact_role = artifact_role or role
+        stage = "Coder" if role == "Coder" else artifact_role
+        if not self.perf_feedback:
+            request = ablation.without_perf(request)
         while True:
+            if not self.can_call(stage):
+                failure = role_context.ProviderCallError(f"{stage} repair quota exhausted")
+                failure.retryable = False
+                raise failure
             if self.attempt > 1 and not self.records:
                 self._reuse_prefix()
             request_text = json.dumps(request, ensure_ascii=False, sort_keys=True)
@@ -121,8 +133,11 @@ class KernelBenchProviderSession:
             request_path.write_text(json.dumps(request, ensure_ascii=False, indent=2) + "\n")
             started = time.monotonic()
             try:
+                self.stage_calls[stage] = self.stage_calls.get(stage, 0) + 1
                 response = self.provider(request)
                 output, metadata = _text(response)
+                response_text = output if isinstance(output, str) else json.dumps(output, ensure_ascii=False, sort_keys=True)
+                (self.target / f"{artifact_role}.response.json").write_text(response_text + "\n")
                 parsed = json.loads(output) if isinstance(output, str) else output
                 value = model.model_validate(parsed)
             except Exception as exc:
@@ -131,16 +146,14 @@ class KernelBenchProviderSession:
                           "request_sha256": request_sha256, "error_type": type(exc).__name__,
                           "error": str(exc)[:1000]}
                 self.records.append(record); self._write()
-                if self.attempt >= self.max_attempts:
+                if self.attempt >= self.max_attempts or not self.can_call(stage):
                     failure = role_context.ProviderCallError(
                         f"{role} provider/validation failed: {str(exc)[:500]}")
                     failure.retryable = getattr(exc, "retryable", True)
                     raise failure from exc
                 self._open_attempt()
                 continue
-            response_text = output if isinstance(output, str) else json.dumps(output, ensure_ascii=False, sort_keys=True)
             response_sha256 = self._digest(response_text)
-            (self.target / f"{artifact_role}.response.json").write_text(response_text + "\n")
             usage = metadata.get("usage") if isinstance(metadata, dict) else None
             record = {"role": role, "artifact_role": artifact_role, "status": "ok",
                       "reused": False, "elapsed_seconds": time.monotonic() - started,
@@ -165,7 +178,7 @@ class KernelBenchProviderSession:
                     record["error_type"] = type(exc).__name__
                     record["error"] = str(exc)[:1000]
                     self._write()
-                    if self.attempt >= self.max_attempts:
+                    if self.attempt >= self.max_attempts or not self.can_call(stage):
                         failure = role_context.ProviderCallError(
                             f"{role} contract validation failed: {str(exc)[:500]}")
                         failure.retryable = True
@@ -179,12 +192,17 @@ class KernelBenchProviderSession:
                                     "provider": record["provider"], "model": record["model"]})
             return value, metadata, output
 
+    def can_call(self, stage):
+        return (self.repair_limit is None or
+                self.stage_calls.get(stage, 0) < 1 + self.repair_limit)
+
     def summary(self):
         return {"attempt_count": self.attempt, "request_path": str(self.target.parent),
                 "provider_calls": self.calls, "prefix_reused": self.reused,
                 "provider_input_tokens": self.provider_input_tokens,
                 "provider_output_tokens": self.provider_output_tokens,
-                "usage_unknown_calls": self.usage_unknown}
+                "usage_unknown_calls": self.usage_unknown,
+                "stage_calls": self.stage_calls}
 
 
 def _request(role, system, payload, model):
@@ -346,6 +364,7 @@ def workflow_state_view(state, role):
     view.pop("history", None)
     view.pop("performance_history", None)
     view.pop("best_source_text", None)
+    view.pop("execution_config", None)
     view["start_construction"] = bound_start_view(state)
     view["history_available"] = True
     view["history_role"] = role
@@ -539,6 +558,29 @@ def _reserve(root, name):
     return out
 
 
+def _import_start(problem, args, environment, reserve_run, evaluator):
+    row, source = ablation.frozen_start(problem, args.frozen_starts)
+    route = architector.Route.model_validate(row["algorithm"])
+    if evaluator is None:
+        base = kernelbench_cpu.execute(args, environment[1], reserve_run,
+                                       candidate_override=source, allow_slow_candidate=True)
+    else:
+        base = evaluator.start(problem, args, reserve_run, source.read_text(), row["language"])
+    construction = {
+        "role": "FrozenStart", "task": row["task"], "problem": problem,
+        "algorithm": route.model_dump(), "source_sha256": row["source_sha256"],
+        "workspace_bytes": row["workspace_bytes"], "search_rounds_consumed": 0,
+        "provenance": {"baseline_run": row["baseline_run"],
+                       "manifest_sha256": tasks.digest(args.frozen_starts)},
+    }
+    (base / "start/construction.json").write_text(json.dumps(construction, indent=2) + "\n")
+    admission_path = base / "admission/state.json"
+    admission = json.loads(admission_path.read_text())
+    admission.update(start_construction=construction, initial_algorithm_route=route.model_dump())
+    admission_path.write_text(json.dumps(admission, indent=2) + "\n")
+    return base
+
+
 def run(problem, args, provider, reserve_run):
     environment = (architector.remote_environment(problem, args.hw_profile, args.cores)
                    if getattr(args, "remote_harness", False)
@@ -547,8 +589,12 @@ def run(problem, args, provider, reserve_run):
     evaluator = getattr(args, "remote_evaluator", None)
     if getattr(args, "remote_harness", False):
         evaluator.preflight(problem, args)
-    base = architector.construct(problem, environment, provider, args, reserve_run,
-                                 evaluator=evaluator)
+    execution_config = ablation.settings(args)
+    if getattr(args, "frozen_starts", None):
+        base = _import_start(problem, args, environment, reserve_run, evaluator)
+    else:
+        base = architector.construct(problem, environment, provider, args, reserve_run,
+                                     evaluator=evaluator)
     construction = json.loads((base / "start/construction.json").read_text())
     candidate_dir = base / "start/candidate"
     source_path = next(candidate_dir.glob("candidate.*"))
@@ -558,6 +604,7 @@ def run(problem, args, provider, reserve_run):
     start_source_sha256 = tasks.digest(source_path)
     state = {
         "schema_version": 1, "task": contract["task"], "problem": problem,
+        "execution_config": execution_config,
         "round": 0, "budget": args.round_budget,
         "start_source_sha256": start_source_sha256, "best_source_sha256": start_source_sha256,
         "best_source_text": source_path.read_text(), "start_construction": construction,
@@ -576,6 +623,11 @@ def run(problem, args, provider, reserve_run):
             parent_source_sha256=tasks.digest(source_path)), "recent": []},
     }
     (base / "loop").mkdir(exist_ok=True)
+    (base / "run_config.json").write_text(json.dumps({
+        "execution": execution_config, "round_budget": args.round_budget,
+        "start_source_sha256": start_source_sha256,
+    }, indent=2) + "\n")
+    (base / "loop/state.json").write_text(json.dumps(state, indent=2) + "\n")
     return _run_loop(problem, args, provider, reserve_run, environment, contract,
                      base, state, base / "loop")
 
@@ -589,6 +641,8 @@ def resume(problem, args, provider, reserve_run, base):
     contract = tasks.contract(problem)
     checkpoint = base / "loop/state.json"
     state = json.loads(checkpoint.read_text())
+    if state.get("execution_config", ablation.settings(args)) != ablation.settings(args):
+        raise ValueError("resume code or experiment configuration differs")
     start = _load_result(base / "start/results.json")
     if (state["task"] != contract["task"] or state["problem"] != problem or
             state["budget"] != args.round_budget or
@@ -634,7 +688,10 @@ def _run_loop(problem, args, provider, reserve_run, environment, contract, base,
     start_timing = _load_result(base / "start/results.json").get("timing", {})
     start_candidate_ns, _, start_speedup = _timing_values(start_timing)
     while state["round"] < state["budget"]:
-        session = KernelBenchProviderSession(provider, journal, state["round"] + 1)
+        session = KernelBenchProviderSession(
+            provider, journal, state["round"] + 1,
+            perf_feedback=getattr(args, "perf_feedback", True),
+            repair_limit=getattr(args, "role_repair_limit", None))
         parent_source_sha256 = state.get("best_source_sha256")
         def check_supervisor(value):
             if value.parent not in ("start", "best"):
@@ -651,9 +708,21 @@ def _run_loop(problem, args, provider, reserve_run, environment, contract, base,
                     getattr(value.route, key) != state["route"][key] for key in ("family", "route_id")
                 ):
                     raise ValueError("continue must retain the bound route; use switch and P3 to change it")
-        decision, dmeta, draw = session.call(
-            "Supervisor", supervisor_request(contract, architector._hardware(environment), state),
-            SupervisorDecision, check=check_supervisor)
+        fixed = getattr(args, "supervisor_policy", "adaptive") == "fixed"
+        if fixed:
+            dispatch_value = ablation.fixed_dispatch(state["round"] + 1)
+            switching = bool(state.get("must_switch_route"))
+            decision = SupervisorDecision(
+                parent="best", action="switch" if switching else "continue",
+                planner=None if switching else dispatch_value["planner"],
+                focus=None if switching else dispatch_value["focus"],
+                diagnosis=dispatch_value["diagnosis"])
+            dmeta = {"mode": "fixed", "policy": "alternate_p1_p2_v1"}
+            check_supervisor(decision)
+        else:
+            decision, dmeta, _ = session.call(
+                "Supervisor", supervisor_request(contract, architector._hardware(environment), state),
+                SupervisorDecision, check=check_supervisor)
         route = decision.route or architector.Route.model_validate(state["route"])
         route_meta = None
         if decision.action == "switch":
@@ -662,9 +731,13 @@ def _run_loop(problem, args, provider, reserve_run, environment, contract, base,
                 architector.Route,
                 check=lambda value: (_ for _ in ()).throw(ValueError("P3 switch must select a different route"))
                 if value.route_id == state["route"]["route_id"] else None)
-            dispatch, dispatch_meta, _ = session.call(
-                "Supervisor", dispatch_request(contract, architector._hardware(environment), state, decision, route),
-                SupervisorDispatch, artifact_role="SupervisorDispatch")
+            if fixed:
+                dispatch = SupervisorDispatch.model_validate(dispatch_value)
+                dispatch_meta = dmeta
+            else:
+                dispatch, dispatch_meta, _ = session.call(
+                    "Supervisor", dispatch_request(contract, architector._hardware(environment), state, decision, route),
+                    SupervisorDispatch, artifact_role="SupervisorDispatch")
             planner, focus = dispatch.planner, dispatch.focus
         else:
             planner, focus = decision.planner, decision.focus
@@ -700,7 +773,8 @@ def _run_loop(problem, args, provider, reserve_run, environment, contract, base,
                     problem, args, base, evaluator, coder.source, coder.language,
                     state["round"] + 1, reserve_run, environment[1], attempt=0)
                 failure = _failure_record(result)
-                if result.get("status") != "passed" and _repairable_failure(failure):
+                if (result.get("status") != "passed" and _repairable_failure(failure)
+                        and session.can_call("Coder")):
                     repair_request = coder_repair_request(
                         contract, architector._hardware(environment), state,
                         round_decision, plan, coder.source, failure)
