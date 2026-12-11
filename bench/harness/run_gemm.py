@@ -29,6 +29,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[2]
 from bench.harness import perf_harness
 from bench.harness import candidate_policy
+from bench.harness.diagnostics import compact_error
 from bench.harness import bench as candidate_bench  # noqa: E402
 
 N_CORRECT = 5
@@ -152,7 +153,7 @@ def check_candidate_symbols(library, timeout):
                          timeout=timeout, stage="compile")
     Path(library).with_suffix(".external_symbols.log").write_text(result.stdout + result.stderr)
     if result.returncode:
-        raise StageError("compile", "candidate external-symbol inspection failed: " + result.stderr[-1000:])
+        raise StageError("compile", "candidate external-symbol inspection failed: " + compact_error(result.stderr))
     try:
         candidate_policy.check_symbols(result.stdout)
     except ValueError as exc:
@@ -253,7 +254,7 @@ def build_native_driver(directory: Path, profile: dict, torch, task=None, timeou
     (directory / "driver_compile.stderr.log").write_text(built.stderr)
     (directory / "driver_compile.command.json").write_text(json.dumps(command))
     if built.returncode:
-        raise StageError("driver_compile", (built.stderr or built.stdout or "driver build failed")[-2000:])
+        raise StageError("driver_compile", compact_error(built.stderr or built.stdout or "driver build failed"))
     return binary
 
 
@@ -326,7 +327,7 @@ def native_run(binary: Path, side: str, mode: str, input_dir: Path, output_dir: 
                          timeout=timeout, env=THREAD_ENV, stage=stage)
     if result.returncode:
         raise StageError(stage, f"process_exit={result.returncode}: " +
-                         (result.stderr or result.stdout or "native process failed")[-2000:])
+                         compact_error(result.stderr or result.stdout or "native process failed"))
     parse_runtime(result.stdout, stage=stage)
     return result.stdout
 
@@ -431,7 +432,7 @@ def evaluate_variant(task, variant, index, *, work_dir: Path, candidate: Path,
     (work_dir / "compile.stderr.log").write_text(built.stderr)
     (work_dir / "compile.stdout.log").write_text(built.stdout)
     if built.returncode:
-        raise StageError("compile", (built.stderr or built.stdout or "compiler failed")[-2000:])
+        raise StageError("compile", compact_error(built.stderr or built.stdout or "compiler failed"))
     symbols = check_candidate_symbols(library, limit("compile"))
     record["compile"] = {"ok": True, "flags": fixed_flags}
     record["implementation"] = {"policy": "handwritten", "external_symbols": symbols}

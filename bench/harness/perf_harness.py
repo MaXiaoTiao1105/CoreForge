@@ -8,6 +8,7 @@ import signal
 import shutil
 import statistics
 import subprocess
+from bench.harness.diagnostics import compact_error
 from typing import Any
 
 # Small portable set, verified individually on the target. Generic cache-misses
@@ -34,7 +35,7 @@ def parse_stat(stderr):
         quality[event] = {"running_percent": running,
                           "status": "usable" if events[event] is not None and running is not None and running >= 99.0 else "unknown"}
     if not events:
-        return {"status": "unknown", "reason": stderr.strip()[-500:] or "perf emitted no counters"}
+        return {"status": "unknown", "reason": compact_error(stderr.strip()) or "perf emitted no counters"}
     return {"status": "ok", "events": events, "quality": quality}
 
 def collect(command, *, timeout, env=None, context=None, source_sha256=None):
@@ -77,7 +78,7 @@ def collect(command, *, timeout, env=None, context=None, source_sha256=None):
             marker = re.search(r"PERF_REGION iterations=(\d+) warmups=3", completed.stdout)
             if completed.returncode or marker is None or int(marker[1]) != 8:
                 return {**base, "status": "unknown", "reason": "region collection failed", "returncode": completed.returncode,
-                        "detail": (completed.stderr + completed.stdout)[-1000:]}
+                        "detail": compact_error(completed.stderr + completed.stdout)}
             samples.append(parsed)
         except (subprocess.TimeoutExpired, OSError) as exc:
             return {**base, "status": "unknown", "reason": f"region collection failed: {type(exc).__name__}"}

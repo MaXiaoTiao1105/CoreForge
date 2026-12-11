@@ -20,6 +20,7 @@ import time
 
 from bench.kernelbench import kernelbench_tasks as tasks
 from bench.harness import run_gemm as harness
+from bench.harness.diagnostics import compact_error
 from bench.harness import perf_harness
 
 ROOT=tasks.ROOT
@@ -71,7 +72,8 @@ def spawn(command,directory,timeout,memory_bytes,cores=None):
     (directory/'stdout.log').write_text(stdout);(directory/'stderr.log').write_text(stderr)
     save(directory/'process.json',record)
     if record['status']!='passed':
-        raise harness.StageError(record['status'],f"{command[0]}: "+((stderr[-1800:] or f"process_exit={child.returncode}") if record['status']!='timeout' else f"exceeded {timeout:g}s"))
+        detail = compact_error(stderr) or f"process_exit={child.returncode}"
+        raise harness.StageError(record['status'], f"{command[0]}: " + (detail if record['status'] != 'timeout' else f"exceeded {timeout:g}s: {detail}"))
     return stdout,record
 
 
@@ -186,6 +188,7 @@ def compare_arrays(actual,expected,spec,*,exact=False):
     dtype={'float32':np.float32,'int64':np.int64,'bool':np.uint8}[spec['dtype']]
     left=np.memmap(actual,mode='r',dtype=dtype);right=np.memmap(expected,mode='r',dtype=dtype)
     max_error=0.
+    failed = False
     for first in range(0,left.size,2**20):
         a,b=left[first:first+2**20],right[first:first+2**20]
         if spec['dtype']=='bool' and (np.any(a>1) or np.any(b>1)):raise ValueError('invalid boolean representation')
@@ -194,7 +197,36 @@ def compare_arrays(actual,expected,spec,*,exact=False):
             valid=np.allclose(a,b,rtol=1e-4,atol=1e-4,equal_nan=False)
             finite=np.isfinite(a)&np.isfinite(b)
             if finite.any():max_error=max(max_error,float(np.max(np.abs(a[finite]-b[finite]))))
-        if not valid:raise ValueError(f"{spec['name']} differs from official eager reference (max_abs_err={max_error:g})")
+        failed = failed or not valid
+    if failed:
+        # Keep the normal passing path unchanged; only failures pay for this
+        # full census and coordinate reconstruction.
+        shape = tuple(int(dim) for dim in spec.get('shape', [left.size]))
+        mismatch_count = 0
+        nonfinite_count = 0
+        first_bad = None
+        interior_bad = 0
+        shape_array = np.asarray(shape)
+        for first in range(0,left.size,2**20):
+            a,b=left[first:first+2**20],right[first:first+2**20]
+            bad = (a != b) if exact or spec['dtype']!='float32' else ~np.isclose(a,b,rtol=1e-4,atol=1e-4,equal_nan=False)
+            indices = np.flatnonzero(bad)
+            mismatch_count += int(indices.size)
+            nonfinite_count += int(np.count_nonzero(~np.isfinite(a) | ~np.isfinite(b)))
+            if indices.size:
+                if first_bad is None:
+                    index = int(indices[0])
+                    first_bad = (first + index, a[index].item(), b[index].item())
+                coords = np.stack(np.unravel_index(first + indices, shape), axis=1)
+                interior_bad += int(np.count_nonzero(np.all((coords > 0) & (coords < shape_array - 1), axis=1)))
+        coord = tuple(int(value) for value in (np.unravel_index(first_bad[0], shape) if first_bad is not None else ()))
+        boundary = 'border-only' if interior_bad == 0 else 'interior'
+        total = left.size
+        raise ValueError(
+            f"{spec['name']} differs from official eager reference (max_abs_err={max_error:g}; "
+            f"mismatch_count={mismatch_count}/{total} ({mismatch_count / total:.3g}); "
+            f"nonfinite_count={nonfinite_count}; first_bad_coord={tuple(coord)} "
+            f"got={first_bad[1]:g} expected={first_bad[2]:g}; {boundary})")
     return max_error
 
 

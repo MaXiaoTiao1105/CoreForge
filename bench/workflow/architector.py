@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from bench.harness import accept
 from bench.workflow import algorithm_routes
 from bench.harness import operator_preflight
+from bench.harness.diagnostics import compact_error
 from bench.workflow import role_context
 
 harness = accept.harness
@@ -174,7 +175,7 @@ class NativeEvaluator:
                 (directory / "compile.stderr.log").write_text(built.stderr)
                 (directory / "compile.stdout.log").write_text(built.stdout)
                 if built.returncode:
-                    raise harness.StageError("compile", built.stderr[-2000:])
+                    raise harness.StageError("compile", compact_error(built.stderr or built.stdout))
                 harness.check_candidate_symbols(library, self.budget.timeout("compile"))
                 stdout = harness.native_run(self.binary, "candidate", "probe", self.data, self.data, task.SHAPES,
                     library, self.cores, self.budget.timeout("runtime"), "runtime", task)

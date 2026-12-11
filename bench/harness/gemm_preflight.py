@@ -8,6 +8,7 @@ import time
 
 import numpy as np
 from bench.harness import run_gemm as harness
+from bench.harness.diagnostics import compact_error
 
 
 # ctypes lives only in the child, so a bad candidate cannot kill the controller.
@@ -50,7 +51,7 @@ def check(source_text, environment, directory, timeout):
             (directory / (stage + '.stdout.log')).write_text(result.stdout)
             (directory / (stage + '.stderr.log')).write_text(result.stderr)
             if result.returncode:
-                reason = (result.stderr or result.stdout or 'process failed')[-2000:]
+                reason = compact_error(result.stderr or result.stdout or 'process failed')
                 if stage == 'smoke':
                     stage = 'abi' if 'undefined symbol: gemm_f32' in reason else 'runtime'
                 raise harness.StageError(stage, reason)
