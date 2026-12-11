@@ -1,7 +1,6 @@
 import tempfile
 import unittest
 from pathlib import Path
-import subprocess
 import sys
 import shutil
 
@@ -70,6 +69,38 @@ class DiagnosticsTests(unittest.TestCase):
             compare_arrays(left, right, spec)
         ok_left, ok_right, ok_spec = self.write_pair(np.zeros(27), np.zeros(27), (3, 3, 3))
         self.assertEqual(compare_arrays(ok_left, ok_right, ok_spec), 0.0)
+
+    def test_degenerate_batch_dimension_does_not_hide_interior(self):
+        actual = np.zeros((1, 4, 5, 5), dtype=np.float32)
+        expected = actual.copy()
+        expected[0, 2, 2, 2] = 1
+        left, right, spec = self.write_pair(actual, expected, actual.shape)
+        with self.assertRaisesRegex(ValueError, r"first_bad_coord=\(0, 2, 2, 2\).*interior"):
+            compare_arrays(left, right, spec)
+
+    def test_degenerate_batch_dimension_with_spatial_edges_is_border_only(self):
+        actual = np.zeros((1, 4, 5, 5), dtype=np.float32)
+        expected = actual.copy()
+        expected[0, 2, 0, 2] = 1
+        expected[0, 1, 4, 3] = 1
+        left, right, spec = self.write_pair(actual, expected, actual.shape)
+        with self.assertRaisesRegex(ValueError, r"mismatch_count=2/100 .*border-only"):
+            compare_arrays(left, right, spec)
+
+    def test_all_short_dimensions_are_no_interior(self):
+        actual = np.zeros((1, 2, 2, 2), dtype=np.float32)
+        expected = actual.copy()
+        expected[0, 1, 1, 1] = 1
+        left, right, spec = self.write_pair(actual, expected, actual.shape)
+        with self.assertRaisesRegex(ValueError, r"first_bad_coord=\(0, 1, 1, 1\).*no-interior"):
+            compare_arrays(left, right, spec)
+
+    def test_all_nonfinite_mismatch_reports_nan_max_error(self):
+        actual = np.full((2, 2), np.nan, dtype=np.float32)
+        expected = np.zeros_like(actual)
+        left, right, spec = self.write_pair(actual, expected, actual.shape)
+        with self.assertRaisesRegex(ValueError, r"max_abs_err=nan"):
+            compare_arrays(left, right, spec)
 
 
 if __name__ == "__main__":

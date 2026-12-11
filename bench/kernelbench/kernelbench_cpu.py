@@ -206,21 +206,36 @@ def compare_arrays(actual,expected,spec,*,exact=False):
         nonfinite_count = 0
         first_bad = None
         interior_bad = 0
+        finite_mismatch_seen = False
         shape_array = np.asarray(shape)
+        interior_dims = tuple(index for index, dim in enumerate(shape) if dim > 2)
         for first in range(0,left.size,2**20):
             a,b=left[first:first+2**20],right[first:first+2**20]
             bad = (a != b) if exact or spec['dtype']!='float32' else ~np.isclose(a,b,rtol=1e-4,atol=1e-4,equal_nan=False)
             indices = np.flatnonzero(bad)
             mismatch_count += int(indices.size)
             nonfinite_count += int(np.count_nonzero(~np.isfinite(a) | ~np.isfinite(b)))
+            if spec['dtype'] == 'float32':
+                finite_bad = np.isfinite(a) & np.isfinite(b) & bad
+                if finite_bad.any():
+                    finite_mismatch_seen = True
             if indices.size:
                 if first_bad is None:
                     index = int(indices[0])
                     first_bad = (first + index, a[index].item(), b[index].item())
                 coords = np.stack(np.unravel_index(first + indices, shape), axis=1)
-                interior_bad += int(np.count_nonzero(np.all((coords > 0) & (coords < shape_array - 1), axis=1)))
+                if interior_dims:
+                    interior_coords = coords[:, interior_dims]
+                    interior_shape = shape_array[list(interior_dims)]
+                    interior_bad += int(np.count_nonzero(
+                        np.all((interior_coords > 0) & (interior_coords < interior_shape - 1), axis=1)))
         coord = tuple(int(value) for value in (np.unravel_index(first_bad[0], shape) if first_bad is not None else ()))
-        boundary = 'border-only' if interior_bad == 0 else 'interior'
+        if not interior_dims:
+            boundary = 'no-interior'
+        else:
+            boundary = 'border-only' if interior_bad == 0 else 'interior'
+        if nonfinite_count and not finite_mismatch_seen:
+            max_error = float('nan')
         total = left.size
         raise ValueError(
             f"{spec['name']} differs from official eager reference (max_abs_err={max_error:g}; "
