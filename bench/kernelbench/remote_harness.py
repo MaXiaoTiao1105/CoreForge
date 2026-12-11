@@ -6,6 +6,7 @@ import hashlib
 import json
 from pathlib import Path
 import subprocess
+from bench.harness.diagnostics import compact_error
 
 
 class RemoteHarnessError(RuntimeError):
@@ -58,7 +59,7 @@ class RemoteHarness:
             raise RemoteHarnessError(
                 f"remote worker exceeded coordinator timeout {outer_timeout:g}s") from exc
         if completed.returncode:
-            raise RemoteHarnessError(f"remote worker failed: {completed.stderr[-2000:]}")
+            raise RemoteHarnessError(f"remote worker failed: {compact_error(completed.stderr)}")
         try:
             response = json.loads(completed.stdout.strip().splitlines()[-1])
         except (IndexError, json.JSONDecodeError) as exc:

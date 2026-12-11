@@ -36,6 +36,7 @@ import statistics
 import subprocess
 
 import numpy as np
+from bench.harness.diagnostics import compact_error
 
 # 首个 GEMM 起点不依赖 OpenMP；需要 OpenMP 的候选由后续编译配置显式接入。
 # 这样在 macOS 自带 clang（通常没有 libomp）上仍可做接口烟测，ARM 目标
@@ -237,7 +238,7 @@ def main():
         comp = run_cmd(f"gcc {' '.join(flags)} -std=c11 {cand_path} "
                        f"{driver_path} -o {bin_path} -lm")
         if comp.returncode != 0:
-            vres["compile_error"] = comp.stderr[-2000:]
+            vres["compile_error"] = compact_error(comp.stderr)
             result["variants"].append(vres)
             ok_all = False
             continue
@@ -302,7 +303,7 @@ def main():
                         env={"OMP_NUM_THREADS": "1"})
             m = re.search(r"BENCH_RESULT ns_per_iter=([\d.]+)", r.stdout)
             if not m:
-                vres["time_error"] = (r.stderr or r.stdout)[-500:]
+                vres["time_error"] = compact_error(r.stderr or r.stdout)
             else:
                 ns = float(m.group(1))
                 gflops = task.FLOPS(variant) / (ns * 1e-9) / 1e9

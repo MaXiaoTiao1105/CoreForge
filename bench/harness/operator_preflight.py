@@ -7,6 +7,7 @@ import sys
 import time
 import numpy as np
 from bench.harness import run_gemm as harness
+from bench.harness.diagnostics import compact_error
 
 
 WORKER = r'''import ctypes,sys,resource
@@ -54,7 +55,7 @@ def check(source_text, environment, directory, timeout, timeout_for=None):
             (directory / (stage + ".stdout.log")).write_text(result.stdout)
             (directory / (stage + ".stderr.log")).write_text(result.stderr)
             if result.returncode:
-                raise harness.StageError(stage, (result.stderr or result.stdout or "process failed")[-2000:])
+                raise harness.StageError(stage, compact_error(result.stderr or result.stdout or "process failed"))
         finally:
             entry["elapsed_seconds"] = time.monotonic() - start
 
