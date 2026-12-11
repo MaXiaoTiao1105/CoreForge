@@ -257,6 +257,37 @@ class AblationTests(unittest.TestCase):
         self.assertEqual(failed["recent"][0]["perf"], {"status": "unknown", "reason": "candidate blocked"})
         self.assertEqual(failed["recent"][0]["pmu_comparison"], {"status": "unknown", "reason": "no candidate"})
 
+    def test_failed_attempt_delta_and_binary_xray_are_visible(self):
+        route = {"family": "fixture", "route_id": "fixture", "reason": "r", "applicability": "a"}
+        state = {"task": "KERNELBENCH_L1_006", "problem": 6, "round": 1, "budget": 4,
+                 "route": route, "no_improvement_streak": 1, "must_switch_route": False,
+                 "start_source_sha256": "0" * 64, "best_source_sha256": "0" * 64,
+                 "best_source_text": "int coreforge_kernel() { return 1; }",
+                 "start_construction": {"source_sha256": "0" * 64}, "history": [],
+                 "diagnostics": {"start": {"status": "unknown", "reason": "missing"}, "recent": []},
+                 "last_attempt_delta": {"outcome": "invalid_candidate", "performance": "not_faster",
+                                        "diff": "@@ -1 +1 @@\n-int coreforge_kernel() { return 1; }\n+int coreforge_kernel() { return 2; }\n",
+                                        "failure": {"stage": "runtime", "reason": "slower"}},
+                 "hardware_limits_anchor": {"cache_capacity": {"L1": "64K"}, "vector_peak": "unknown"}}
+        contract = {"task": state["task"], "problem": state["problem"]}
+        hardware = {"role": "Supervisor", "target": "armv8_sve_codex", "runtime": {"threads": 1}}
+        route_model = workflow.architector.Route.model_validate(route)
+        decision = workflow.SupervisorDecision(parent="best", action="continue", planner="P1",
+                                               focus="focus", route=route_model, diagnosis="d")
+        plan = workflow.Plan(status="propose", task=state["task"], planner="P1", route=route_model,
+                             focus="focus", changes=["tile"], reason="r")
+        supervisor = workflow.supervisor_request(contract, hardware, state)["input"]
+        planner = workflow.planner_request(contract, hardware, state, decision)["input"]
+        self.assertIn("return 1", supervisor["best_source_view"]["source"])
+        self.assertIn("return 1", planner["parent_source"])
+        self.assertIn("return 2", supervisor["last_attempt_delta"]["diff"])
+        self.assertIn("slower", planner["last_attempt_delta"]["failure"]["reason"])
+        record = workflow._diagnostic_record({"candidate": {"source_sha256": "1" * 64,
+            "binary_xray": {"status": "ok", "hot_loop_fmla": 12, "hot_loop_spills": 3}},
+            "timing": {}, "perf": {"status": "unknown", "reason": "not run"}},
+            parent_source_sha256="0" * 64)
+        self.assertEqual(record["binary_xray"]["hot_loop_spills"], 3)
+
 
 if __name__ == "__main__":
     unittest.main()

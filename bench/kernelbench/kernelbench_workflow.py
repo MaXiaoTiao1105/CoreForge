@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 from copy import deepcopy
+import difflib
 import json
 from pathlib import Path
+import re
 import tempfile
 import time
 from typing import Literal, Optional
@@ -268,13 +270,68 @@ def _diagnostic_record(result, *, parent_source_sha256=None):
             "candidate_over_reference": None,
             "interpretation": "Missing timing medians cannot support a faster or slower claim.",
         }
+    binary_xray = candidate.get("binary_xray", {"status": "unknown", "reason": "not available"})
     return {
         "parent_source_sha256": parent_source_sha256,
         "candidate_source_sha256": candidate.get("source_sha256"),
         "timing_comparison": timing_comparison,
         "perf": perf,
         "comparison": result.get("perf_comparison", {"status": "unknown", "reason": "no PMU comparison"}),
+        "binary_xray": binary_xray,
     }
+
+
+def _hardware_limits_anchor(hardware):
+    memory = hardware.get("memory", {}) if isinstance(hardware, dict) else {}
+    caches = memory.get("caches") or []
+    levels = {}
+    for cache in caches:
+        if not isinstance(cache, dict):
+            continue
+        level, size = cache.get("level"), cache.get("size")
+        if level is not None and size is not None:
+            levels[f"L{level}"] = size
+    isa = hardware.get("isa", {}) if isinstance(hardware, dict) else {}
+    vector = (isa.get("vector_peak") or isa.get("sve_vector_bits") or
+              isa.get("vector_bits") or isa.get("sve") or "unknown")
+    return {"cache_capacity": {key: levels[key] for key in sorted(levels) if key in {"L1", "L2"}},
+            "vector_peak": vector}
+
+
+def _best_source_view(source, limit=6000):
+    if not isinstance(source, str):
+        return {"status": "unknown"}
+    if len(source) <= limit:
+        return {"status": "complete", "source": source}
+    match = re.search(r"(?:extern \"C\"\s+)?(?:int|void|float|double)\s+coreforge_kernel\b", source)
+    if match:
+        start = match.start()
+        depth = 0
+        end = len(source)
+        opened = False
+        for index in range(source.find("{", start), len(source)):
+            if source[index] == "{":
+                depth += 1; opened = True
+            elif source[index] == "}" and opened:
+                depth -= 1
+                if depth == 0:
+                    end = index + 1
+                    break
+        core = source[start:end]
+        if len(core) <= limit:
+            return {"status": "core_function", "source": core}
+        return {"status": "core_function_truncated", "source": core[:limit], "truncated": True}
+    return {"status": "truncated", "source": source[:limit], "truncated": True}
+
+
+def _attempt_delta(parent_source, candidate_source, *, outcome, performance, failure=None):
+    if not candidate_source or candidate_source == parent_source:
+        diff = ""
+    else:
+        diff = "".join(difflib.unified_diff(parent_source.splitlines(True), candidate_source.splitlines(True),
+                                             fromfile="parent_source", tofile="last_attempt"))[:2500]
+    return {"outcome": outcome, "performance": performance, "diff": diff,
+            "failure": deepcopy(failure) if failure else None}
 
 
 DIAGNOSTIC_RULES = {
@@ -370,6 +427,15 @@ def _compact_pmu_comparison(comparison):
     return result
 
 
+def _compact_binary_xray(xray):
+    if not isinstance(xray, dict):
+        return {"status": "unknown"}
+    result = {key: deepcopy(xray[key]) for key in (
+        "status", "hot_loop_fmla", "hot_loop_spills", "hot_loop_z_spills",
+        "hot_loop_p_spills", "reason") if key in xray}
+    return result or {"status": "unknown"}
+
+
 def _compact_diagnostic(record, aliases):
     if not isinstance(record, dict):
         return record
@@ -386,6 +452,7 @@ def _compact_diagnostic(record, aliases):
         "timing_comparison": _compact_timing(record.get("timing_comparison")),
         "perf": compact_perf,
         "pmu_comparison": _compact_pmu_comparison(record.get("comparison", {"status": "unknown"})),
+        "binary_xray": _compact_binary_xray(record.get("binary_xray")),
     }
     if record.get("failure") is not None:
         result["failure"] = deepcopy(record["failure"])
@@ -398,6 +465,7 @@ def diagnostic_feedback(state):
     return {
         "rules": deepcopy(DIAGNOSTIC_RULES),
         "source_versions": _source_version_view(aliases),
+        "hardware_limits_anchor": deepcopy(state.get("hardware_limits_anchor", {})),
         "start": _compact_diagnostic(diagnostics.get("start", {
             "status": "unknown", "reason": "start diagnostics unavailable"}), aliases),
         "recent": [_compact_diagnostic(item, aliases) for item in diagnostics.get("recent", [])[-3:]],
@@ -502,6 +570,8 @@ history to avoid repeating an earlier plan without a new reason.""", {
         "diagnostic_feedback": diagnostic_feedback(state),
         "optimization_history": optimization_history(state, "Supervisor"),
         "route_control": route_control(state),
+        "best_source_view": _best_source_view(state.get("best_source_text")),
+        "last_attempt_delta": deepcopy(state.get("last_attempt_delta")),
     }, SupervisorDecision)
 
 
@@ -520,6 +590,8 @@ route.""", {
         "diagnostic_feedback": diagnostic_feedback(state),
         "optimization_history": optimization_history(state, "P3"),
         "route_control": route_control(state),
+        "best_source_view": _best_source_view(state.get("best_source_text")),
+        "last_attempt_delta": deepcopy(state.get("last_attempt_delta")),
     }, architector.Route)
 
 
@@ -536,6 +608,8 @@ faster from PMU cycles alone.""", {
         "diagnostic_feedback": diagnostic_feedback(state),
         "optimization_history": optimization_history(state, "Supervisor"),
         "route_control": route_control(state),
+        "best_source_view": _best_source_view(state.get("best_source_text")),
+        "last_attempt_delta": deepcopy(state.get("last_attempt_delta")),
     }, SupervisorDispatch)
 
 
@@ -553,6 +627,7 @@ repeat a prior focus or change signature without explaining the new evidence."""
         "diagnostic_feedback": diagnostic_feedback(state),
         "optimization_history": optimization_history(state, decision.planner),
         "route_control": route_control(state),
+        "last_attempt_delta": deepcopy(state.get("last_attempt_delta")),
     }, Plan)
     route_schema = request["output_schema"]["$defs"]["Route"]["properties"]
     route_schema["family"]["enum"] = [decision.route.family]
@@ -576,6 +651,7 @@ one source file or blocked. The full parent source is supplied only here.""", {
         "diagnostic_feedback": diagnostic_feedback(state),
         "optimization_history": optimization_history(state, "Coder"),
         "route_control": route_control(state),
+        "last_attempt_delta": deepcopy(state.get("last_attempt_delta")),
     }, CoderOutput)
 
 
@@ -731,6 +807,8 @@ def run(problem, args, provider, reserve_run):
         "best_relative_reference_ns": start_reference_ns,
         "best_relative_source_sha256": start_source_sha256,
         "selection_metric": "paired_reference_speedup",
+        "hardware_limits_anchor": _hardware_limits_anchor(_model_hardware(environment)),
+        "last_attempt_delta": None,
         "diagnostics": {"start": _diagnostic_record(
             start_result,
             parent_source_sha256=tasks.digest(source_path)), "recent": []},
@@ -806,6 +884,7 @@ def _run_loop(problem, args, provider, reserve_run, environment, contract, base,
             perf_feedback=getattr(args, "perf_feedback", True),
             repair_limit=getattr(args, "role_repair_limit", None))
         parent_source_sha256 = state.get("best_source_sha256")
+        parent_source_text = state.get("best_source_text", "")
         def check_supervisor(value):
             if value.parent not in ("start", "best"):
                 raise ValueError("Supervisor parent must be start or best")
@@ -982,8 +1061,16 @@ def _run_loop(problem, args, provider, reserve_run, environment, contract, base,
                 "candidate_source_sha256": None,
                 "perf": {"status": "unknown", "reason": f"round outcome: {outcome}"},
                 "comparison": {"status": "unknown", "reason": "no evaluated candidate"},
+                "binary_xray": (result or {}).get("candidate", {}).get("binary_xray",
+                               {"status": "unknown", "reason": "candidate not compiled"}),
                 "failure": failure,
             }
+        if performance == "confirmed_improvement":
+            state["last_attempt_delta"] = None
+        else:
+            state["last_attempt_delta"] = _attempt_delta(
+                parent_source_text, candidate_source, outcome=outcome,
+                performance=performance, failure=failure)
         state["diagnostics"]["recent"].append(round_diagnostic)
         state["history"].append({"round": state["round"] + 1,
                                  "supervisor": round_decision.model_dump(), "planner": plan.model_dump(),

@@ -22,6 +22,7 @@ from bench.kernelbench import kernelbench_tasks as tasks
 from bench.harness import run_gemm as harness
 from bench.harness.diagnostics import compact_error
 from bench.harness import perf_harness
+from bench.workflow import binary_audit
 
 ROOT=tasks.ROOT
 NATIVE_DIR=tasks.ABI.parent
@@ -131,8 +132,23 @@ def compile_candidate(problem,source,directory,hardware,timeout,memory_bytes,tim
     stdout,_=spawn(['nm','-D','--defined-only',str(library)],directory/'entry_symbol',limit(),memory_bytes)
     if not any(line.split()[-1:] == ['coreforge_kernel'] for line in stdout.splitlines()):
         raise ValueError('missing exported coreforge_kernel')
+    try:
+        audit = binary_audit.inspect_binary(library, timeout=min(timeout, 2.0))
+        aggregate = audit.get('aggregate', {}) if isinstance(audit, dict) else {}
+        audit_summary = {
+            'status': audit.get('status', 'unknown'),
+            'hot_loop_fmla': aggregate.get('hot_loop_fmla'),
+            'hot_loop_spills': len(aggregate.get('hot_loop_z_spills', [])) + len(aggregate.get('hot_loop_p_spills', [])),
+            'hot_loop_z_spills': len(aggregate.get('hot_loop_z_spills', [])),
+            'hot_loop_p_spills': len(aggregate.get('hot_loop_p_spills', [])),
+        }
+        if audit.get('reason'):
+            audit_summary['reason'] = audit['reason']
+    except (OSError, ValueError, KeyError, TypeError, TimeoutError) as exc:
+        audit_summary = {'status': 'unknown', 'reason': f'binary_audit_failed:{type(exc).__name__}'}
     record=dict(problem=problem,source_sha256=tasks.digest(saved),library_sha256=tasks.digest(library),
         abi_sha256=tasks.digest(tasks.ABI),compiler=compiler,flags=harness.candidate_flags(flags),language=language)
+    record['binary_xray'] = audit_summary
     save(directory/'candidate.json',record);return library
 
 
