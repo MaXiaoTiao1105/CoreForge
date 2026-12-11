@@ -277,17 +277,100 @@ def _diagnostic_record(result, *, parent_source_sha256=None):
     }
 
 
+DIAGNOSTIC_RULES = {
+    "scope": "PMU covers warmed full-operator calls; startup, loading and warmup are excluded; loop/call/control overhead remains included.",
+    "limitation": "PMU events are hardware-defined diagnostics, not bandwidth, stall-cause or spill proof; small kernels may be overhead dominated.",
+    "comparison_rule": "Compare matching protocol/context and usable event quality; PMU differences are descriptive associations, not causal proof.",
+    "interpretation": "Timing medians determine faster or confirmed-improvement claims; speedup above 1.0 means candidate faster.",
+    "usage": "Use PMU to refine hardware hypotheses only. Unknown means unavailable; never infer speed from cycles or counters.",
+}
+
+
+def _source_aliases(state):
+    """Assign stable short labels to source versions for model-facing views only."""
+    aliases = {}
+
+    def add(value, label):
+        if isinstance(value, str) and len(value) == 64 and value not in aliases:
+            aliases[value] = f"{label}:{value[:8]}"
+
+    add(state.get("start_source_sha256"), "v0_start")
+    add(state.get("start_construction", {}).get("source_sha256"), "v0_start")
+    for event in state.get("history", []):
+        round_number = event.get("round")
+        diagnostic = event.get("diagnostic", {})
+        add(diagnostic.get("parent_source_sha256"), f"v{round_number}_r{round_number}")
+        add(diagnostic.get("candidate_source_sha256"), f"v{round_number}_r{round_number}")
+    for key in ("best_source_sha256", "best_absolute_source_sha256", "best_relative_source_sha256"):
+        add(state.get(key), f"v{len(aliases)}_state")
+    return aliases
+
+
+def _project_source_aliases(value, aliases, key=""):
+    if isinstance(value, dict):
+        return {name: _project_source_aliases(item, aliases, name) for name, item in value.items()}
+    if isinstance(value, list):
+        return [_project_source_aliases(item, aliases, key) for item in value]
+    if key.endswith("source_sha256") and value in aliases:
+        return aliases[value]
+    return value
+
+
+def _source_version_view(aliases):
+    return {alias: source[:8] for source, alias in aliases.items()}
+
+
+def _model_hardware(environment):
+    hardware = architector._hardware(environment)
+    hardware.pop("profile_id", None)
+    return hardware
+
+
+def _compact_timing(timing):
+    if not isinstance(timing, dict):
+        return {"status": "unknown"}
+    return {key: timing.get(key) for key in (
+        "status", "candidate_median_ns", "reference_median_ns", "speedup",
+        "candidate_over_reference") if key in timing}
+
+
+def _compact_perf(perf):
+    if not isinstance(perf, dict):
+        return {"status": "unknown"}
+    return {key: deepcopy(perf[key]) for key in (
+        "status", "per_call", "per_call_range", "quality", "ipc_ratio_of_medians")
+        if key in perf}
+
+
+def _compact_diagnostic(record, aliases):
+    if not isinstance(record, dict):
+        return record
+    result = {
+        "parent_source": aliases.get(record.get("parent_source_sha256")),
+        "candidate_source": aliases.get(record.get("candidate_source_sha256")),
+        "timing_comparison": _compact_timing(record.get("timing_comparison")),
+        "perf": {side: _compact_perf(value) for side, value in
+                 (record.get("perf", {}) if isinstance(record.get("perf"), dict) else {}).items()},
+        "pmu_comparison": {
+            key: deepcopy(value) for key, value in
+            (record.get("comparison", {"status": "unknown"}) or {}).items()
+            if key in {"status", "events"}
+        },
+    }
+    if record.get("failure") is not None:
+        result["failure"] = deepcopy(record["failure"])
+    return result
+
+
 def diagnostic_feedback(state):
     diagnostics = state.get("diagnostics", {})
+    aliases = _source_aliases(state)
     return {
-        "start": deepcopy(diagnostics.get("start", {"status": "unknown", "reason": "start diagnostics unavailable"})),
-        "recent": deepcopy(diagnostics.get("recent", [])[-3:]),
-        "usage": (
-            "Use timing_comparison for all faster/slower and confirmed-improvement claims. "
-            "PMU differences are diagnostic evidence about hardware behavior only, not wall-clock "
-            "time, acceptance, or causal proof; never infer that a candidate is faster from PMU cycles. "
-            "Unknown means unavailable."
-        ),
+        "rules": deepcopy(DIAGNOSTIC_RULES),
+        "source_versions": _source_version_view(aliases),
+        "start": _compact_diagnostic(diagnostics.get("start", {
+            "status": "unknown", "reason": "start diagnostics unavailable"}), aliases),
+        "recent": [_compact_diagnostic(item, aliases) for item in diagnostics.get("recent", [])[-3:]],
     }
 
 
@@ -315,18 +398,17 @@ def optimization_history(state, role):
         }
         signatures.append(signature)
         diagnostic = event.get("diagnostic", {})
-        comparison = diagnostic.get("comparison", {})
+        timing = diagnostic.get("timing_comparison", {})
         rows.append({
             "round": event.get("round"), "route_id": route.get("route_id"),
             "planner": planner.get("planner"), "focus": supervisor.get("focus"),
-            "changes": changes, "plan_reason": planner.get("reason"),
-            "supervisor_diagnosis": supervisor.get("diagnosis"),
-            "outcome": event.get("outcome"), "performance": event.get("performance"),
-            "route_control": event.get("route_control"),
-            "pmu_comparison": comparison.get("events", {}),
-            "timing_comparison": diagnostic.get("timing_comparison", {"status": "unknown"}),
-            "failure": diagnostic.get("failure"),
-            "calls": event.get("calls", {}).get("ProviderSession"),
+            "changes": changes, "outcome": event.get("outcome"),
+            "performance": event.get("performance"),
+            "cand_ms": (timing.get("candidate_median_ns") / 1e6
+                        if timing.get("candidate_median_ns") is not None else None),
+            "ref_ms": (timing.get("reference_median_ns") / 1e6
+                        if timing.get("reference_median_ns") is not None else None),
+            "speedup": timing.get("speedup"),
         })
     recent = rows[-3:]
     older = rows[:-3]
@@ -337,7 +419,7 @@ def optimization_history(state, role):
         found = next((item for item in groups if item["signature"] == key), None)
         if found is None:
             found = {"signature": key, "rounds": [], "outcomes": [],
-                     "performances": [], "last_reason": row["plan_reason"]}
+                     "performances": [], "last_focus": row["focus"]}
             groups.append(found)
         found["rounds"].append(row["round"])
         found["outcomes"].append(row["outcome"])
@@ -353,22 +435,25 @@ def optimization_history(state, role):
 def bound_start_view(state):
     """Expose frozen binding metadata, keeping raw start prompts on disk."""
     construction = state.get("start_construction", {})
-    return {key: deepcopy(construction[key]) for key in (
+    result = {key: deepcopy(construction[key]) for key in (
         "task", "problem", "algorithm", "source_sha256", "workspace_bytes",
         "search_rounds_consumed") if key in construction}
+    return _project_source_aliases(result, _source_aliases(state))
 
 
 def workflow_state_view(state, role):
     """Keep live control state in role input while replacing bulky raw history/source."""
     view = deepcopy(state)
     view.pop("history", None)
+    view.pop("diagnostics", None)
     view.pop("performance_history", None)
     view.pop("best_source_text", None)
     view.pop("execution_config", None)
     view["start_construction"] = bound_start_view(state)
     view["history_available"] = True
     view["history_role"] = role
-    return view
+    view["source_versions"] = _source_version_view(_source_aliases(state))
+    return _project_source_aliases(view, _source_aliases(state))
 
 
 def supervisor_request(contract, hardware, state):
@@ -721,13 +806,13 @@ def _run_loop(problem, args, provider, reserve_run, environment, contract, base,
             check_supervisor(decision)
         else:
             decision, dmeta, _ = session.call(
-                "Supervisor", supervisor_request(contract, architector._hardware(environment), state),
+                "Supervisor", supervisor_request(contract, _model_hardware(environment), state),
                 SupervisorDecision, check=check_supervisor)
         route = decision.route or architector.Route.model_validate(state["route"])
         route_meta = None
         if decision.action == "switch":
             route, route_meta, _ = session.call(
-                "P3", p3_request(contract, architector._hardware(environment), state, decision),
+                "P3", p3_request(contract, _model_hardware(environment), state, decision),
                 architector.Route,
                 check=lambda value: (_ for _ in ()).throw(ValueError("P3 switch must select a different route"))
                 if value.route_id == state["route"]["route_id"] else None)
@@ -736,7 +821,7 @@ def _run_loop(problem, args, provider, reserve_run, environment, contract, base,
                 dispatch_meta = dmeta
             else:
                 dispatch, dispatch_meta, _ = session.call(
-                    "Supervisor", dispatch_request(contract, architector._hardware(environment), state, decision, route),
+                    "Supervisor", dispatch_request(contract, _model_hardware(environment), state, decision, route),
                     SupervisorDispatch, artifact_role="SupervisorDispatch")
             planner, focus = dispatch.planner, dispatch.focus
         else:
@@ -749,7 +834,7 @@ def _run_loop(problem, args, provider, reserve_run, environment, contract, base,
             if value.route.route_id != route.route_id:
                 raise ValueError("Planner changed Supervisor route")
         plan, pmeta, praw = session.call(
-            planner, planner_request(contract, architector._hardware(environment), state, round_decision),
+            planner, planner_request(contract, _model_hardware(environment), state, round_decision),
             Plan, check=check_plan)
         repair_meta = None
         result = None
@@ -762,7 +847,7 @@ def _run_loop(problem, args, provider, reserve_run, environment, contract, base,
             coder = None; cmeta = None; craw = None
         else:
             coder, cmeta, craw = session.call(
-                "Coder", coder_request(contract, architector._hardware(environment), state, round_decision, plan),
+                "Coder", coder_request(contract, _model_hardware(environment), state, round_decision, plan),
                 CoderOutput, check=lambda value: (_ for _ in ()).throw(ValueError("Coder task differs from contract"))
                 if value.task != contract["task"] else None)
             if coder.status == "blocked":
@@ -776,7 +861,7 @@ def _run_loop(problem, args, provider, reserve_run, environment, contract, base,
                 if (result.get("status") != "passed" and _repairable_failure(failure)
                         and session.can_call("Coder")):
                     repair_request = coder_repair_request(
-                        contract, architector._hardware(environment), state,
+                        contract, _model_hardware(environment), state,
                         round_decision, plan, coder.source, failure)
                     repaired, repair_meta, _ = session.call(
                         "Coder", repair_request, CoderOutput, artifact_role="Coder.repair_01",

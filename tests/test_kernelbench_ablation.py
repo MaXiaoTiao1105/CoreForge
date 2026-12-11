@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import sys
 import unittest
+from copy import deepcopy
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -158,6 +159,84 @@ class AblationTests(unittest.TestCase):
         with self.assertRaisesRegex(workflow.role_context.ProviderCallError, "quota exhausted"):
             session.call("Coder", {"role": "Coder", "input": {}, "system": ""},
                          workflow.SupervisorDispatch, artifact_role="Coder.repair_01")
+
+    def test_request_context_deduplicates_two_round_diagnostics_without_loss(self):
+        source0, source1, source2 = "0" * 64, "1" * 64, "2" * 64
+        pmu = {"cycles": 100, "instructions": 200, "cache-misses": 3,
+               "L1-dcache-load-misses": 4, "l2d_cache_refill": 5}
+        timing = {"status": "comparable", "candidate_median_ns": 2_000_000,
+                  "reference_median_ns": 3_000_000, "speedup": 1.5,
+                  "candidate_over_reference": 2 / 3}
+        repeated_rules = {"scope": "warmed full operator scope with loop and call overhead included",
+                          "limitation": "PMU diagnostics do not establish bandwidth, stalls, spills or causality",
+                          "comparison_rule": "matching protocol context and usable event quality are required",
+                          "interpretation": "timing medians determine speed; counters refine hardware hypotheses",
+                          "usage": "unknown measurements remain unknown and must not support speed claims"}
+        diagnostic = {"parent_source_sha256": source0, "candidate_source_sha256": source1,
+                      "timing_comparison": timing,
+                      "perf": {"candidate": {"status": "ok", "per_call": pmu, **repeated_rules},
+                               "reference": {"status": "ok", "per_call": pmu, **repeated_rules}},
+                      "comparison": {"status": "comparable", "events": {
+                          name: {"parent": value, "candidate": value * 0.9,
+                                 "change_percent": -10.0} for name, value in pmu.items()},
+                                     "interpretation": repeated_rules["interpretation"]}}
+        route_data = {"family": "fixture", "route_id": "route-2", "reason": "r", "applicability": "a"}
+        state = {"task": "KERNELBENCH_L1_006", "problem": 6, "round": 2, "budget": 4,
+                 "route": route_data, "no_improvement_streak": 0, "must_switch_route": False,
+                 "start_source_sha256": source0, "best_source_sha256": source2,
+                 "best_source_text": "float kernel() { return 0; }",
+                 "best_absolute_source_sha256": source2, "best_relative_source_sha256": source2,
+                 "start_construction": {"task": "KERNELBENCH_L1_006", "problem": 6,
+                                         "algorithm": route_data, "source_sha256": source0,
+                                         "workspace_bytes": 0, "search_rounds_consumed": 0},
+                 "history": [], "diagnostics": {"start": diagnostic, "recent": [diagnostic, diagnostic]}}
+        for number, source in ((1, source1), (2, source2)):
+            state["history"].append({"round": number, "supervisor": {"route": route_data, "focus": "focus"},
+                                     "planner": {"planner": "P1", "route": route_data, "changes": ["tile"]},
+                                     "outcome": "confirmed_candidate", "performance": "confirmed_improvement",
+                                     "diagnostic": {**diagnostic, "candidate_source_sha256": source}})
+        contract = {"task": state["task"], "problem": state["problem"]}
+        hardware = {"role": "Supervisor", "target": "armv8_sve_codex", "runtime": {"threads": 1},
+                    "isa": {"sve": True}, "cpu": {"physical_core_count": 1}}
+        route = workflow.architector.Route.model_validate(route_data)
+        decision = workflow.SupervisorDecision(parent="best", action="continue", planner="P1",
+                                               focus="focus", route=route, diagnosis="d")
+        plan = workflow.Plan(status="propose", task=state["task"], planner="P1", route=route,
+                             focus="focus", changes=["tile"], reason="r")
+        requests = [workflow.supervisor_request(contract, hardware, state),
+                    workflow.p3_request(contract, hardware, state, decision),
+                    workflow.dispatch_request(contract, hardware, state, decision, route),
+                    workflow.planner_request(contract, hardware, state, decision),
+                    workflow.coder_request(contract, hardware, state, decision, plan)]
+        encoded = [json.dumps(request["input"], sort_keys=True).encode() for request in requests]
+        legacy = []
+        for request in requests:
+            old = deepcopy(request)
+            old["input"]["workflow_state"]["diagnostics"] = deepcopy(state["diagnostics"])
+            old["input"]["diagnostic_feedback"] = {"start": deepcopy(state["diagnostics"]["start"]),
+                                                     "recent": deepcopy(state["diagnostics"]["recent"]),
+                                                     **repeated_rules}
+            old["input"]["optimization_history"]["recent"] = [
+                {**row, "pmu_comparison": deepcopy(diagnostic["comparison"]),
+                 "timing_comparison": deepcopy(diagnostic["timing_comparison"]),
+                 "failure": None, "calls": {"ProviderSession": {"stage_calls": {"Coder": 1}}},
+                 "plan_reason": "repeated plan explanation", "supervisor_diagnosis": "diagnosis",
+                 "route_control": {"route_changed": False}}
+                for row in old["input"]["optimization_history"]["recent"]]
+            legacy.append(json.dumps(old["input"], sort_keys=True).encode())
+        self.assertLess(sum(map(len, encoded)), sum(map(len, legacy)) * 0.45)
+        supervisor = requests[0]["input"]
+        self.assertNotIn("diagnostics", supervisor["workflow_state"])
+        self.assertIn("armv8_sve_codex", json.dumps(supervisor["hardware"]))
+        self.assertNotIn('"profile_id"', json.dumps(supervisor["hardware"]))
+        self.assertIn("v1_r1:11111111", json.dumps(supervisor))
+        self.assertIn("cand_ms", json.dumps(supervisor["optimization_history"]))
+        self.assertIn("speedup", json.dumps(supervisor["diagnostic_feedback"]))
+        self.assertIn("cycles", json.dumps(supervisor["diagnostic_feedback"]))
+        masked_text = json.dumps(ablation.without_perf(requests[0])["input"])
+        self.assertNotIn('"cycles"', masked_text)
+        self.assertNotIn('"pmu_comparison"', masked_text)
+        self.assertIn('"timing_comparison"', masked_text)
 
 
 if __name__ == "__main__":
