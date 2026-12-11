@@ -337,25 +337,55 @@ def _compact_timing(timing):
 def _compact_perf(perf):
     if not isinstance(perf, dict):
         return {"status": "unknown"}
-    return {key: deepcopy(perf[key]) for key in (
-        "status", "per_call", "per_call_range", "quality", "ipc_ratio_of_medians")
-        if key in perf}
+    if ("candidate" not in perf and "reference" not in perf and
+            not any(key in perf for key in ("per_call", "per_call_range", "quality", "ipc_ratio_of_medians"))):
+        return {key: deepcopy(perf[key]) for key in ("status", "reason") if key in perf}
+    result = {key: deepcopy(perf[key]) for key in (
+        "status", "per_call", "per_call_range", "ipc_ratio_of_medians") if key in perf}
+    quality = perf.get("quality")
+    if isinstance(quality, dict):
+        unusable = {event: deepcopy(value) for event, value in quality.items()
+                    if isinstance(value, dict) and value.get("status") != "usable"}
+        result["quality"] = unusable if unusable else {"status": "all_usable"}
+    return result
+
+
+def _compact_pmu_comparison(comparison):
+    if not isinstance(comparison, dict):
+        return {"status": "unknown"}
+    result = {key: deepcopy(comparison[key]) for key in ("status", "reason") if key in comparison}
+    events = comparison.get("events")
+    if isinstance(events, dict):
+        result["events"] = {}
+        for name, value in events.items():
+            if not isinstance(value, dict):
+                result["events"][name] = deepcopy(value)
+                continue
+            compact = {}
+            for key in ("parent", "candidate", "change_percent"):
+                if key in value:
+                    number = value[key]
+                    compact[key] = round(number, 6) if isinstance(number, float) else number
+            result["events"][name] = compact
+    return result
 
 
 def _compact_diagnostic(record, aliases):
     if not isinstance(record, dict):
         return record
+    if set(record).issubset({"status", "reason"}):
+        return deepcopy(record)
+    raw_perf = record.get("perf", {})
+    if isinstance(raw_perf, dict) and not ({"candidate", "reference"} & set(raw_perf)):
+        compact_perf = _compact_perf(raw_perf)
+    else:
+        compact_perf = {side: _compact_perf(value) for side, value in raw_perf.items()}
     result = {
         "parent_source": aliases.get(record.get("parent_source_sha256")),
         "candidate_source": aliases.get(record.get("candidate_source_sha256")),
         "timing_comparison": _compact_timing(record.get("timing_comparison")),
-        "perf": {side: _compact_perf(value) for side, value in
-                 (record.get("perf", {}) if isinstance(record.get("perf"), dict) else {}).items()},
-        "pmu_comparison": {
-            key: deepcopy(value) for key, value in
-            (record.get("comparison", {"status": "unknown"}) or {}).items()
-            if key in {"status", "events"}
-        },
+        "perf": compact_perf,
+        "pmu_comparison": _compact_pmu_comparison(record.get("comparison", {"status": "unknown"})),
     }
     if record.get("failure") is not None:
         result["failure"] = deepcopy(record["failure"])
@@ -392,10 +422,8 @@ def optimization_history(state, role):
         planner = event.get("planner", {})
         route = supervisor.get("route") or planner.get("route") or {}
         changes = planner.get("changes", [])
-        signature = {
-            "route_id": route.get("route_id"), "planner": planner.get("planner"),
-            "focus": supervisor.get("focus"), "changes": changes,
-        }
+        signature = {"round": event.get("round"), "route_id": route.get("route_id"),
+                     "planner": planner.get("planner"), "change_count": len(changes)}
         signatures.append(signature)
         diagnostic = event.get("diagnostic", {})
         timing = diagnostic.get("timing_comparison", {})
@@ -415,11 +443,11 @@ def optimization_history(state, role):
     groups = []
     for row in older:
         key = json.dumps({"route_id": row["route_id"], "planner": row["planner"],
-                          "focus": row["focus"], "changes": row["changes"]}, sort_keys=True)
+                          "change_count": len(row["changes"])}, sort_keys=True)
         found = next((item for item in groups if item["signature"] == key), None)
         if found is None:
             found = {"signature": key, "rounds": [], "outcomes": [],
-                     "performances": [], "last_focus": row["focus"]}
+                     "performances": [], "last_focus": row["focus"][:160]}
             groups.append(found)
         found["rounds"].append(row["round"])
         found["outcomes"].append(row["outcome"])

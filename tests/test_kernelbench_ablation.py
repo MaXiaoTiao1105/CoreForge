@@ -172,10 +172,17 @@ class AblationTests(unittest.TestCase):
                           "comparison_rule": "matching protocol context and usable event quality are required",
                           "interpretation": "timing medians determine speed; counters refine hardware hypotheses",
                           "usage": "unknown measurements remain unknown and must not support speed claims"}
+        long_focus = "focus " + ("vector/cache/register hypothesis " * 30)
+        long_changes = ["change " + ("detail " * 24) for _ in range(4)]
+        quality = {name: {"status": "usable", "running_percent": 100.0} for name in pmu}
         diagnostic = {"parent_source_sha256": source0, "candidate_source_sha256": source1,
                       "timing_comparison": timing,
-                      "perf": {"candidate": {"status": "ok", "per_call": pmu, **repeated_rules},
-                               "reference": {"status": "ok", "per_call": pmu, **repeated_rules}},
+                      "perf": {"candidate": {"status": "ok", "per_call": pmu,
+                                                "per_call_range": {name: [value * .9, value * 1.1] for name, value in pmu.items()},
+                                                "quality": quality, **repeated_rules},
+                               "reference": {"status": "ok", "per_call": pmu,
+                                               "per_call_range": {name: [value * .9, value * 1.1] for name, value in pmu.items()},
+                                               "quality": quality, **repeated_rules}},
                       "comparison": {"status": "comparable", "events": {
                           name: {"parent": value, "candidate": value * 0.9,
                                  "change_percent": -10.0} for name, value in pmu.items()},
@@ -191,8 +198,8 @@ class AblationTests(unittest.TestCase):
                                          "workspace_bytes": 0, "search_rounds_consumed": 0},
                  "history": [], "diagnostics": {"start": diagnostic, "recent": [diagnostic, diagnostic]}}
         for number, source in ((1, source1), (2, source2)):
-            state["history"].append({"round": number, "supervisor": {"route": route_data, "focus": "focus"},
-                                     "planner": {"planner": "P1", "route": route_data, "changes": ["tile"]},
+            state["history"].append({"round": number, "supervisor": {"route": route_data, "focus": long_focus},
+                                     "planner": {"planner": "P1", "route": route_data, "changes": long_changes},
                                      "outcome": "confirmed_candidate", "performance": "confirmed_improvement",
                                      "diagnostic": {**diagnostic, "candidate_source_sha256": source}})
         contract = {"task": state["task"], "problem": state["problem"]}
@@ -224,6 +231,7 @@ class AblationTests(unittest.TestCase):
                  "route_control": {"route_changed": False}}
                 for row in old["input"]["optimization_history"]["recent"]]
             legacy.append(json.dumps(old["input"], sort_keys=True).encode())
+        self.assertLessEqual(len(encoded[0]), 29000)
         self.assertLess(sum(map(len, encoded)), sum(map(len, legacy)) * 0.45)
         supervisor = requests[0]["input"]
         self.assertNotIn("diagnostics", supervisor["workflow_state"])
@@ -237,6 +245,17 @@ class AblationTests(unittest.TestCase):
         self.assertNotIn('"cycles"', masked_text)
         self.assertNotIn('"pmu_comparison"', masked_text)
         self.assertIn('"timing_comparison"', masked_text)
+        masked_rules = ablation.without_perf(requests[0])["input"]["diagnostic_feedback"]["rules"]
+        self.assertEqual(set(masked_rules), {"interpretation"})
+        failed_state = deepcopy(state)
+        failed_state["diagnostics"] = {"start": {"status": "unknown", "reason": "PMU not executed"},
+                                        "recent": [{"perf": {"status": "unknown", "reason": "candidate blocked"},
+                                                    "comparison": {"status": "unknown", "reason": "no candidate"},
+                                                    "failure": {"stage": "compile", "reason": "blocked"}}]}
+        failed = workflow.diagnostic_feedback(failed_state)
+        self.assertEqual(failed["start"], {"status": "unknown", "reason": "PMU not executed"})
+        self.assertEqual(failed["recent"][0]["perf"], {"status": "unknown", "reason": "candidate blocked"})
+        self.assertEqual(failed["recent"][0]["pmu_comparison"], {"status": "unknown", "reason": "no candidate"})
 
 
 if __name__ == "__main__":

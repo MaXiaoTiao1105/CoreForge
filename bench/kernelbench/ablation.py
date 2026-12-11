@@ -46,6 +46,9 @@ def without_perf(request):
     """Project model inputs only; the Harness and raw diagnostics remain intact."""
     def project(value):
         if isinstance(value, dict):
+            if value.get("rules") and isinstance(value["rules"], dict):
+                return {key: project(item) for key, item in value.items()
+                        if key != "rules"} | {"rules": {"interpretation": value["rules"].get("interpretation")}}
             return {key: project(item) for key, item in value.items()
                     if key not in {"perf", "perf_comparison", "pmu_comparison", "comparison"}}
         if isinstance(value, list):
