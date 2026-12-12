@@ -185,6 +185,8 @@ class AblationTests(unittest.TestCase):
                     candidate_policy.check_plan_dependencies("packed_gemm", sentence)
 
         for sentence in ("PyTorch uses oneDNN/BLAS internally",
+                         "Use 4x4VL microkernel to exceed PyTorch CPU; PyTorch uses oneDNN/BLAS internally.",
+                         "PyTorch may already use oneDNN or OpenBLAS as its backend.",
                          "the PyTorch reference calls oneDNN",
                          "the PyTorch reference calls cblas_sgemm",
                          "Use BLAS-style blocking with handwritten SVE loops",

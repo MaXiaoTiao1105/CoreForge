@@ -37,10 +37,13 @@ _BACKEND = re.compile(
     re.I,
 )
 _REFERENCE_SUBJECT = r"\b(?:PyTorch(?:\s+(?:CPU|reference|baseline))*|(?:reference|baseline)(?:\s+backend)?)"
-_REFERENCE_ACTION = re.compile(_REFERENCE_SUBJECT + r"\s+(?:\w+ly\s+)?" + _ACTION + r"\b", re.I)
+_REFERENCE_ACTION = re.compile(
+    _REFERENCE_SUBJECT + r"\s+(?:(?:may|might|can|could|does|do|will|would|already|also|often|\w+ly)\s+)*"
+    + _ACTION + r"\b", re.I,
+)
 _EXCLUDES_LIBRARY = re.compile(r"\b(?:no|not|never|without|avoid|avoidance|rather than|instead of)\b", re.I)
 _COMPARISON = re.compile(
-    r"\b(?:vs|versus|compar(?:e|ed|ing)|outperform|beat|faster than|"
+    r"\b(?:vs|versus|compar(?:e|ed|ing)|outperform|beat|exceed\w*|surpass\w*|match\w*|faster than|"
     r"like|similar to|same style as)\b", re.I,
 )
 _REFERENCE_OBJECT = re.compile(
