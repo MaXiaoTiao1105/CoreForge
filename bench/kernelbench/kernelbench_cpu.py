@@ -133,17 +133,26 @@ def compile_candidate(problem,source,directory,hardware,timeout,memory_bytes,tim
     if not any(line.split()[-1:] == ['coreforge_kernel'] for line in stdout.splitlines()):
         raise ValueError('missing exported coreforge_kernel')
     try:
-        audit = binary_audit.inspect_binary(library, timeout=min(timeout, 2.0))
-        aggregate = audit.get('aggregate', {}) if isinstance(audit, dict) else {}
-        audit_summary = {
-            'status': audit.get('status', 'unknown'),
-            'hot_loop_fmla': aggregate.get('hot_loop_fmla'),
-            'hot_loop_spills': len(aggregate.get('hot_loop_z_spills', [])) + len(aggregate.get('hot_loop_p_spills', [])),
-            'hot_loop_z_spills': len(aggregate.get('hot_loop_z_spills', [])),
-            'hot_loop_p_spills': len(aggregate.get('hot_loop_p_spills', [])),
-        }
-        if audit.get('reason'):
-            audit_summary['reason'] = audit['reason']
+        audit = binary_audit.inspect_binary(library, timeout=min(limit(), 2.0))
+        status = audit.get('status', 'unknown')
+        if status != 'ok':
+            audit_summary = {'status': status, 'reason': audit.get('reason') or 'hot_loop_unavailable'}
+        else:
+            aggregate = audit.get('aggregate') or {}
+            z_spills = aggregate.get('hot_loop_z_spills')
+            p_spills = aggregate.get('hot_loop_p_spills')
+            if isinstance(z_spills, list) and isinstance(p_spills, list):
+                audit_summary = {
+                    'status': 'ok',
+                    'hot_loop_fmla': aggregate.get('hot_loop_fmla'),
+                    'hot_loop_spills': len(z_spills) + len(p_spills),
+                    'hot_loop_z_spills': len(z_spills),
+                    'hot_loop_p_spills': len(p_spills),
+                }
+            else:
+                audit_summary = {'status': 'unknown', 'reason': 'hot_loop_statistics_unavailable'}
+    except harness.StageError as exc:
+        audit_summary = {'status': 'unknown', 'reason': exc.stage}
     except (OSError, ValueError, KeyError, TypeError, TimeoutError) as exc:
         audit_summary = {'status': 'unknown', 'reason': f'binary_audit_failed:{type(exc).__name__}'}
     record=dict(problem=problem,source_sha256=tasks.digest(saved),library_sha256=tasks.digest(library),

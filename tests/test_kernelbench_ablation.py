@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 import unittest
 from copy import deepcopy
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -259,15 +260,19 @@ class AblationTests(unittest.TestCase):
 
     def test_failed_attempt_delta_and_binary_xray_are_visible(self):
         route = {"family": "fixture", "route_id": "fixture", "reason": "r", "applicability": "a"}
+        failure = {"stage": "runtime", "reason": "slower " + "x" * 350 + "\nlast error detail"}
         state = {"task": "KERNELBENCH_L1_006", "problem": 6, "round": 1, "budget": 4,
                  "route": route, "no_improvement_streak": 1, "must_switch_route": False,
                  "start_source_sha256": "0" * 64, "best_source_sha256": "0" * 64,
                  "best_source_text": "int coreforge_kernel() { return 1; }",
                  "start_construction": {"source_sha256": "0" * 64}, "history": [],
-                 "diagnostics": {"start": {"status": "unknown", "reason": "missing"}, "recent": []},
+                 "diagnostics": {"start": {"status": "unknown", "reason": "missing"},
+                                 "recent": [{"failure": failure, "binary_xray": {
+                                     "status": "partial", "reason": "hot_loop_not_located",
+                                     "hot_loop_spills": 0}}]},
                  "last_attempt_delta": {"outcome": "invalid_candidate", "performance": "not_faster",
                                         "diff": "@@ -1 +1 @@\n-int coreforge_kernel() { return 1; }\n+int coreforge_kernel() { return 2; }\n",
-                                        "failure": {"stage": "runtime", "reason": "slower"}},
+                                        "failure": failure},
                  "hardware_limits_anchor": {"cache_capacity": {"L1": "64K"}, "vector_peak": "unknown"}}
         contract = {"task": state["task"], "problem": state["problem"]}
         hardware = {"role": "Supervisor", "target": "armv8_sve_codex", "runtime": {"threads": 1}}
@@ -281,12 +286,83 @@ class AblationTests(unittest.TestCase):
         self.assertIn("return 1", supervisor["best_source_view"]["source"])
         self.assertIn("return 1", planner["parent_source"])
         self.assertIn("return 2", supervisor["last_attempt_delta"]["diff"])
-        self.assertIn("slower", planner["last_attempt_delta"]["failure"]["reason"])
+        for request in (supervisor, planner):
+            self.assertNotIn("last_attempt_delta", request["workflow_state"])
+            self.assertNotIn("hardware_limits_anchor", request["workflow_state"])
+            self.assertEqual(request["last_attempt_delta"]["failure"],
+                             {"stage": "runtime", "reason": failure["reason"][:300]})
+            diagnostics = request["diagnostic_feedback"]
+            self.assertEqual(diagnostics["hardware_limits_anchor"], state["hardware_limits_anchor"])
+            self.assertEqual(diagnostics["recent"][-1]["failure"], failure)
+            self.assertEqual(diagnostics["recent"][-1]["binary_xray"],
+                             {"status": "partial", "reason": "hot_loop_not_located"})
         record = workflow._diagnostic_record({"candidate": {"source_sha256": "1" * 64,
             "binary_xray": {"status": "ok", "hot_loop_fmla": 12, "hot_loop_spills": 3}},
             "timing": {}, "perf": {"status": "unknown", "reason": "not run"}},
             parent_source_sha256="0" * 64)
         self.assertEqual(record["binary_xray"]["hot_loop_spills"], 3)
+
+    def test_arm_hardware_anchor_uses_data_cache_and_compact_isa_fields(self):
+        hardware = {"memory": {"caches": [
+            {"level": "1", "type": "Data", "size": "64K"},
+            {"level": "1", "type": "Instruction", "size": "32K"},
+            {"level": "2", "type": "Unified", "size": "1280K"},
+            {"level": "3", "type": "Unified", "size": "71680K"},
+        ]}, "isa": {
+            "sve": {"os_supported": True, "vector_length_bytes": 32,
+                    "compile_run": {"ok": True, "stdout": "32"}},
+            "neon": {"os_supported": True, "compile_run": {"ok": True}},
+        }}
+        self.assertEqual(workflow._hardware_limits_anchor(hardware), {
+            "cache_capacity": {"L1D": "64K", "L2": "1280K"}, "vector_peak": "unknown",
+            "sve_supported": True, "sve_vector_bytes": 32, "neon_supported": True,
+        })
+
+    def test_binary_xray_reports_counts_only_for_located_hot_loops(self):
+        cpu = workflow.kernelbench_cpu
+        source = self.fixture.root / "audit.c"
+        source.write_text("int coreforge_kernel(void) { return 0; }\n")
+
+        def spawn(argv, directory, *_args):
+            if directory.name == "compile":
+                Path(argv[argv.index("-o") + 1]).write_bytes(b"test binary")
+            return ("0000 T coreforge_kernel\n" if directory.name == "entry_symbol" else "", {})
+
+        cases = (
+            ({"status": "unknown", "reason": "objdump_unavailable"},
+             {"status": "unknown", "reason": "objdump_unavailable"}),
+            ({"status": "partial", "reason": "hot_loop_not_located",
+              "aggregate": {"hot_loop_z_spills": [], "hot_loop_p_spills": []}},
+             {"status": "partial", "reason": "hot_loop_not_located"}),
+            ({"status": "ok", "aggregate": {"hot_loop_z_spills": []}},
+             {"status": "unknown", "reason": "hot_loop_statistics_unavailable"}),
+            ({"status": "ok", "aggregate": {"hot_loop_z_spills": [], "hot_loop_p_spills": [],
+                                           "hot_loop_fmla": 4}},
+             {"status": "ok", "hot_loop_spills": 0, "hot_loop_z_spills": 0,
+              "hot_loop_p_spills": 0, "hot_loop_fmla": 4}),
+        )
+        for index, (audit, expected) in enumerate(cases):
+            with self.subTest(audit=audit), patch.object(cpu, "spawn", side_effect=spawn), \
+                    patch.object(cpu.binary_audit, "inspect_binary", return_value=audit) as inspect:
+                directory = self.fixture.root / f"audit_{index}"
+                library = cpu.compile_candidate(1, source, directory, {}, 10, 0,
+                                                timeout_for=lambda: 0.25)
+                inspect.assert_called_once_with(library, timeout=0.25)
+                record = json.loads((directory / "candidate.json").read_text())
+                self.assertEqual(record["binary_xray"], expected)
+
+    def test_best_source_view_preserves_leading_microkernel_and_entry(self):
+        helper = ("static void microkernel(float *a) {\n"
+                  "    for (int i = 0; i < 32; ++i) a[i] *= 2;\n}\n")
+        entry = 'extern "C" int coreforge_kernel(float *a) { microkernel(a); return 0; }\n'
+        medium = helper + "/* spacer */\n" * 600 + entry
+        self.assertEqual(workflow._best_source_view(medium), {"status": "complete", "source": medium})
+        long_source = helper + "/* spacer */\n" * 1000 + entry
+        view = workflow._best_source_view(long_source)
+        self.assertTrue(view["truncated"])
+        self.assertLessEqual(len(view["source"]), 10000)
+        self.assertIn(helper, view["source"])
+        self.assertIn(entry, view["source"])
 
 
 if __name__ == "__main__":

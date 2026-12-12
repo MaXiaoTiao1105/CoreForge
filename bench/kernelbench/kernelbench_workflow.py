@@ -282,46 +282,52 @@ def _diagnostic_record(result, *, parent_source_sha256=None):
 
 
 def _hardware_limits_anchor(hardware):
-    memory = hardware.get("memory", {}) if isinstance(hardware, dict) else {}
-    caches = memory.get("caches") or []
+    memory = hardware.get("memory") or {}
     levels = {}
-    for cache in caches:
-        if not isinstance(cache, dict):
+    for cache in memory.get("caches") or []:
+        if not isinstance(cache, dict) or cache.get("type") not in {"Data", "Unified"}:
             continue
-        level, size = cache.get("level"), cache.get("size")
-        if level is not None and size is not None:
-            levels[f"L{level}"] = size
-    isa = hardware.get("isa", {}) if isinstance(hardware, dict) else {}
-    vector = (isa.get("vector_peak") or isa.get("sve_vector_bits") or
-              isa.get("vector_bits") or isa.get("sve") or "unknown")
-    return {"cache_capacity": {key: levels[key] for key in sorted(levels) if key in {"L1", "L2"}},
-            "vector_peak": vector}
+        level, size = str(cache.get("level")), cache.get("size")
+        if size is not None and level in {"1", "2"}:
+            levels["L1D" if level == "1" else "L2"] = size
+    isa = hardware.get("isa") or {}
+    peak = isa.get("vector_peak")
+    anchor = {"cache_capacity": levels,
+              "vector_peak": peak if type(peak) in (int, float) and peak > 0 else "unknown"}
+    for feature in ("sve", "neon"):
+        info = isa.get(feature)
+        if isinstance(info, dict) and isinstance(info.get("os_supported"), bool):
+            anchor[f"{feature}_supported"] = info["os_supported"]
+    sve = isa.get("sve")
+    if isinstance(sve, dict) and type(sve.get("vector_length_bytes")) is int:
+        anchor["sve_vector_bytes"] = sve["vector_length_bytes"]
+    return anchor
 
 
-def _best_source_view(source, limit=6000):
+def _best_source_view(source, limit=10000):
     if not isinstance(source, str):
         return {"status": "unknown"}
     if len(source) <= limit:
         return {"status": "complete", "source": source}
-    match = re.search(r"(?:extern \"C\"\s+)?(?:int|void|float|double)\s+coreforge_kernel\b", source)
-    if match:
-        start = match.start()
-        depth = 0
-        end = len(source)
-        opened = False
-        for index in range(source.find("{", start), len(source)):
-            if source[index] == "{":
-                depth += 1; opened = True
-            elif source[index] == "}" and opened:
-                depth -= 1
-                if depth == 0:
-                    end = index + 1
-                    break
-        core = source[start:end]
-        if len(core) <= limit:
-            return {"status": "core_function", "source": core}
-        return {"status": "core_function_truncated", "source": core[:limit], "truncated": True}
-    return {"status": "truncated", "source": source[:limit], "truncated": True}
+    marker = "\n/* ... source omitted ... */\n"
+    budget = limit - len(marker)
+    if budget < 2:
+        return {"status": "truncated", "source": source[:limit], "truncated": True}
+    entry = re.search(r'(?m)^[ \t]*(?:extern "C"\s+)?int\s+coreforge_kernel\s*\([^;{}]*\)[^;{}]*\{', source)
+    if entry and entry.start() > budget // 2:
+        entry_tail = source[entry.start():]
+        if len(entry_tail) > budget // 2:
+            entry_chars = budget // 2 - len(marker)
+            if entry_chars >= 2:
+                front = entry_chars * 2 // 3
+                entry_tail = entry_tail[:front] + marker + entry_tail[-(entry_chars - front):]
+            else:
+                entry_tail = entry_tail[:budget // 2]
+        excerpt = source[:budget - len(entry_tail)] + marker + entry_tail
+    else:
+        head_chars = budget * 2 // 3
+        excerpt = source[:head_chars] + marker + source[-(budget - head_chars):]
+    return {"status": "truncated", "source": excerpt, "truncated": True}
 
 
 def _attempt_delta(parent_source, candidate_source, *, outcome, performance, failure=None):
@@ -332,6 +338,16 @@ def _attempt_delta(parent_source, candidate_source, *, outcome, performance, fai
                                              fromfile="parent_source", tofile="last_attempt"))[:2500]
     return {"outcome": outcome, "performance": performance, "diff": diff,
             "failure": deepcopy(failure) if failure else None}
+
+
+def _last_attempt_delta_view(state):
+    delta = deepcopy(state.get("last_attempt_delta"))
+    if delta and delta.get("failure"):
+        failure = delta["failure"]
+        reason = str(failure.get("reason", "")).lstrip().splitlines()
+        delta["failure"] = {"stage": failure.get("stage", "unknown"),
+                            "reason": reason[0][:300] if reason else ""}
+    return delta
 
 
 DIAGNOSTIC_RULES = {
@@ -430,10 +446,10 @@ def _compact_pmu_comparison(comparison):
 def _compact_binary_xray(xray):
     if not isinstance(xray, dict):
         return {"status": "unknown"}
-    result = {key: deepcopy(xray[key]) for key in (
-        "status", "hot_loop_fmla", "hot_loop_spills", "hot_loop_z_spills",
-        "hot_loop_p_spills", "reason") if key in xray}
-    return result or {"status": "unknown"}
+    keys = ["status", "reason"]
+    if xray.get("status") == "ok":
+        keys += ["hot_loop_fmla", "hot_loop_spills", "hot_loop_z_spills", "hot_loop_p_spills"]
+    return {key: xray[key] for key in keys if key in xray} or {"status": "unknown"}
 
 
 def _compact_diagnostic(record, aliases):
@@ -545,6 +561,8 @@ def workflow_state_view(state, role):
     view.pop("performance_history", None)
     view.pop("best_source_text", None)
     view.pop("execution_config", None)
+    view.pop("last_attempt_delta", None)
+    view.pop("hardware_limits_anchor", None)
     view["start_construction"] = bound_start_view(state)
     view["history_available"] = True
     view["history_role"] = role
@@ -571,7 +589,7 @@ history to avoid repeating an earlier plan without a new reason.""", {
         "optimization_history": optimization_history(state, "Supervisor"),
         "route_control": route_control(state),
         "best_source_view": _best_source_view(state.get("best_source_text")),
-        "last_attempt_delta": deepcopy(state.get("last_attempt_delta")),
+        "last_attempt_delta": _last_attempt_delta_view(state),
     }, SupervisorDecision)
 
 
@@ -591,7 +609,7 @@ route.""", {
         "optimization_history": optimization_history(state, "P3"),
         "route_control": route_control(state),
         "best_source_view": _best_source_view(state.get("best_source_text")),
-        "last_attempt_delta": deepcopy(state.get("last_attempt_delta")),
+        "last_attempt_delta": _last_attempt_delta_view(state),
     }, architector.Route)
 
 
@@ -609,7 +627,7 @@ faster from PMU cycles alone.""", {
         "optimization_history": optimization_history(state, "Supervisor"),
         "route_control": route_control(state),
         "best_source_view": _best_source_view(state.get("best_source_text")),
-        "last_attempt_delta": deepcopy(state.get("last_attempt_delta")),
+        "last_attempt_delta": _last_attempt_delta_view(state),
     }, SupervisorDispatch)
 
 
@@ -627,7 +645,7 @@ repeat a prior focus or change signature without explaining the new evidence."""
         "diagnostic_feedback": diagnostic_feedback(state),
         "optimization_history": optimization_history(state, decision.planner),
         "route_control": route_control(state),
-        "last_attempt_delta": deepcopy(state.get("last_attempt_delta")),
+        "last_attempt_delta": _last_attempt_delta_view(state),
     }, Plan)
     route_schema = request["output_schema"]["$defs"]["Route"]["properties"]
     route_schema["family"]["enum"] = [decision.route.family]
@@ -651,7 +669,7 @@ one source file or blocked. The full parent source is supplied only here.""", {
         "diagnostic_feedback": diagnostic_feedback(state),
         "optimization_history": optimization_history(state, "Coder"),
         "route_control": route_control(state),
-        "last_attempt_delta": deepcopy(state.get("last_attempt_delta")),
+        "last_attempt_delta": _last_attempt_delta_view(state),
     }, CoderOutput)
 
 
