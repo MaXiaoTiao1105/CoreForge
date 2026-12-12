@@ -18,49 +18,80 @@ CPP_RUNTIME_PREFIXES = ('_ZSt','_ZNSt','_ZNKSt','_ZNS','_ZNKS','__cxa_','_Znw','
 # Look for explicit dependencies in role proposals. Library names in comparisons,
 # exclusions, or names such as BLAS-style blocking do not establish a dependency.
 _LIBRARY = (r"(?:cblas|openblas|blas|blis|onednn|dnnl|armpl|arm\s+compute\s+library|"
-            r"eigen|sleef|svml|mkl|pytorch|aten)")
+            r"arm[- ]performance[- ]library|eigen|sleef|svml|mkl|pytorch|aten)")
+_LIBRARY_QUALIFIER = r"(?:style|like|inspired|free|compatible)"
+_LIBRARY_NAME = _LIBRARY + r"(?=\b|_)(?![-_ ]" + _LIBRARY_QUALIFIER + r"(?:\b|_))"
+_LIBRARY_IDENTIFIER = re.compile(
+    r"(?:^|_)(arm_compute_library|arm_performance_library|" + _LIBRARY + r")(?=$|_)", re.I)
 _LIBRARY_API = re.compile(r"\b(?:cblas_\w+|armpl_\w+|dnnl_\w+|sleef_\w+|(?:Eigen|dnnl|at|torch)::\w+)", re.I)
+_ACTION = (r"(?:call|us(?:e|ing)|invok|link|depend|rely|reli|delegat|offload|dispatch|wrap|integrat|"
+           r"reus|import|requir)\w*")
 _LIBRARY_ACTION = re.compile(
-    r"\b(?:call|us(?:e|ing)|invoke|link|depend|rely|delegate|offload|dispatch|wrap|integrate|"
-    r"reuse|import|require)\w*\s+(?:(?:to|with|against|on|via|the|an?|external|optimized|"
-    r"vendor|library)\s+)*[\x60\"']?(" + _LIBRARY + r")(?:\b|(?=_))(?![-_ ](?:style|like|inspired)\b)",
+    r"\b" + _ACTION + r"\s+(?:(?:[\w'-]+)\s+)*?[\x60\"']?(" + _LIBRARY_NAME + r")",
     re.I,
 )
-_LIBRARY_DELEGATION = re.compile(
-    r"\b(?:delegate|offload|dispatch)\w*\s+[^.;,\n]{0,96}?\s+(?:to|via)\s+(" + _LIBRARY + r")\b",
+_BACKEND = re.compile(
+    r"\b(?:" + _LIBRARY_NAME + r"(?:\s*/\s*" + _LIBRARY_NAME + r")*\s+"
+    r"(?:\w*gemm\s+)?(?:call|backend|implementation)|"
+    r"vendor(?:\s+[\w-]+)*?\s+\w*gemm\s+(?:backend|implementation))\b",
     re.I,
 )
+_REFERENCE_SUBJECT = r"\b(?:PyTorch(?:\s+(?:CPU|reference|baseline))*|(?:reference|baseline)(?:\s+backend)?)"
+_REFERENCE_ACTION = re.compile(_REFERENCE_SUBJECT + r"\s+(?:\w+ly\s+)?" + _ACTION + r"\b", re.I)
 _EXCLUDES_LIBRARY = re.compile(r"\b(?:no|not|never|without|avoid|avoidance|rather than|instead of)\b", re.I)
+_COMPARISON = re.compile(
+    r"\b(?:vs|versus|compar(?:e|ed|ing)|outperform|beat|faster than|"
+    r"like|similar to|same style as)\b", re.I,
+)
+_REFERENCE_OBJECT = re.compile(
+    r"\b(?:against|from|over|than|reference|baseline|replace|replacing|replacement for)"
+    r"\s*[\x60\"']?$", re.I)
+_CLAUSE_BREAK = re.compile(
+    r"[.;,\n]+|(?<!:):(?!:)|\b(?:but|then|while|whereas)\b|\band\s+(?=" + _ACTION + r"\b)", re.I)
 
 
 class ExternalLibraryPlanError(ValueError):
     """A role explicitly proposed an external implementation for the candidate."""
 
 
-def check_plan_dependencies(route_id, *descriptions):
-    route_name = route_id.replace("-", "_")
-    dependency = re.match(
-        r"(?:external_|call_|use_)?(" + _LIBRARY + r")(?=$|_(?!(?:style|like|inspired|free|compatible)(?:_|$)))",
-        route_name, re.I,
-    )
-    if dependency:
-        raise ExternalLibraryPlanError(f"Route depends on {dependency[1]}. Propose a handwritten implementation.")
+def check_plan_dependencies(route_id, *descriptions, family=None):
+    for identifier in (route_id, family):
+        if not identifier:
+            continue
+        name = identifier.replace("-", "_")
+        for dependency in _LIBRARY_IDENTIFIER.finditer(name):
+            suffix = name[dependency.end():]
+            if not re.match(r"_" + _LIBRARY_QUALIFIER + r"(?:_|$)", suffix, re.I):
+                raise ExternalLibraryPlanError(
+                    f"Route depends on {dependency[1]}. Propose a handwritten implementation.")
     for description in descriptions:
-        for clause in re.split(r"[.;,\n]+|\b(?:but|then)\b", description):
-            action = _LIBRARY_ACTION.search(clause) or _LIBRARY_DELEGATION.search(clause)
-            api = _LIBRARY_API.search(clause)
-            match = action or api
-            if not match or _EXCLUDES_LIBRARY.search(clause[:match.start()]):
-                continue
-            if re.search(r"\bas (?:the |a )?(?:reference|baseline)\b", clause[match.end():], re.I):
-                continue
-            if api and not action:
-                before = clause[:api.start()].rstrip(" \x60")
-                if re.search(r"\b(?:vs\.?|versus|compare(?:d)? (?:to|with|against)|against|from|over|"
-                             r"faster than|than|beat|reference|baseline|replace|replacing|replacement for)\s*$", before, re.I):
+        for clause in _CLAUSE_BREAK.split(description):
+            reference = _REFERENCE_ACTION.search(clause)
+            for action in _LIBRARY_ACTION.finditer(clause):
+                before = clause[:action.start(1)]
+                if reference and reference.start() <= action.start() < reference.end():
                     continue
-            name = action[1] if action else api[0]
-            raise ExternalLibraryPlanError(f"Candidate plan depends on {name}. Use handwritten code and allowed intrinsics.")
+                if _EXCLUDES_LIBRARY.search(before) or _COMPARISON.search(before):
+                    continue
+                if re.match(r"[^\s]*\s+as (?:the |a )?(?:reference|baseline)\b",
+                            clause[action.end():], re.I):
+                    continue
+                raise ExternalLibraryPlanError(
+                    f"Candidate plan depends on {action[1]}. Use handwritten code and allowed intrinsics.")
+
+            for pattern in (_LIBRARY_API, _BACKEND):
+                for match in pattern.finditer(clause):
+                    before = clause[:match.start()]
+                    if reference and reference.end() <= match.start():
+                        continue
+                    if _EXCLUDES_LIBRARY.search(before) or _COMPARISON.search(before):
+                        continue
+                    if _REFERENCE_OBJECT.search(before):
+                        continue
+                    if re.match(r"\s+as (?:the |a )?(?:reference|baseline)\b", clause[match.end():], re.I):
+                        continue
+                    raise ExternalLibraryPlanError(
+                        f"Candidate plan depends on {match[0]}. Use handwritten code and allowed intrinsics.")
 
 
 def model_contract():

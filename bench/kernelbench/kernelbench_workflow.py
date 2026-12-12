@@ -975,6 +975,7 @@ def _run_loop(problem, args, provider, reserve_run, environment, contract, base,
                     getattr(value.route, key) != state["route"][key] for key in ("family", "route_id")
                 ):
                     raise ValueError("continue must retain the bound route; use switch and P3 to change it")
+                harness.candidate_policy.check_plan_dependencies(None, value.focus)
         fixed = getattr(args, "supervisor_policy", "adaptive") == "fixed"
         if fixed:
             dispatch_value = ablation.fixed_dispatch(state["round"] + 1)
@@ -997,7 +998,7 @@ def _run_loop(problem, args, provider, reserve_run, environment, contract, base,
                 if value.route_id == state["route"]["route_id"]:
                     raise ValueError("P3 switch must select a different route ID")
                 harness.candidate_policy.check_plan_dependencies(
-                    value.route_id, value.reason, value.applicability)
+                    value.route_id, value.reason, value.applicability, family=value.family)
 
             route, route_meta, _ = session.call(
                 "P3", p3_request(contract, _model_hardware(environment), state, decision),
@@ -1008,7 +1009,8 @@ def _run_loop(problem, args, provider, reserve_run, environment, contract, base,
             else:
                 dispatch, dispatch_meta, _ = session.call(
                     "Supervisor", dispatch_request(contract, _model_hardware(environment), state, decision, route),
-                    SupervisorDispatch, artifact_role="SupervisorDispatch")
+                    SupervisorDispatch, artifact_role="SupervisorDispatch",
+                    check=lambda value: harness.candidate_policy.check_plan_dependencies(None, value.focus))
             planner, focus = dispatch.planner, dispatch.focus
         else:
             planner, focus = decision.planner, decision.focus
@@ -1022,7 +1024,7 @@ def _run_loop(problem, args, provider, reserve_run, environment, contract, base,
             if value.status == "propose":
                 harness.candidate_policy.check_plan_dependencies(
                     value.route.route_id, value.route.reason, value.route.applicability,
-                    value.focus, value.reason, *value.changes)
+                    value.focus, value.reason, *value.changes, family=value.route.family)
         plan, pmeta, praw = session.call(
             planner, planner_request(contract, _model_hardware(environment), state, round_decision),
             Plan, check=check_plan)

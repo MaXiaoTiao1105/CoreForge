@@ -11,7 +11,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_kernelbench_controller as fixtures
 from bench import controller
+from bench.harness import candidate_policy
 from bench.kernelbench import ablation, kernelbench_tasks as tasks, kernelbench_workflow as workflow
+
+
+L1_16_P3 = "invoke an available SVE-tuned BLAS/BLIS/ARM performance-library SGEMM"
+L1_16_P2 = "Use one direct vendor SVE-tuned BLAS/BLIS SGEMM call"
 
 
 class AblationTests(unittest.TestCase):
@@ -118,13 +123,16 @@ class AblationTests(unittest.TestCase):
             if request["role"] == "Supervisor" and "bound_route" not in payload:
                 return dict(parent="best", action="switch", diagnosis="try another packed kernel")
             if request["role"] == "P3" and "contract_rejection" not in payload:
-                return {**response, "route_id": "cblas_gemm", "reason": "Call cblas_sgemm for GEMM"}
+                return {**response, "family": "vendor_sve_blas_gemm"}
+            if request["role"] == "Supervisor" and "contract_rejection" not in payload:
+                return {**response, "focus": L1_16_P2}
             if request["role"] == "P2":
                 if "contract_rejection" not in payload:
-                    return {**response, "changes": ["Delegate packing and GEMM to BLIS"]}
+                    return {**response, "changes": [L1_16_P2]}
                 return {**response, "changes": ["Use BLAS-style blocking with handwritten SVE loops"],
-                        "reason": "Do not call BLAS. Compare with cblas_sgemm as a baseline."}
+                        "reason": "PyTorch uses oneDNN/BLAS internally. Do not call BLAS."}
             if request["role"] == "Coder":
+                self.assertEqual(payload["decision"]["focus"], "fixture")
                 self.assertIn("handwritten SVE loops", payload["plan"]["changes"][0])
                 self.assertIn("Harness runs correctness", request["system"])
             return response
@@ -133,9 +141,57 @@ class AblationTests(unittest.TestCase):
         self.assertEqual(self.fixture.run_controller("--problems", "6", "--frozen-starts", str(self.manifest()),
                                                      "--role-repair-limit", "1"), 0)
         self.assertEqual([r["role"] for r in self.requests],
-                         ["Supervisor", "P3", "P3", "Supervisor", "P2", "P2", "Coder"])
-        self.assertIn("cblas", self.requests[2]["input"]["contract_rejection"])
-        self.assertIn("BLIS", self.requests[5]["input"]["contract_rejection"])
+                         ["Supervisor", "P3", "P3", "Supervisor", "Supervisor", "P2", "P2", "Coder"])
+        self.assertIn("blas", self.requests[2]["input"]["contract_rejection"])
+        self.assertIn("BLAS", self.requests[4]["input"]["contract_rejection"])
+        self.assertIn("BLAS", self.requests[6]["input"]["contract_rejection"])
+
+    def test_supervisor_continue_focus_is_retried_before_planner(self):
+        def provider(request):
+            response = self.provider(request)
+            payload = request["input"]
+            if request["role"] == "Supervisor" and "contract_rejection" not in payload:
+                return {**response, "focus": L1_16_P3}
+            if request["role"] == "P2":
+                self.assertEqual(payload["decision"]["focus"], "fixture")
+            return response
+
+        self.fixture.provider = provider
+        self.assertEqual(self.fixture.run_controller("--problems", "6", "--frozen-starts", str(self.manifest()),
+                                                     "--role-repair-limit", "1"), 0)
+        self.assertEqual([r["role"] for r in self.requests], ["Supervisor", "Supervisor", "P2", "Coder"])
+        self.assertIn("BLAS", self.requests[1]["input"]["contract_rejection"])
+
+    def test_l1_16_library_dependencies_and_reference_mentions(self):
+        for route_id, family in (("direct_transa_sve_vendor_blas", "gemm"),
+                                 ("packed_gemm", "vendor_sve_blas_gemm"),
+                                 ("direct-transa-sve-vendor-blas", "gemm")):
+            with self.subTest(route_id=route_id, family=family):
+                with self.assertRaises(candidate_policy.ExternalLibraryPlanError):
+                    candidate_policy.check_plan_dependencies(route_id, family=family)
+
+        forbidden = (
+            L1_16_P3,
+            L1_16_P2,
+            "Direct row-major BLAS/BLIS SGEMM call",
+            "Replace the handwritten tile with a vendor SVE SGEMM backend",
+            "Delegate packing and GEMM to BLIS",
+            "Invoke Eigen::Matrix",
+            "PyTorch uses oneDNN/BLAS internally, but use an available vendor BLAS for the candidate.",
+        )
+        for sentence in forbidden:
+            with self.subTest(sentence=sentence):
+                with self.assertRaises(candidate_policy.ExternalLibraryPlanError):
+                    candidate_policy.check_plan_dependencies("packed_gemm", sentence)
+
+        for sentence in ("PyTorch uses oneDNN/BLAS internally",
+                         "the PyTorch reference calls oneDNN",
+                         "the PyTorch reference calls cblas_sgemm",
+                         "Use BLAS-style blocking with handwritten SVE loops",
+                         "Do not call BLAS. Compare with cblas_sgemm as a baseline."):
+            with self.subTest(sentence=sentence):
+                candidate_policy.check_plan_dependencies("sve_blis_style_gemm", sentence,
+                                                         family="sve-blis-style-gemm")
 
     def test_route_limits_distinguish_compile_failure_spills_and_measured_stall(self):
         normal = self.fixture.ssh
