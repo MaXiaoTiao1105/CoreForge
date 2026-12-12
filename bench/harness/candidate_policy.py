@@ -15,6 +15,53 @@ SYMBOLS.update(name+suffix for name in MATH for suffix in ('','f','l'))
 FORBIDDEN_CALLS = ('dlopen', 'dlmopen', 'dlsym', 'system', 'popen', 'execve', 'syscall')
 CPP_RUNTIME_PREFIXES = ('_ZSt','_ZNSt','_ZNKSt','_ZNS','_ZNKS','__cxa_','_Znw','_Zna','_Zdl','_Zda')
 
+# Look for explicit dependencies in role proposals. Library names in comparisons,
+# exclusions, or names such as BLAS-style blocking do not establish a dependency.
+_LIBRARY = (r"(?:cblas|openblas|blas|blis|onednn|dnnl|armpl|arm\s+compute\s+library|"
+            r"eigen|sleef|svml|mkl|pytorch|aten)")
+_LIBRARY_API = re.compile(r"\b(?:cblas_\w+|armpl_\w+|dnnl_\w+|sleef_\w+|(?:Eigen|dnnl|at|torch)::\w+)", re.I)
+_LIBRARY_ACTION = re.compile(
+    r"\b(?:call|us(?:e|ing)|invoke|link|depend|rely|delegate|offload|dispatch|wrap|integrate|"
+    r"reuse|import|require)\w*\s+(?:(?:to|with|against|on|via|the|an?|external|optimized|"
+    r"vendor|library)\s+)*[\x60\"']?(" + _LIBRARY + r")(?:\b|(?=_))(?![-_ ](?:style|like|inspired)\b)",
+    re.I,
+)
+_LIBRARY_DELEGATION = re.compile(
+    r"\b(?:delegate|offload|dispatch)\w*\s+[^.;,\n]{0,96}?\s+(?:to|via)\s+(" + _LIBRARY + r")\b",
+    re.I,
+)
+_EXCLUDES_LIBRARY = re.compile(r"\b(?:no|not|never|without|avoid|avoidance|rather than|instead of)\b", re.I)
+
+
+class ExternalLibraryPlanError(ValueError):
+    """A role explicitly proposed an external implementation for the candidate."""
+
+
+def check_plan_dependencies(route_id, *descriptions):
+    route_name = route_id.replace("-", "_")
+    dependency = re.match(
+        r"(?:external_|call_|use_)?(" + _LIBRARY + r")(?=$|_(?!(?:style|like|inspired|free|compatible)(?:_|$)))",
+        route_name, re.I,
+    )
+    if dependency:
+        raise ExternalLibraryPlanError(f"Route depends on {dependency[1]}. Propose a handwritten implementation.")
+    for description in descriptions:
+        for clause in re.split(r"[.;,\n]+|\b(?:but|then)\b", description):
+            action = _LIBRARY_ACTION.search(clause) or _LIBRARY_DELEGATION.search(clause)
+            api = _LIBRARY_API.search(clause)
+            match = action or api
+            if not match or _EXCLUDES_LIBRARY.search(clause[:match.start()]):
+                continue
+            if re.search(r"\bas (?:the |a )?(?:reference|baseline)\b", clause[match.end():], re.I):
+                continue
+            if api and not action:
+                before = clause[:api.start()].rstrip(" \x60")
+                if re.search(r"\b(?:vs\.?|versus|compare(?:d)? (?:to|with|against)|against|from|over|"
+                             r"faster than|than|beat|reference|baseline|replace|replacing|replacement for)\s*$", before, re.I):
+                    continue
+            name = action[1] if action else api[0]
+            raise ExternalLibraryPlanError(f"Candidate plan depends on {name}. Use handwritten code and allowed intrinsics.")
+
 
 def model_contract():
     """Publish the actual source/symbol gates to source-producing roles."""

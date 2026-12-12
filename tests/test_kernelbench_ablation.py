@@ -111,6 +111,76 @@ class AblationTests(unittest.TestCase):
         self.assertTrue(state["performance_history"][3]["route_changed"])
         self.assertEqual([r["supervisor"]["parent"] for r in state["history"]], ["best"] * 4)
 
+    def test_external_library_proposals_are_retried_before_coder(self):
+        def provider(request):
+            response = self.provider(request)
+            payload = request["input"]
+            if request["role"] == "Supervisor" and "bound_route" not in payload:
+                return dict(parent="best", action="switch", diagnosis="try another packed kernel")
+            if request["role"] == "P3" and "contract_rejection" not in payload:
+                return {**response, "route_id": "cblas_gemm", "reason": "Call cblas_sgemm for GEMM"}
+            if request["role"] == "P2":
+                if "contract_rejection" not in payload:
+                    return {**response, "changes": ["Delegate packing and GEMM to BLIS"]}
+                return {**response, "changes": ["Use BLAS-style blocking with handwritten SVE loops"],
+                        "reason": "Do not call BLAS. Compare with cblas_sgemm as a baseline."}
+            if request["role"] == "Coder":
+                self.assertIn("handwritten SVE loops", payload["plan"]["changes"][0])
+                self.assertIn("Harness runs correctness", request["system"])
+            return response
+
+        self.fixture.provider = provider
+        self.assertEqual(self.fixture.run_controller("--problems", "6", "--frozen-starts", str(self.manifest()),
+                                                     "--role-repair-limit", "1"), 0)
+        self.assertEqual([r["role"] for r in self.requests],
+                         ["Supervisor", "P3", "P3", "Supervisor", "P2", "P2", "Coder"])
+        self.assertIn("cblas", self.requests[2]["input"]["contract_rejection"])
+        self.assertIn("BLIS", self.requests[5]["input"]["contract_rejection"])
+
+    def test_route_limits_distinguish_compile_failure_spills_and_measured_stall(self):
+        normal = self.fixture.ssh
+        rounds = ["compile", "spills", "measured", "measured", "compile", "compile", "compile", "compile", "measured"]
+        candidate_round = 0
+
+        def ssh(command, **kwargs):
+            nonlocal candidate_round
+            response = normal(command, **kwargs)
+            if json.loads(kwargs["input"]).get("source") != "candidate":
+                return response
+            profile, candidate_round = rounds[candidate_round], candidate_round + 1
+            if profile == "compile":
+                response.stdout = json.dumps({"status": "failed", "error": {
+                    "stage": "compile", "reason": "fixture compiler error"}})
+            else:
+                value = json.loads(response.stdout)
+                value["results"]["timing"]["candidate_median_ns"] = 150
+                value["results"]["candidate"]["binary_xray"] = {
+                    "status": "ok", "hot_loop_spills": 2 if profile == "spills" else 0}
+                response.stdout = json.dumps(value)
+            return response
+
+        self.fixture.ssh = ssh
+        self.assertEqual(self.fixture.run_controller("--problems", "6", "--round-budget", str(len(rounds)),
+            "--frozen-starts", str(self.manifest()), "--supervisor-policy", "fixed",
+            "--role-repair-limit", "0"), 0)
+        run = Path(self.fixture.state()["tasks"]["6"]["run_dir"])
+        history = json.loads((run / "loop/state.json").read_text())["history"]
+        route = [event["route_control"] for event in history]
+        self.assertEqual([row["last_round_diagnosis"] for row in route[:4]],
+                         ["compile_failed", "hot_loop_spills", "measured_stall", "measured_stall"])
+        self.assertEqual([row["measured_stall_count"] for row in route], [0, 0, 1, 2, 0, 0, 0, 0, 1])
+        self.assertEqual([row["switch_trigger"] for row in route],
+                         [None, None, None, "measured_stall_limit",
+                          None, None, None, "no_improvement_limit", None])
+        self.assertEqual([event["round"] for event, row in zip(history, route) if row["route_changed"]],
+                         [5, 9])
+        self.assertEqual({event["supervisor"]["route"]["family"] for event in history}, {"fixture"})
+        self.assertEqual([r["role"] for r in self.requests if r["role"] in ("P1", "P2")],
+                         ["P1", "P2"] * 4 + ["P1"])
+        planner_inputs = [r["input"] for r in self.requests if r["role"] in ("P1", "P2")]
+        self.assertEqual(planner_inputs[1]["route_control"]["last_round_diagnosis"], "compile_failed")
+        self.assertEqual(planner_inputs[2]["route_control"]["last_round_diagnosis"], "hot_loop_spills")
+
     def test_candidate_repair_keeps_the_plan_and_uses_the_same_feedback_mask(self):
         normal = self.fixture.ssh
         failed = []

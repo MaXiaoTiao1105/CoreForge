@@ -185,6 +185,9 @@ class KernelBenchProviderSession:
                             f"{role} contract validation failed: {str(exc)[:500]}")
                         failure.retryable = True
                         raise failure from exc
+                    if isinstance(exc, harness.candidate_policy.ExternalLibraryPlanError):
+                        request = {**request, "input": {**request["input"],
+                                   "contract_rejection": str(exc)}}
                     self._open_attempt()
                     continue
             if role != "Coder" and not artifact_role.startswith("Coder."):
@@ -488,13 +491,57 @@ def diagnostic_feedback(state):
     }
 
 
+MEASURED_STALL_LIMIT = 2
+NO_IMPROVEMENT_LIMIT = 4
+
+
 def route_control(state):
     return {
         "route_id": state.get("route", {}).get("route_id"),
         "no_improvement_streak": state.get("no_improvement_streak", 0),
+        "measured_stall_count": state.get("measured_stall_count", 0),
+        "last_round_diagnosis": state.get("last_round_diagnosis"),
+        "switch_trigger": state.get("switch_trigger"),
         "must_switch_route": bool(state.get("must_switch_route", False)),
-        "rule": "After two consecutive rounds without a confirmed improvement, the next round must switch route.",
+        "rule": (
+            f"Switch after {MEASURED_STALL_LIMIT} measured stalls or "
+            f"{NO_IMPROVEMENT_LIMIT} rounds without improvement. "
+            "Fix compile failures and confirmed spills within the cap. "
+            "Switch route ID within or across algorithm families."
+        ),
     }
+
+
+def _route_progress(state, *, route_changed, performance, diagnostic):
+    """Count measurements that speak to the route separately from the hard cap."""
+    if performance == "confirmed_improvement":
+        return dict(no_improvement_streak=0, measured_stall_count=0,
+                    last_round_diagnosis="confirmed_improvement", switch_trigger=None,
+                    must_switch_route=False)
+
+    streak = (0 if route_changed else state.get("no_improvement_streak", 0)) + 1
+    measured_stalls = 0 if route_changed else state.get("measured_stall_count", 0)
+    failure = diagnostic.get("failure") or {}
+    xray = diagnostic.get("binary_xray") or {}
+    timing = diagnostic.get("timing_comparison") or {}
+    if failure.get("stage") == "compile":
+        diagnosis = "compile_failed"
+    elif xray.get("status") == "ok" and (xray.get("hot_loop_spills") or 0) > 0:
+        diagnosis = "hot_loop_spills"
+    elif performance == "not_faster" and timing.get("status") == "comparable":
+        diagnosis = "measured_stall"
+        measured_stalls += 1
+    else:
+        diagnosis = "no_comparable_measurement"
+
+    trigger = None
+    if measured_stalls >= MEASURED_STALL_LIMIT:
+        trigger = "measured_stall_limit"
+    elif streak >= NO_IMPROVEMENT_LIMIT:
+        trigger = "no_improvement_limit"
+    return dict(no_improvement_streak=streak, measured_stall_count=measured_stalls,
+                last_round_diagnosis=diagnosis, switch_trigger=trigger,
+                must_switch_route=trigger is not None)
 
 
 def optimization_history(state, role):
@@ -602,7 +649,8 @@ route that can exceed PyTorch CPU within the finite budget and use the supplied
 hardware effectively; use timing medians for performance claims and preserve
 uncertainty in PMU interpretation. Avoid previously
 attempted route signatures unless the new evidence justifies a materially different
-route.""", {
+route. excluded_route applies to the current route ID for this switch. You may
+retain its algorithm family with a materially different implementation route.""", {
         "task": contract, "hardware": hardware, "workflow_state": workflow_state_view(state, "P3"),
         "supervisor_decision": decision.model_dump(), "excluded_route": state.get("route"),
         "diagnostic_feedback": diagnostic_feedback(state),
@@ -639,7 +687,10 @@ grid; Coder will implement the plan. Seek a confirmed speedup over PyTorch CPU b
 on timing medians and improve effective vector, register, cache, bandwidth and
 applicable NUMA use. Use matching PMU evidence to refine the hardware hypothesis
 without claiming causality or a speed result. Do not
-repeat a prior focus or change signature without explaining the new evidence.""", {
+repeat a prior focus or change signature without explaining the new evidence.
+Specify tests for Harness to execute. Harness owns correctness, numerical
+tolerances, edge cases and performance timing. Ask Coder for complete compilable
+handwritten source and never require Coder to run validation before delivery.""", {
         "task": contract, "hardware": hardware, "workflow_state": workflow_state_view(state, decision.planner),
         "decision": decision.model_dump(), "parent_source": state["best_source_text"],
         "diagnostic_feedback": diagnostic_feedback(state),
@@ -661,7 +712,9 @@ operator; no external optimized libraries, PyTorch, dynamic loading or subproces
 Implement the fixed task specialization correctly and pursue the selected hardware
 utilization hypothesis. Timing medians, not PMU cycles, determine whether the result
 is faster. Use the attempt history to avoid repeating failed organizations. Return
-one source file or blocked. The full parent source is supplied only here.""", {
+one complete compilable handwritten source file. Harness runs correctness,
+numerical tolerance and edge-case checks and measures performance. Lack of a local
+test environment is not a reason to return blocked.""", {
         "task": contract, "hardware": hardware, "workflow_state": workflow_state_view(state, "Coder"),
         "decision": decision.model_dump(), "plan": plan.model_dump(),
         "parent_source": state["best_source_text"],
@@ -679,6 +732,9 @@ this KernelBench round. Repair the failed candidate below while preserving the e
 task specialization, selected route, plan, ABI, shapes, dtype, tolerance and numerical
 semantics. The failure may be compilation, ABI/symbol, correctness, timeout or other
 candidate runtime failure. Do not change route or invent a new optimization plan.
+Deliver complete compilable handwritten source. Harness verifies correctness,
+numerical tolerances and edge cases and measures performance. Lack of a local
+test environment is not a reason to return blocked.
 Return one complete source file or blocked. This is the only repair attempt for this
 round. The output task field must be exactly the literal task identifier supplied
 below; copy it without any prefix, suffix, explanation, or repair wording.""", {
@@ -907,7 +963,8 @@ def _run_loop(problem, args, provider, reserve_run, environment, contract, base,
             if value.parent not in ("start", "best"):
                 raise ValueError("Supervisor parent must be start or best")
             if state.get("must_switch_route") and value.action != "switch":
-                raise ValueError("Supervisor must switch route after two rounds without improvement")
+                trigger = state.get("switch_trigger") or "recorded route limit"
+                raise ValueError(f"Supervisor must switch route: {trigger}")
             if value.action == "switch":
                 if value.planner is not None or value.focus is not None or value.route is not None:
                     raise ValueError("switch Supervisor decision must defer planner and route to P3")
@@ -936,11 +993,15 @@ def _run_loop(problem, args, provider, reserve_run, environment, contract, base,
         route = decision.route or architector.Route.model_validate(state["route"])
         route_meta = None
         if decision.action == "switch":
+            def check_route(value):
+                if value.route_id == state["route"]["route_id"]:
+                    raise ValueError("P3 switch must select a different route ID")
+                harness.candidate_policy.check_plan_dependencies(
+                    value.route_id, value.reason, value.applicability)
+
             route, route_meta, _ = session.call(
                 "P3", p3_request(contract, _model_hardware(environment), state, decision),
-                architector.Route,
-                check=lambda value: (_ for _ in ()).throw(ValueError("P3 switch must select a different route"))
-                if value.route_id == state["route"]["route_id"] else None)
+                architector.Route, check=check_route)
             if fixed:
                 dispatch = SupervisorDispatch.model_validate(dispatch_value)
                 dispatch_meta = dmeta
@@ -956,8 +1017,12 @@ def _run_loop(problem, args, provider, reserve_run, environment, contract, base,
         def check_plan(value):
             if value.task != contract["task"] or value.planner != planner:
                 raise ValueError("Planner task or role differs from Supervisor")
-            if value.route.route_id != route.route_id:
+            if (value.route.route_id, value.route.family) != (route.route_id, route.family):
                 raise ValueError("Planner changed Supervisor route")
+            if value.status == "propose":
+                harness.candidate_policy.check_plan_dependencies(
+                    value.route.route_id, value.route.reason, value.route.applicability,
+                    value.focus, value.reason, *value.changes)
         plan, pmeta, praw = session.call(
             planner, planner_request(contract, _model_hardware(environment), state, round_decision),
             Plan, check=check_plan)
@@ -1048,28 +1113,6 @@ def _run_loop(problem, args, provider, reserve_run, environment, contract, base,
         else:
             performance = outcome
         route_changed = route.route_id != state["route"].get("route_id")
-        if performance == "confirmed_improvement":
-            streak = 0
-        elif route_changed:
-            streak = 1
-        else:
-            streak = int(state.get("no_improvement_streak", 0)) + 1
-        state["route"] = route.model_dump()
-        state["no_improvement_streak"] = streak
-        state["must_switch_route"] = streak >= 2
-        state["performance_history"].append({
-            "round": state["round"] + 1, "route_id": route.route_id,
-            "outcome": outcome, "performance": performance,
-            "candidate_median_ns": result.get("timing", {}).get("candidate_median_ns") if result else None,
-            "reference_median_ns": result.get("timing", {}).get("reference_median_ns") if result else None,
-            "relative_speedup": _timing_values(result.get("timing", {}))[2] if result else None,
-            "best_relative_speedup": state.get("best_relative_speedup"),
-            "best_relative_candidate_ns": state.get("best_relative_candidate_ns"),
-            "best_absolute_candidate_ns": state.get("best_absolute_candidate_ns"),
-            "absolute_better": absolute_better,
-            "relative_better": relative_better,
-            "route_changed": route_changed, "no_improvement_streak": streak,
-        })
         if outcome == "confirmed_candidate":
             round_diagnostic = _diagnostic_record(
                 result, parent_source_sha256=parent_source_sha256)
@@ -1083,6 +1126,22 @@ def _run_loop(problem, args, provider, reserve_run, environment, contract, base,
                                {"status": "unknown", "reason": "candidate not compiled"}),
                 "failure": failure,
             }
+        progress = _route_progress(state, route_changed=route_changed,
+                                   performance=performance, diagnostic=round_diagnostic)
+        state.update(route=route.model_dump(), **progress)
+        state["performance_history"].append({
+            "round": state["round"] + 1, "route_id": route.route_id,
+            "outcome": outcome, "performance": performance,
+            "candidate_median_ns": result.get("timing", {}).get("candidate_median_ns") if result else None,
+            "reference_median_ns": result.get("timing", {}).get("reference_median_ns") if result else None,
+            "relative_speedup": _timing_values(result.get("timing", {}))[2] if result else None,
+            "best_relative_speedup": state.get("best_relative_speedup"),
+            "best_relative_candidate_ns": state.get("best_relative_candidate_ns"),
+            "best_absolute_candidate_ns": state.get("best_absolute_candidate_ns"),
+            "absolute_better": absolute_better,
+            "relative_better": relative_better,
+            "route_changed": route_changed, **progress,
+        })
         if performance == "confirmed_improvement":
             state["last_attempt_delta"] = None
         else:
@@ -1093,9 +1152,7 @@ def _run_loop(problem, args, provider, reserve_run, environment, contract, base,
         state["history"].append({"round": state["round"] + 1,
                                  "supervisor": round_decision.model_dump(), "planner": plan.model_dump(),
                                  "outcome": outcome, "performance": performance,
-                                 "route_control": {"route_changed": route_changed,
-                                                    "no_improvement_streak": streak,
-                                                    "must_switch_route": state["must_switch_route"]},
+                                 "route_control": {"route_changed": route_changed, **progress},
                                  "diagnostic": round_diagnostic,
                                  "calls": {"Supervisor": dmeta, "P3": route_meta, "SupervisorDispatch": dispatch_meta,
                                            "Planner": pmeta, "Coder": cmeta,
