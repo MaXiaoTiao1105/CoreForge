@@ -126,7 +126,16 @@ def compile_candidate(problem,source,directory,hardware,timeout,memory_bytes,tim
     library=directory/'candidate.so'
     command=[compiler,*harness.candidate_flags(flags),'-include',str(tasks.ABI),str(saved),'-o',str(library),'-lm']
     limit=lambda:timeout_for() if timeout_for else timeout
-    spawn(command,directory/'compile',limit(),memory_bytes)
+    compile_timeout = limit()
+    try:
+        spawn(command,directory/'compile',compile_timeout,memory_bytes)
+    except harness.StageError as exc:
+        if 'internal compiler error' not in exc.reason.lower():
+            raise
+        hint = ('\n[GCC 10.3.1 SVE ICE hint: materialize svcnt*() through a volatile size_t scalar '
+                'before division/SIZE_MAX checks, avoid __builtin_mul_overflow on SVE-derived sizes, '
+                'and keep sizeless sv* types in standalone variables.]')
+        raise harness.StageError(exc.stage, exc.reason + hint) from exc
     stdout,_=spawn(['nm','-D','--undefined-only',str(library)],directory/'undefined_symbols',limit(),memory_bytes)
     harness.candidate_policy.check_symbols(stdout)
     stdout,_=spawn(['nm','-D','--defined-only',str(library)],directory/'entry_symbol',limit(),memory_bytes)
@@ -141,13 +150,15 @@ def compile_candidate(problem,source,directory,hardware,timeout,memory_bytes,tim
             aggregate = audit.get('aggregate') or {}
             z_spills = aggregate.get('hot_loop_z_spills')
             p_spills = aggregate.get('hot_loop_p_spills')
-            if isinstance(z_spills, list) and isinstance(p_spills, list):
+            v_spills = aggregate.get('hot_loop_v_spills', [])
+            if all(isinstance(spills, list) for spills in (z_spills, p_spills, v_spills)):
                 audit_summary = {
                     'status': 'ok',
                     'hot_loop_fmla': aggregate.get('hot_loop_fmla'),
-                    'hot_loop_spills': len(z_spills) + len(p_spills),
+                    'hot_loop_spills': len(z_spills) + len(p_spills) + len(v_spills),
                     'hot_loop_z_spills': len(z_spills),
                     'hot_loop_p_spills': len(p_spills),
+                    'hot_loop_v_spills': len(v_spills),
                 }
             else:
                 audit_summary = {'status': 'unknown', 'reason': 'hot_loop_statistics_unavailable'}

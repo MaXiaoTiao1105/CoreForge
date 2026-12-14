@@ -19,7 +19,7 @@ class RemoteHarness:
         self.ssh_host = ssh_host
         self.remote_root = Path(remote_root)
         target_root = self.remote_root / "runs" / "armv8_sve_codex"
-        self.driver_cache = driver_cache or str(target_root / "kernelbench_driver_cache")
+        self.driver_cache = str(driver_cache or target_root / "kernelbench_driver_cache")
         self.runs_root = Path(runs_root) if runs_root is not None else target_root
 
     def _invoke(self, problem, args, source, language, run_dir, evaluation_dir,
@@ -28,7 +28,7 @@ class RemoteHarness:
         request = {
             "problem": problem, "source": source, "language": language,
             "profile": str(self.remote_root / "profiles" / "armv8_sve_codex" / "hw_profile.json"),
-            "cores": str(args.cores), "driver_cache": self.driver_cache,
+            "cores": str(args.cores), "driver_cache": str(self.driver_cache),
             "evaluation_seconds": args.evaluation_seconds,
             "memory_limit_mib": args.memory_limit_mib, "timeout": args.timeout,
             "samples": args.samples, "target_seconds": args.target_seconds,

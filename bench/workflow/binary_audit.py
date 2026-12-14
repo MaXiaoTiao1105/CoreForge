@@ -19,10 +19,15 @@ from typing import Any, Iterable
 _FUNCTION_RE = re.compile(r"^\s*([0-9a-fA-F]+)\s+<([^>]+)>:\s*$")
 _ADDRESS_RE = re.compile(r"^\s*([0-9a-fA-F]+):\s*(.*?)\s*$")
 _RAW_TOKEN_RE = re.compile(r"^[0-9a-fA-F]{2,16}$")
-_BRANCH_TARGET_RE = re.compile(r"^\s*([#0-9a-fA-Fx]+)")
-_STACK_RE = re.compile(r"\b(?:str|ldr|st1|ld1)\b\s+([zp])(\d+)\b[^\n]*\[\s*(sp|x29|x\d+)\b", re.I)
+_BRANCH_TARGET_RE = re.compile(r"^#?(?:0x)?([0-9a-f]+)(?=\s|$)", re.I)
+_STACK_RE = re.compile(r"^\s*(sp|x\d+)\b", re.I)
 _DEST_RE = re.compile(r"^\s*(x\d+|sp|x29)\s*,\s*(x\d+|sp|x29)\b", re.I)
-_REGISTER_RE = re.compile(r"([zp])(\d+)", re.I)
+# GNU objdump abbreviates consecutive NEON lists as v0.16b-v3.16b.
+_REGISTER_RE = re.compile(r"\b([zpqvd])(\d+)\b(?:\.[a-z0-9]+-v(\d+)\b)?", re.I)
+_VECTOR_MEMORY = {"str", "ldr", "stur", "ldur", "stp", "ldp", "st1", "ld1"}
+_FMA = {"fmla", "fmls", "fmadd", "fmla.s"}
+_NEON_BODY = {"ldr", "ldur", "ldp", "ld1", "mov", "dup", "ins", "orr"}
+_ABI_REGISTERS = {"z": range(8, 16), "p": range(4, 16), "v": range(8, 16)}
 
 
 def sha256_file(path: Path) -> str:
@@ -93,26 +98,18 @@ def parse_disassembly(text: str) -> tuple[Function, ...]:
     return tuple(functions)
 
 
-def _branch_target(operands: str) -> int | None:
-    # The mnemonic is parsed separately; operands start with the branch target.
-    match = _BRANCH_TARGET_RE.match(operands)
-    if not match:
+def _branch_target(mnemonic: str, operands: str) -> int | None:
+    if mnemonic not in {"b", "cbz", "cbnz", "tbz", "tbnz"} and not mnemonic.startswith("b."):
         return None
-    token = match.group(1).lstrip("#")
-    try:
-        return int(token, 0)
-    except ValueError:
-        try:
-            return int(token, 16)
-        except ValueError:
-            return None
+    target = operands.rsplit(",", 1)[-1].strip()
+    match = _BRANCH_TARGET_RE.match(target)
+    return int(match.group(1), 16) if match else None
 
 
 def _hot_ranges(function: Function) -> list[tuple[int, int]]:
-    addresses = [instruction.address for instruction in function.instructions]
     ranges: list[tuple[int, int]] = []
     for instruction in function.instructions:
-        target = _branch_target(instruction.operands)
+        target = _branch_target(instruction.mnemonic, instruction.operands)
         if target is not None and target < instruction.address and target >= function.start:
             ranges.append((target, instruction.address))
     return ranges
@@ -120,13 +117,6 @@ def _hot_ranges(function: Function) -> list[tuple[int, int]]:
 
 def _is_hot(address: int, ranges: Iterable[tuple[int, int]]) -> bool:
     return any(start <= address <= end for start, end in ranges)
-
-
-def _register_kind(mnemonic: str, operands: str, stack_aliases: set[str]) -> tuple[str, int] | None:
-    match = _STACK_RE.search(f"{mnemonic} {operands}")
-    if not match or match.group(3).lower() not in stack_aliases:
-        return None
-    return match.group(1).lower(), int(match.group(2))
 
 
 def _update_stack_aliases(instruction: Instruction, aliases: set[str]) -> None:
@@ -142,52 +132,64 @@ def _update_stack_aliases(instruction: Instruction, aliases: set[str]) -> None:
 
 def _function_record(function: Function) -> dict[str, Any]:
     ranges = _hot_ranges(function)
-    hot_located = bool(ranges)
-    first_body = min((instruction.address for instruction in function.instructions
-                      if instruction.mnemonic in {"fmla", "fmls", "fmadd", "fmla.s", "ld1rw"}),
-                     default=None)
-    last_body = max((instruction.address for instruction in function.instructions
-                     if instruction.mnemonic in {"fmla", "fmls", "fmadd", "fmla.s", "ld1rw"}),
-                    default=None)
     counts: dict[str, Any] = {
         "function": function.name,
-        "hot_loop_located": hot_located,
+        "hot_loop_located": bool(ranges),
         "hot_loop_ranges": [[hex(start), hex(end)] for start, end in ranges],
         "hot_loop_fmla": 0,
         "hot_loop_ld1rw": 0,
         "hot_loop_dup": 0,
         "hot_loop_z_spills": [],
         "hot_loop_p_spills": [],
+        "hot_loop_v_spills": [],
         "abi_z_saves": [],
         "abi_p_saves": [],
+        "abi_v_saves": [],
         "unknown_z_stack_accesses": [],
         "unknown_p_stack_accesses": [],
+        "unknown_v_stack_accesses": [],
     }
     stack_aliases = {"sp", "x29"}
+    body_addresses: list[int] = []
+    off_loop_accesses: list[tuple[int, str, int, dict[str, str]]] = []
     for instruction in function.instructions:
         _update_stack_aliases(instruction, stack_aliases)
         mnemonic = instruction.mnemonic
         hot = _is_hot(instruction.address, ranges)
-        if hot and mnemonic in {"fmla", "fmls", "fmadd", "fmla.s"}:
+        if hot and mnemonic in _FMA:
             counts["hot_loop_fmla"] += 1
         if hot and mnemonic == "ld1rw":
             counts["hot_loop_ld1rw"] += 1
         if hot and mnemonic == "dup":
             counts["hot_loop_dup"] += 1
-        register = _register_kind(instruction.mnemonic, instruction.operands, stack_aliases)
-        if register is None:
+        if mnemonic in _FMA or mnemonic == "ld1rw":
+            body_addresses.append(instruction.address)
+        if mnemonic not in _VECTOR_MEMORY and mnemonic not in _NEON_BODY:
             continue
-        kind, number = register
-        entry = {"address": hex(instruction.address), "register": f"{kind}{number}",
-                 "mnemonic": mnemonic, "operands": instruction.operands}
-        if hot:
-            counts[f"hot_loop_{kind}_spills"].append(entry)
-        elif kind == "z" and 8 <= number <= 15 and (first_body is None or instruction.address < first_body or instruction.address > (last_body or instruction.address)):
-            counts["abi_z_saves"].append(entry)
-        elif kind == "p" and 4 <= number <= 15 and (first_body is None or instruction.address < first_body or instruction.address > (last_body or instruction.address)):
-            counts["abi_p_saves"].append(entry)
-        else:
-            counts[f"unknown_{kind}_stack_accesses"].append(entry)
+        registers, _, memory_operand = instruction.operands.partition("[")
+        base = _STACK_RE.match(memory_operand)
+        on_stack = base is not None and base.group(1).lower() in stack_aliases
+        if not on_stack:
+            dest = _REGISTER_RE.match(registers.lstrip("{ "))
+            if mnemonic in _NEON_BODY and dest and dest.group(1).lower() in "qdv":
+                body_addresses.append(instruction.address)
+            continue
+        for register, first, last in _REGISTER_RE.findall(registers.lower()):
+            kind = "v" if register in "qdv" else register
+            for number in range(int(first), int(last or first) + 1):
+                entry = {"address": hex(instruction.address), "register": f"{kind}{number}",
+                         "mnemonic": mnemonic, "operands": instruction.operands}
+                if hot:
+                    counts[f"hot_loop_{kind}_spills"].append(entry)
+                else:
+                    off_loop_accesses.append((instruction.address, kind, number, entry))
+    first_body = min(body_addresses, default=None)
+    last_body = max(body_addresses, default=None)
+    for address, kind, number, entry in off_loop_accesses:
+        in_body = first_body is not None and last_body is not None and first_body <= address <= last_body
+        key = (f"abi_{kind}_saves" if not in_body and number in _ABI_REGISTERS[kind]
+               else f"unknown_{kind}_stack_accesses")
+        counts[key].append(entry)
     return counts
 
 
@@ -198,10 +200,13 @@ def _aggregate(records: list[dict[str, Any]]) -> dict[str, Any]:
     return {
         "hot_loop_z_spills": flatten("hot_loop_z_spills"),
         "hot_loop_p_spills": flatten("hot_loop_p_spills"),
+        "hot_loop_v_spills": flatten("hot_loop_v_spills"),
         "abi_z_saves": flatten("abi_z_saves"),
         "abi_p_saves": flatten("abi_p_saves"),
+        "abi_v_saves": flatten("abi_v_saves"),
         "unknown_z_stack_accesses": flatten("unknown_z_stack_accesses"),
         "unknown_p_stack_accesses": flatten("unknown_p_stack_accesses"),
+        "unknown_v_stack_accesses": flatten("unknown_v_stack_accesses"),
         "hot_loop_fmla": sum(record["hot_loop_fmla"] for record in records),
         "hot_loop_ld1rw": sum(record["hot_loop_ld1rw"] for record in records),
         "hot_loop_dup": sum(record["hot_loop_dup"] for record in records),

@@ -3,10 +3,12 @@ import unittest
 from pathlib import Path
 import sys
 import shutil
+from unittest.mock import patch
 
 import numpy as np
 
 from bench.harness.diagnostics import compact_error
+from bench.kernelbench import kernelbench_cpu
 from bench.kernelbench.kernelbench_cpu import compare_arrays, spawn
 from bench.harness.run_gemm import StageError
 
@@ -40,6 +42,31 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertIn(root, raised.exception.reason)
         self.assertIn(tail, raised.exception.reason)
         self.assertTrue((directory / "process/stderr.log").read_text().endswith(tail))
+
+    def test_compile_ice_hint_preserves_stage_and_original_diagnostic(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "input.c"
+            source.write_text("int coreforge_kernel(void) { return 0; }\n")
+            cases = (("compile", "source: Internal Compiler Error: Segmentation fault"),
+                     ("compile", "source: error: syntax error"),
+                     ("undefined_symbols", "Internal Compiler Error fixture"))
+            for index, (stage, reason) in enumerate(cases):
+                with self.subTest(stage=stage, reason=reason):
+                    original = StageError(stage, reason)
+                    outputs = [original] if stage == "compile" else [("", {}), original]
+                    with patch.object(kernelbench_cpu, "spawn", side_effect=outputs), \
+                            self.assertRaises(StageError) as raised:
+                        kernelbench_cpu.compile_candidate(97, source, root / f"case_{index}", {}, 5, 0)
+                    self.assertEqual(raised.exception.stage, stage)
+                    if stage == "compile" and "Internal Compiler Error" in reason:
+                        self.assertTrue(raised.exception.reason.startswith(reason + "\n"))
+                        self.assertIn("GCC 10.3.1 SVE ICE hint", raised.exception.reason)
+                        self.assertIn("volatile size_t", raised.exception.reason)
+                        self.assertIn("avoid __builtin_mul_overflow", raised.exception.reason)
+                        self.assertIs(raised.exception.__cause__, original)
+                    else:
+                        self.assertIs(raised.exception, original)
 
     def write_pair(self, actual, expected, shape, dtype="float32"):
         directory = Path(tempfile.mkdtemp())

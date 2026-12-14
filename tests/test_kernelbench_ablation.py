@@ -256,6 +256,9 @@ class AblationTests(unittest.TestCase):
         self.assertEqual([r["role"] for r in self.requests], ["Supervisor", "P2", "Coder", "Coder"])
         self.assertEqual(self.requests[-2]["input"]["plan"], self.requests[-1]["input"]["plan"])
         self.assertIn("failed_source", self.requests[-1]["input"])
+        quirks = candidate_policy.model_contract()["aarch64_compiler_quirks"]
+        for request in self.requests[-2:]:
+            self.assertEqual(request["input"]["candidate_constraints"]["aarch64_compiler_quirks"], quirks)
         self.assertNotIn("7777777", json.dumps(self.requests[-1]["input"]))
         run = Path(self.fixture.state()["tasks"]["6"]["run_dir"])
         state = json.loads((run / "loop/state.json").read_text())
@@ -467,7 +470,14 @@ class AblationTests(unittest.TestCase):
             ({"status": "ok", "aggregate": {"hot_loop_z_spills": [], "hot_loop_p_spills": [],
                                            "hot_loop_fmla": 4}},
              {"status": "ok", "hot_loop_spills": 0, "hot_loop_z_spills": 0,
-              "hot_loop_p_spills": 0, "hot_loop_fmla": 4}),
+              "hot_loop_p_spills": 0, "hot_loop_v_spills": 0, "hot_loop_fmla": 4}),
+            ({"status": "ok", "aggregate": {"hot_loop_z_spills": [{}], "hot_loop_p_spills": [{}],
+                                           "hot_loop_v_spills": [{}, {}, {}], "hot_loop_fmla": 4}},
+             {"status": "ok", "hot_loop_spills": 5, "hot_loop_z_spills": 1,
+              "hot_loop_p_spills": 1, "hot_loop_v_spills": 3, "hot_loop_fmla": 4}),
+            ({"status": "ok", "aggregate": {"hot_loop_z_spills": [], "hot_loop_p_spills": [],
+                                           "hot_loop_v_spills": None}},
+             {"status": "unknown", "reason": "hot_loop_statistics_unavailable"}),
         )
         for index, (audit, expected) in enumerate(cases):
             with self.subTest(audit=audit), patch.object(cpu, "spawn", side_effect=spawn), \
@@ -478,6 +488,23 @@ class AblationTests(unittest.TestCase):
                 inspect.assert_called_once_with(library, timeout=0.25)
                 record = json.loads((directory / "candidate.json").read_text())
                 self.assertEqual(record["binary_xray"], expected)
+                self.assertEqual(workflow._compact_binary_xray(record["binary_xray"]), expected)
+
+    def test_architector_sve_compiler_guidance_fits_request_budget(self):
+        profile = self.fixture.profile
+        prior = json.loads(profile.read_text())
+        prior["isa"]["sve"] = {"os_supported": True, "vector_length_bytes": 32}
+        profile.write_text(json.dumps(prior))
+        environment = workflow.architector.remote_environment(97, profile, "80")
+        request = workflow.architector.request(97, environment, opening_book_enabled=True)
+        quirks = candidate_policy.model_contract()["aarch64_compiler_quirks"]
+        self.assertEqual(request["input"]["candidate_constraints"]["aarch64_compiler_quirks"], quirks)
+        self.assertEqual(len(quirks), 2)
+        self.assertIn("sizeless SVE types", quirks[0])
+        self.assertIn("volatile size_t vl_raw = svcntw(); size_t vl = vl_raw;", quirks[1])
+        self.assertIn("__builtin_mul_overflow", quirks[1])
+        self.assertEqual(request["budget"]["reference"], 6000)
+        self.assertFalse(request["budget"]["over_reference"])
 
     def test_best_source_view_preserves_leading_microkernel_and_entry(self):
         helper = ("static void microkernel(float *a) {\n"

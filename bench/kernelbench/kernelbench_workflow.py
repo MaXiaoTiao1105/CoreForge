@@ -451,7 +451,7 @@ def _compact_binary_xray(xray):
         return {"status": "unknown"}
     keys = ["status", "reason"]
     if xray.get("status") == "ok":
-        keys += ["hot_loop_fmla", "hot_loop_spills", "hot_loop_z_spills", "hot_loop_p_spills"]
+        keys += ["hot_loop_fmla", "hot_loop_spills", "hot_loop_z_spills", "hot_loop_p_spills", "hot_loop_v_spills"]
     return {key: xray[key] for key in keys if key in xray} or {"status": "unknown"}
 
 

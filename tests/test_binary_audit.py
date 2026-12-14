@@ -23,6 +23,22 @@ DISASSEMBLY = """
     102c: ret
 """
 
+NEON_DISASSEMBLY = """
+0000000000001000 <coreforge_kernel>:
+    1000: stp d8, d9, [sp, #-64]!
+    1004: ldr q1, [x0]
+    1008: str q8, [sp, #16]
+    100c: add x2, sp, #16
+    1010: fmla v0.4s, v1.4s, v2.4s
+    1014: str q0, [sp, #16]
+    1018: stp q0, q1, [x29, #32]
+    101c: ld1 {v2.4s-v5.4s}, [x2]
+    1020: cbnz x4, 1010 <coreforge_kernel+0x10>
+    1024: mov v4.16b, v0.16b
+    1028: ldp d8, d9, [sp], #64
+    102c: ret
+"""
+
 
 class BinaryAuditTests(unittest.TestCase):
     def _audit(self, *, objdump_available=True, text=DISASSEMBLY):
@@ -66,6 +82,33 @@ class BinaryAuditTests(unittest.TestCase):
         self.assertEqual(result["status"], "partial")
         self.assertEqual(result["reason"], "hot_loop_not_located")
         self.assertEqual(result["aggregate"]["hot_loop_z_spills"], [])
+
+    def test_neon_register_branches_find_hot_loop_and_classify_stack_accesses(self):
+        for branch in ("cbz x4,", "cbnz x4,", "tbz w4, #0,", "tbnz w4, #0,"):
+            with self.subTest(branch=branch):
+                result = self._audit(text=NEON_DISASSEMBLY.replace("cbnz x4,", branch))
+                self.assertEqual(result["status"], "ok")
+                self.assertEqual(result["functions"][0]["hot_loop_ranges"], [["0x1010", "0x1020"]])
+                aggregate = result["aggregate"]
+                self.assertEqual(aggregate["hot_loop_fmla"], 1)
+                self.assertEqual([(entry["mnemonic"], entry["register"])
+                                  for entry in aggregate["hot_loop_v_spills"]],
+                                 [("str", "v0"), ("stp", "v0"), ("stp", "v1"),
+                                  ("ld1", "v2"), ("ld1", "v3"), ("ld1", "v4"), ("ld1", "v5")])
+                self.assertEqual([(entry["mnemonic"], entry["register"])
+                                  for entry in aggregate["abi_v_saves"]],
+                                 [("stp", "v8"), ("stp", "v9"), ("ldp", "v8"), ("ldp", "v9")])
+                self.assertEqual([entry["address"] for entry in aggregate["unknown_v_stack_accesses"]],
+                                 ["0x1008"])
+
+    def test_backward_calls_and_nonbranch_mnemonics_do_not_create_hot_loops(self):
+        for mnemonic in ("bl", "blr", "br", "ret", "bic", "bsl", "bfm"):
+            with self.subTest(mnemonic=mnemonic):
+                target = "100c <coreforge_kernel+0xc>"
+                text = DISASSEMBLY.replace(f"b.ne {target}", f"{mnemonic} {target}")
+                result = self._audit(text=text)
+                self.assertEqual(result["status"], "partial")
+                self.assertEqual(result["aggregate"]["hot_loop_fmla"], 0)
 
     def test_stack_pointer_alias_inside_hot_loop_is_classified_as_spill(self):
         text = DISASSEMBLY.replace(

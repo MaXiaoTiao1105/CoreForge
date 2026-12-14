@@ -108,6 +108,10 @@ def model_contract():
         "allowed_cpp_runtime_symbol_prefixes": list(CPP_RUNTIME_PREFIXES),
         "symbol_rule": "After compilation every undefined symbol must match the list or a C++ runtime prefix. ELF @version suffixes are ignored. An allowed header does not allow every function it declares. This also applies to compiler-emitted calls.",
         "guidance": "strcmp, strncmp, strlen and strstr are not allowed external symbols. Use handwritten comparisons or allowed memcmp where appropriate. Do not call an external optimized operator/vector-math implementation through a permitted C++ runtime symbol.",
+        "aarch64_compiler_quirks": [
+            "Keep sizeless SVE types (e.g. svfloat32_t, svbool_t) in standalone variables, never in arrays, structs or std::vector.",
+            "On AArch64 GCC 10.3.1, materialize svcntb/h/w/d() via a volatile size_t before integer division or overflow checks (e.g. volatile size_t vl_raw = svcntw(); size_t vl = vl_raw;) and avoid __builtin_mul_overflow on SVE-derived sizes to prevent an ICE.",
+        ],
     }
 
 def check_source(source):

@@ -35,6 +35,7 @@ class ControllerTests(unittest.TestCase):
         ]
         self.preflights = []
         self.evaluations = []
+        self.driver_caches = []
         self.roles = []
         self.book_priors = []
         self.blocked_tasks = set()
@@ -69,6 +70,7 @@ class ControllerTests(unittest.TestCase):
         ])
         request = json.loads(input)
         problem = request["problem"]
+        self.driver_caches.append(request["driver_cache"])
         if request.get("operation") == "preflight":
             self.preflights.append(problem)
             self.assertEqual(request["expected_contract"]["problem"], problem)
@@ -129,6 +131,13 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(self.preflights, [1, 2, 1])
         self.assertEqual(Path(self.state()["tasks"]["1"]["run_dir"]).name, "run_02")
         self.assertTrue((self.batch / "runs/global_out/KERNELBENCH_L1_001/run_01/architector_attempts").is_dir())
+
+    def test_driver_cache_path_is_serialized_for_preflight_start_and_round(self):
+        cache = "/arm/native driver cache"
+        self.assertEqual(self.run_controller("--problems", "1", "--driver-cache", cache), 0)
+        self.assertEqual(self.preflights, [1])
+        self.assertEqual(self.evaluations, [(1, "start", "run_01"), (1, "candidate", "run_01")])
+        self.assertEqual(self.driver_caches, [cache, cache, cache])
 
     def test_provider_cap_stops_the_batch_after_the_first_task(self):
         self.assertEqual(self.run_controller("--problems", "1", "2", "--max-calls", "1"), 1)
