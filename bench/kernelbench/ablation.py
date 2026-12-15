@@ -3,6 +3,7 @@ from copy import deepcopy
 import hashlib
 import json
 from pathlib import Path
+import sys
 
 from bench.kernelbench import kernelbench_tasks as tasks
 
@@ -11,6 +12,9 @@ def add_arguments(parser):
     import argparse
 
     parser.add_argument("--perf-feedback", action=argparse.BooleanOptionalAction, default=True)
+    parser.add_argument("--roofline-guidance", action=argparse.BooleanOptionalAction, default=True)
+    parser.add_argument("--hw-ceilings", type=Path,
+                        help="JSON with measured single-core FP32 and DRAM ceilings")
     parser.add_argument("--supervisor-policy", choices=("adaptive", "fixed"), default="adaptive")
     parser.add_argument("--frozen-starts", type=Path,
                         help="manifest of historical starting sources and routes; no search history is imported")
@@ -32,14 +36,44 @@ def source_identity():
 
 def settings(args):
     manifest = getattr(args, "frozen_starts", None)
+    ceilings = getattr(args, "hw_ceilings", None)
     return {
         "opening_book": bool(getattr(args, "opening_book", False)),
         "perf_feedback": bool(getattr(args, "perf_feedback", True)),
+        "roofline_guidance": bool(getattr(args, "roofline_guidance", True)),
+        "hw_ceilings_sha256": tasks.digest(ceilings) if ceilings else None,
         "supervisor_policy": getattr(args, "supervisor_policy", "adaptive"),
         "role_repair_limit": getattr(args, "role_repair_limit", None),
         "frozen_starts_sha256": tasks.digest(manifest) if manifest else None,
         "source_sha256": source_identity(),
     }
+
+
+def load_hw_ceilings(path, *, expected_sha256=None):
+    if path is None:
+        return None
+    payload = Path(path).read_bytes()
+    if expected_sha256 is not None and hashlib.sha256(payload).hexdigest() != expected_sha256:
+        raise ValueError("hardware ceilings changed after recording experiment settings")
+    data = json.loads(payload)
+    ceilings = {}
+    for key in ("peak_fp32_gflops", "dram_bandwidth_gbps"):
+        value = data.get(key) if isinstance(data, dict) else None
+        if type(value) not in (int, float) or not 0 < value <= sys.float_info.max:
+            raise ValueError(f"hardware ceiling {key} must be a finite positive number")
+        ceilings[key] = value
+    return ceilings
+
+
+def without_roofline_guidance(diagnostics):
+    """Project compact model diagnostics without changing recorded evidence."""
+    def project(record):
+        if not isinstance(record, dict):
+            return record
+        return {key: value for key, value in record.items() if key != "roofline_gap"}
+
+    return {**diagnostics, "start": project(diagnostics["start"]),
+            "recent": [project(record) for record in diagnostics["recent"]]}
 
 
 def without_perf(request):

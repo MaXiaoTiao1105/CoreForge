@@ -109,6 +109,51 @@ class BinaryAuditTests(unittest.TestCase):
                 result = self._audit(text=text)
                 self.assertEqual(result["status"], "partial")
                 self.assertEqual(result["aggregate"]["hot_loop_fmla"], 0)
+                self.assertEqual(result["aggregate"]["hot_loop_instructions"], 0)
+                self.assertEqual(result["aggregate"]["hot_loop_scalar_calls"], 0)
+
+    def test_hot_loop_instruction_mix_counts_indexed_memory_and_calls(self):
+        result = self._audit(text="""
+1000 <coreforge_kernel>:
+    1000: bl 900 <off_loop@plt>
+    1004: fmla z0.s, p0/m, z1.s, z2.s
+    1008: ld1w {z0.s}, p0/z, [x0, z1.s, uxtw #2]
+    100c: st1w {z0.s}, p0, [x0, z1.d, lsl #2]
+    1010: ld1w {z0.s}, p0/z, [x0, x1, lsl #2]
+    1014: ld1rw {z0.s}, p0/z, [x0]
+    1018: bl 980 <expf@plt>
+    101c: blr x8
+    1020: bl 980 <expf@plt>
+    1024: cbnz x4, 1008 <coreforge_kernel+0x8>
+    1028: b.ne 1004 <coreforge_kernel+0x4>
+    102c: ret
+""")
+        self.assertEqual(result["status"], "ok")
+        for counts in (result["functions"][0], result["aggregate"]):
+            self.assertEqual(counts["hot_loop_instructions"], 10)
+            self.assertEqual(counts["hot_loop_gather_scatter"], 2)
+            self.assertEqual(counts["hot_loop_scalar_calls"], 3)
+            self.assertEqual(counts["hot_loop_call_targets"], ["expf"])
+            self.assertEqual(counts["hot_loop_ld1rw"], 1)
+            self.assertEqual(counts["hot_loop_fmla"], 1)
+
+    def test_call_targets_are_unique_and_capped_across_functions(self):
+        result = self._audit(text="""
+1000 <coreforge_kernel>:
+    1000: bl 980 <expf@plt>
+    1004: bl 984 <tanhf@plt>
+    1008: b.ne 1000 <coreforge_kernel>
+1030 <helper>:
+    1030: bl 984 <tanhf@plt>
+    1034: bl 988 <logf>
+    1038: bl 98c <sqrtf>
+    103c: bl 990 <cosf>
+    1040: bl 994 <sinf>
+    1044: b.ne 1030 <helper>
+""")
+        self.assertEqual(result["functions"][1]["hot_loop_call_targets"], ["tanhf", "logf", "sqrtf", "cosf"])
+        self.assertEqual(result["aggregate"]["hot_loop_call_targets"], ["expf", "tanhf", "logf", "sqrtf"])
+        self.assertEqual(result["aggregate"]["hot_loop_scalar_calls"], 7)
 
     def test_stack_pointer_alias_inside_hot_loop_is_classified_as_spill(self):
         text = DISASSEMBLY.replace(

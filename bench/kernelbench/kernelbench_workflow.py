@@ -240,6 +240,53 @@ def _timing_values(timing):
     return candidate, reference, reference / candidate
 
 
+def _roofline_gap(contract, timing, binary_xray, hw_ceilings=None):
+    """Use the task's logical payload and dense-work estimate as throughput proxies."""
+    timing = timing or {}
+    candidate_ns = timing.get("candidate_median_ns")
+    if candidate_ns is None or not 0 < candidate_ns < float("inf"):
+        return {"status": "unknown", "reason": "missing_timing"}
+    reference_ns = timing.get("reference_median_ns") or 0
+    resources = contract.get("resources") or {}
+    flops = resources.get("dense_product_flops") or 0
+    payload_bytes = resources.get("single_case_tensor_payload_bytes") or 0
+    gap = {"status": "throughput_only"}
+    for units, work in (("gbps", payload_bytes), ("gflops", flops)):
+        if work > 0:
+            gap[f"achieved_{units}"] = round(work / candidate_ns, 2)
+            if 0 < reference_ns < float("inf"):
+                gap[f"reference_{units}"] = round(work / reference_ns, 2)
+    if flops > 0 and payload_bytes > 0:
+        gap["arithmetic_intensity"] = round(flops / payload_bytes, 2)
+    if hw_ceilings is None:
+        return gap
+
+    peak = hw_ceilings["peak_fp32_gflops"]
+    bandwidth = hw_ceilings["dram_bandwidth_gbps"]
+    ridge = peak / bandwidth
+    compute_bound = flops > 0 and gap.get("arithmetic_intensity", -1) >= ridge
+    units, ceiling = ("gflops", peak) if compute_bound else ("gbps", bandwidth)
+    gap.update(status="calibrated", regime="compute_bound" if compute_bound else "memory_bound")
+    if f"achieved_{units}" not in gap:
+        return gap
+
+    utilization = round(100.0 * gap[f"achieved_{units}"] / ceiling, 1)
+    gap["peak_utilization_pct"] = utilization
+    if (reference_rate := gap.get(f"reference_{units}")) is not None:
+        gap["reference_utilization_pct"] = round(100.0 * reference_rate / ceiling, 1)
+    binary_xray = binary_xray or {}
+    structural_bottleneck = binary_xray.get("status") == "ok" and (
+        binary_xray.get("hot_loop_gather_scatter", 0) > 0
+        or binary_xray.get("hot_loop_scalar_calls", 0) > 0)
+    if utilization < 35.0 or (utilization < 50.0 and structural_bottleneck):
+        gap["headroom_signal"] = "high_algorithmic_headroom"
+    elif utilization < 70.0:
+        gap["headroom_signal"] = "moderate_headroom"
+    else:
+        gap["headroom_signal"] = "near_hardware_ceiling"
+    return gap
+
+
 def _diagnostic_record(result, *, parent_source_sha256=None):
     result = result if isinstance(result, dict) else {}
     candidate = result.get("candidate") if isinstance(result.get("candidate"), dict) else {}
@@ -251,8 +298,7 @@ def _diagnostic_record(result, *, parent_source_sha256=None):
     timing = result.get("timing") if isinstance(result.get("timing"), dict) else {}
     candidate_ns, reference_ns, measured_speedup = _timing_values(timing)
     speedup = timing.get("speedup")
-    if candidate_ns is not None and reference_ns is not None:
-        measured_speedup = reference_ns / candidate_ns
+    if measured_speedup is not None and reference_ns > 0:
         timing_comparison = {
             "status": "comparable",
             "candidate_median_ns": candidate_ns,
@@ -451,7 +497,9 @@ def _compact_binary_xray(xray):
         return {"status": "unknown"}
     keys = ["status", "reason"]
     if xray.get("status") == "ok":
-        keys += ["hot_loop_fmla", "hot_loop_spills", "hot_loop_z_spills", "hot_loop_p_spills", "hot_loop_v_spills"]
+        keys += ["hot_loop_fmla", "hot_loop_spills", "hot_loop_z_spills", "hot_loop_p_spills",
+                 "hot_loop_v_spills", "hot_loop_instructions", "hot_loop_fmla_ratio",
+                 "hot_loop_gather_scatter", "hot_loop_scalar_calls", "hot_loop_call_targets"]
     return {key: xray[key] for key in keys if key in xray} or {"status": "unknown"}
 
 
@@ -475,13 +523,19 @@ def _compact_diagnostic(record, aliases):
     }
     if record.get("failure") is not None:
         result["failure"] = deepcopy(record["failure"])
+    if "roofline_gap" in record:
+        result["roofline_gap"] = deepcopy(record["roofline_gap"])
     return result
+
+
+def _roofline_guidance_enabled(state):
+    return state.get("execution_config", {}).get("roofline_guidance", True)
 
 
 def diagnostic_feedback(state):
     diagnostics = state.get("diagnostics", {})
     aliases = _source_aliases(state)
-    return {
+    feedback = {
         "rules": deepcopy(DIAGNOSTIC_RULES),
         "source_versions": _source_version_view(aliases),
         "hardware_limits_anchor": deepcopy(state.get("hardware_limits_anchor", {})),
@@ -489,6 +543,7 @@ def diagnostic_feedback(state):
             "status": "unknown", "reason": "start diagnostics unavailable"}), aliases),
         "recent": [_compact_diagnostic(item, aliases) for item in diagnostics.get("recent", [])[-3:]],
     }
+    return feedback if _roofline_guidance_enabled(state) else ablation.without_roofline_guidance(feedback)
 
 
 MEASURED_STALL_LIMIT = 2
@@ -618,7 +673,7 @@ def workflow_state_view(state, role):
 
 
 def supervisor_request(contract, hardware, state):
-    return _request("Supervisor", """You are Supervisor in the first decision stage for
+    system = """You are Supervisor in the first decision stage for
 a fixed KernelBench CPU task. Choose the parent and whether to continue the bound
 route or switch. When continuing, also select P1/P2 and focus; when switching, leave
 planner/focus/route empty so the separate P3 can choose a new open route. Do not write
@@ -629,7 +684,14 @@ timing medians as the only evidence for a faster or confirmed-improvement claim.
 PMU cycles are not wall-clock time and must never be used to claim that a candidate
 is faster; use matching PMU feedback only as diagnostic evidence, not as causal proof.
 Use the attempt
-history to avoid repeating an earlier plan without a new reason.""", {
+history to avoid repeating an earlier plan without a new reason."""
+    if _roofline_guidance_enabled(state):
+        system += (
+            '\nWith high_algorithmic_headroom in roofline_gap and gather/scatter, scalar calls or low FMA '
+            'share in binary_xray, prefer action="switch" even after small gains or a narrow PyTorch win. '
+            'Rates use estimated dense work and logical tensor bytes.'
+        )
+    return _request("Supervisor", system, {
         "task": contract, "hardware": hardware, "workflow_state": workflow_state_view(state, "Supervisor"),
         "bound_start": bound_start_view(state),
         "diagnostic_feedback": diagnostic_feedback(state),
@@ -641,7 +703,7 @@ history to avoid repeating an earlier plan without a new reason.""", {
 
 
 def p3_request(contract, hardware, state, decision):
-    return _request("P3", """You are P3, the independent algorithm-route selector.
+    system = """You are P3, the independent algorithm-route selector.
 Choose one suitable route for this fixed KernelBench task from your own knowledge and
 the supplied hardware/evidence. There is no route allow-list. Return a route name,
 applicability and reason; do not write code or change the task contract. Prefer a
@@ -650,7 +712,14 @@ hardware effectively; use timing medians for performance claims and preserve
 uncertainty in PMU interpretation. Avoid previously
 attempted route signatures unless the new evidence justifies a materially different
 route. excluded_route applies to the current route ID for this switch. You may
-retain its algorithm family with a materially different implementation route.""", {
+retain its algorithm family with a materially different implementation route."""
+    if _roofline_guidance_enabled(state):
+        system += (
+            "\nWhen roofline_gap shows low utilization and binary_xray shows structural bottlenecks, "
+            "favor algorithm changes over unrolling: phase decomposition or reordering for gathers, "
+            "handwritten vector math for scalar calls, or tiling and online fusion for low FMA share."
+        )
+    return _request("P3", system, {
         "task": contract, "hardware": hardware, "workflow_state": workflow_state_view(state, "P3"),
         "supervisor_decision": decision.model_dump(), "excluded_route": state.get("route"),
         "diagnostic_feedback": diagnostic_feedback(state),
@@ -853,6 +922,8 @@ def run(problem, args, provider, reserve_run):
     if getattr(args, "remote_harness", False):
         evaluator.preflight(problem, args)
     execution_config = ablation.settings(args)
+    hw_ceilings = ablation.load_hw_ceilings(getattr(args, "hw_ceilings", None),
+                                          expected_sha256=execution_config["hw_ceilings_sha256"])
     if getattr(args, "frozen_starts", None):
         base = _import_start(problem, args, environment, reserve_run, evaluator)
     else:
@@ -865,6 +936,9 @@ def run(problem, args, provider, reserve_run):
     start_timing = start_result.get("timing", {}) if isinstance(start_result, dict) else {}
     start_candidate_ns, start_reference_ns, start_speedup = _timing_values(start_timing)
     start_source_sha256 = tasks.digest(source_path)
+    start_diagnostic = _diagnostic_record(start_result, parent_source_sha256=start_source_sha256)
+    start_diagnostic["roofline_gap"] = _roofline_gap(
+        contract, start_timing, start_diagnostic["binary_xray"], hw_ceilings)
     state = {
         "schema_version": 1, "task": contract["task"], "problem": problem,
         "execution_config": execution_config,
@@ -883,9 +957,7 @@ def run(problem, args, provider, reserve_run):
         "selection_metric": "paired_reference_speedup",
         "hardware_limits_anchor": _hardware_limits_anchor(_model_hardware(environment)),
         "last_attempt_delta": None,
-        "diagnostics": {"start": _diagnostic_record(
-            start_result,
-            parent_source_sha256=tasks.digest(source_path)), "recent": []},
+        "diagnostics": {"start": start_diagnostic, "recent": []},
     }
     (base / "loop").mkdir(exist_ok=True)
     (base / "run_config.json").write_text(json.dumps({
@@ -894,7 +966,7 @@ def run(problem, args, provider, reserve_run):
     }, indent=2) + "\n")
     (base / "loop/state.json").write_text(json.dumps(state, indent=2) + "\n")
     return _run_loop(problem, args, provider, reserve_run, environment, contract,
-                     base, state, base / "loop")
+                     base, state, base / "loop", hw_ceilings)
 
 
 def resume(problem, args, provider, reserve_run, base):
@@ -906,8 +978,11 @@ def resume(problem, args, provider, reserve_run, base):
     contract = tasks.contract(problem)
     checkpoint = base / "loop/state.json"
     state = json.loads(checkpoint.read_text())
-    if state.get("execution_config", ablation.settings(args)) != ablation.settings(args):
+    execution_config = ablation.settings(args)
+    if state.get("execution_config", execution_config) != execution_config:
         raise ValueError("resume code or experiment configuration differs")
+    hw_ceilings = ablation.load_hw_ceilings(getattr(args, "hw_ceilings", None),
+                                          expected_sha256=execution_config["hw_ceilings_sha256"])
     start = _load_result(base / "start/results.json")
     if (state["task"] != contract["task"] or state["problem"] != problem or
             state["budget"] != args.round_budget or
@@ -945,10 +1020,10 @@ def resume(problem, args, provider, reserve_run, base):
         "profile_id": start["profile_id"], "cpus": start["cpus"],
     }, indent=2) + "\n")
     return _run_loop(problem, args, provider, reserve_run, environment, contract,
-                     base, state, journal)
+                     base, state, journal, hw_ceilings)
 
 
-def _run_loop(problem, args, provider, reserve_run, environment, contract, base, state, journal):
+def _run_loop(problem, args, provider, reserve_run, environment, contract, base, state, journal, hw_ceilings):
     evaluator = getattr(args, "remote_evaluator", None)
     start_timing = _load_result(base / "start/results.json").get("timing", {})
     start_candidate_ns, _, start_speedup = _timing_values(start_timing)
@@ -1128,6 +1203,8 @@ def _run_loop(problem, args, provider, reserve_run, environment, contract, base,
                                {"status": "unknown", "reason": "candidate not compiled"}),
                 "failure": failure,
             }
+        round_diagnostic["roofline_gap"] = _roofline_gap(
+            contract, (result or {}).get("timing"), round_diagnostic["binary_xray"], hw_ceilings)
         progress = _route_progress(state, route_changed=route_changed,
                                    performance=performance, diagnostic=round_diagnostic)
         state.update(route=route.model_dump(), **progress)

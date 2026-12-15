@@ -152,14 +152,22 @@ def compile_candidate(problem,source,directory,hardware,timeout,memory_bytes,tim
             p_spills = aggregate.get('hot_loop_p_spills')
             v_spills = aggregate.get('hot_loop_v_spills', [])
             if all(isinstance(spills, list) for spills in (z_spills, p_spills, v_spills)):
+                instructions = aggregate.get('hot_loop_instructions', 0)
+                fmla = aggregate.get('hot_loop_fmla')
                 audit_summary = {
                     'status': 'ok',
-                    'hot_loop_fmla': aggregate.get('hot_loop_fmla'),
+                    'hot_loop_fmla': fmla,
+                    'hot_loop_instructions': instructions,
+                    'hot_loop_fmla_ratio': round(fmla / instructions, 3) if instructions > 0 else None,
+                    'hot_loop_gather_scatter': aggregate.get('hot_loop_gather_scatter', 0),
+                    'hot_loop_scalar_calls': aggregate.get('hot_loop_scalar_calls', 0),
                     'hot_loop_spills': len(z_spills) + len(p_spills) + len(v_spills),
                     'hot_loop_z_spills': len(z_spills),
                     'hot_loop_p_spills': len(p_spills),
                     'hot_loop_v_spills': len(v_spills),
                 }
+                if targets := aggregate.get('hot_loop_call_targets'):
+                    audit_summary['hot_loop_call_targets'] = targets[:4]
             else:
                 audit_summary = {'status': 'unknown', 'reason': 'hot_loop_statistics_unavailable'}
     except harness.StageError as exc:

@@ -20,6 +20,8 @@ _FUNCTION_RE = re.compile(r"^\s*([0-9a-fA-F]+)\s+<([^>]+)>:\s*$")
 _ADDRESS_RE = re.compile(r"^\s*([0-9a-fA-F]+):\s*(.*?)\s*$")
 _RAW_TOKEN_RE = re.compile(r"^[0-9a-fA-F]{2,16}$")
 _BRANCH_TARGET_RE = re.compile(r"^#?(?:0x)?([0-9a-f]+)(?=\s|$)", re.I)
+_CALL_SYMBOL_RE = re.compile(r"<([^>]+)>")
+_VECTOR_ADDRESS_RE = re.compile(r"\[[^\]]*\bz\d+\b[^\]]*\]", re.I)
 _STACK_RE = re.compile(r"^\s*(sp|x\d+)\b", re.I)
 _DEST_RE = re.compile(r"^\s*(x\d+|sp|x29)\s*,\s*(x\d+|sp|x29)\b", re.I)
 # GNU objdump abbreviates consecutive NEON lists as v0.16b-v3.16b.
@@ -136,6 +138,10 @@ def _function_record(function: Function) -> dict[str, Any]:
         "function": function.name,
         "hot_loop_located": bool(ranges),
         "hot_loop_ranges": [[hex(start), hex(end)] for start, end in ranges],
+        "hot_loop_instructions": 0,
+        "hot_loop_gather_scatter": 0,
+        "hot_loop_scalar_calls": 0,
+        "hot_loop_call_targets": [],
         "hot_loop_fmla": 0,
         "hot_loop_ld1rw": 0,
         "hot_loop_dup": 0,
@@ -156,6 +162,21 @@ def _function_record(function: Function) -> dict[str, Any]:
         _update_stack_aliases(instruction, stack_aliases)
         mnemonic = instruction.mnemonic
         hot = _is_hot(instruction.address, ranges)
+        if hot:
+            counts["hot_loop_instructions"] += 1
+            if (mnemonic.startswith(("ld1", "ldff1", "ldnf1", "st1"))
+                    and not mnemonic.startswith("ld1r")
+                    and _VECTOR_ADDRESS_RE.search(instruction.operands)):
+                counts["hot_loop_gather_scatter"] += 1
+            if mnemonic in {"bl", "blr"}:
+                counts["hot_loop_scalar_calls"] += 1
+            targets = counts["hot_loop_call_targets"]
+            if mnemonic == "bl" and len(targets) < 4:
+                match = _CALL_SYMBOL_RE.search(instruction.operands)
+                if match:
+                    symbol = match.group(1).removesuffix("@plt")
+                    if symbol not in targets:
+                        targets.append(symbol)
         if hot and mnemonic in _FMA:
             counts["hot_loop_fmla"] += 1
         if hot and mnemonic == "ld1rw":
@@ -207,6 +228,11 @@ def _aggregate(records: list[dict[str, Any]]) -> dict[str, Any]:
         "unknown_z_stack_accesses": flatten("unknown_z_stack_accesses"),
         "unknown_p_stack_accesses": flatten("unknown_p_stack_accesses"),
         "unknown_v_stack_accesses": flatten("unknown_v_stack_accesses"),
+        "hot_loop_instructions": sum(record["hot_loop_instructions"] for record in records),
+        "hot_loop_gather_scatter": sum(record["hot_loop_gather_scatter"] for record in records),
+        "hot_loop_scalar_calls": sum(record["hot_loop_scalar_calls"] for record in records),
+        "hot_loop_call_targets": list(dict.fromkeys(
+            target for record in records for target in record["hot_loop_call_targets"]))[:4],
         "hot_loop_fmla": sum(record["hot_loop_fmla"] for record in records),
         "hot_loop_ld1rw": sum(record["hot_loop_ld1rw"] for record in records),
         "hot_loop_dup": sum(record["hot_loop_dup"] for record in records),

@@ -86,6 +86,89 @@ class AblationTests(unittest.TestCase):
         self.assertNotIn("advisory_route_prior", self.requests[0]["input"])
         self.assertEqual([r["role"] for r in self.requests], ["Architector", "Supervisor", "P2", "Coder"])
         self.assertFalse(self.fixture.state()["config"]["opening_book"])
+        self.assertIsNone(self.fixture.state()["config"]["hw_ceilings_sha256"])
+
+    def test_roofline_throughput_without_calibration(self):
+        contract = tasks.contract(72)
+        resources = contract["resources"]
+        timing = {"candidate_median_ns": 200_000_000, "reference_median_ns": 300_000_000}
+        gap = workflow._roofline_gap(contract, timing, {})
+        self.assertEqual(gap, {
+            "status": "throughput_only",
+            "achieved_gbps": round(resources["single_case_tensor_payload_bytes"] / 200_000_000, 2),
+            "reference_gbps": round(resources["single_case_tensor_payload_bytes"] / 300_000_000, 2),
+            "achieved_gflops": round(resources["dense_product_flops"] / 200_000_000, 2),
+            "reference_gflops": round(resources["dense_product_flops"] / 300_000_000, 2),
+            "arithmetic_intensity": 46.63,
+        })
+        for candidate_ns in (None, 0, -1):
+            self.assertEqual(workflow._roofline_gap(contract, {"candidate_median_ns": candidate_ns}, {}),
+                             {"status": "unknown", "reason": "missing_timing"})
+
+    def test_hw_ceilings_calibrate_l1_72_compute_and_l1_32_memory(self):
+        path = self.fixture.root / "ceilings.json"
+        path.write_text('{"peak_fp32_gflops":100,"dram_bandwidth_gbps":40,"unused":"extra"}')
+        args = controller.parse_args([*self.fixture.argv, "--hw-ceilings", str(path)])
+        settings = ablation.settings(args)
+        self.assertTrue(settings["roofline_guidance"])
+        self.assertEqual(settings["hw_ceilings_sha256"], tasks.digest(path))
+        ceilings = ablation.load_hw_ceilings(args.hw_ceilings,
+                                             expected_sha256=settings["hw_ceilings_sha256"])
+        self.assertEqual(ceilings, {"peak_fp32_gflops": 100, "dram_bandwidth_gbps": 40})
+        contract = tasks.contract(72)
+        timing = {"candidate_median_ns": 132_000_000, "reference_median_ns": 200_000_000}
+        gap = workflow._roofline_gap(contract, timing, {"status": "ok", "hot_loop_gather_scatter": 1}, ceilings)
+        self.assertEqual(gap["status"], "calibrated")
+        self.assertEqual(gap["regime"], "compute_bound")
+        self.assertEqual(gap["peak_utilization_pct"], 45.0)
+        self.assertEqual(gap["reference_utilization_pct"], 29.7)
+        self.assertEqual(gap["headroom_signal"], "high_algorithmic_headroom")
+        self.assertEqual(workflow._roofline_gap(contract, timing, {}, ceilings)["headroom_signal"],
+                         "moderate_headroom")
+        gap = workflow._roofline_gap(tasks.contract(32), {"candidate_median_ns": 400_000_000}, {}, ceilings)
+        self.assertEqual(gap["regime"], "memory_bound")
+        self.assertEqual(gap["peak_utilization_pct"], 80.5)
+        self.assertEqual(gap["headroom_signal"], "near_hardware_ceiling")
+        self.assertNotIn("achieved_gflops", gap)
+        self.assertNotIn("reference_utilization_pct", gap)
+        for invalid in (0, -1, float("inf"), float("nan"), True, "100", None):
+            path.write_text(json.dumps({"peak_fp32_gflops": invalid, "dram_bandwidth_gbps": 40}))
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "finite positive"):
+                ablation.load_hw_ceilings(path)
+        with self.assertRaisesRegex(ValueError, "changed"):
+            ablation.load_hw_ceilings(path, expected_sha256=settings["hw_ceilings_sha256"])
+
+    def test_no_roofline_guidance_hides_diagnostics_and_prompts_but_keeps_state(self):
+        path = self.fixture.root / "ceilings.json"
+        path.write_text('{"peak_fp32_gflops":100,"dram_bandwidth_gbps":40}')
+        self.assertEqual(self.fixture.run_controller("--problems", "6", "--round-budget", "4",
+            "--hw-ceilings", str(path), "--no-roofline-guidance"), 0)
+        config = self.fixture.state()
+        self.assertFalse(config["config"]["roofline_guidance"])
+        self.assertIn("P3", [request["role"] for request in self.requests])
+        for request in self.requests:
+            self.assertNotIn("roofline_gap", json.dumps(request))
+        run = Path(config["tasks"]["6"]["run_dir"])
+        state = json.loads((run / "loop/state.json").read_text())
+        diagnostics = state["diagnostics"]
+        self.assertEqual(diagnostics["start"]["roofline_gap"]["status"], "calibrated")
+        self.assertEqual(len(diagnostics["recent"]), 4)
+        self.assertTrue(all(row["roofline_gap"]["status"] == "calibrated" for row in diagnostics["recent"]))
+        self.assertIn("roofline_gap", state["history"][-1]["diagnostic"])
+
+        contract = tasks.contract(6)
+        decision = workflow.SupervisorDecision(parent="best", action="switch", diagnosis="fixture")
+        encoding = workflow.role_context.token_encoding()
+        for build in (lambda: workflow.supervisor_request(contract, {}, state),
+                      lambda: workflow.p3_request(contract, {}, state, decision)):
+            state["execution_config"]["roofline_guidance"] = False
+            disabled = json.dumps(build(), separators=(",", ":"))
+            state["execution_config"]["roofline_guidance"] = True
+            enabled = build()
+            self.assertEqual(enabled["system"].count("roofline_gap"), 1)
+            self.assertEqual(json.dumps(enabled["input"]).count('"roofline_gap"'), 4)
+            enabled_text = json.dumps(enabled, separators=(",", ":"))
+            self.assertLess(len(encoding.encode(enabled_text)) - len(encoding.encode(disabled)), 550)
 
     def test_no_perf_hides_all_feedback_but_preserves_raw_evidence_and_timing(self):
         manifest = self.manifest()
@@ -468,13 +551,20 @@ class AblationTests(unittest.TestCase):
             ({"status": "ok", "aggregate": {"hot_loop_z_spills": []}},
              {"status": "unknown", "reason": "hot_loop_statistics_unavailable"}),
             ({"status": "ok", "aggregate": {"hot_loop_z_spills": [], "hot_loop_p_spills": [],
-                                           "hot_loop_fmla": 4}},
+                                           "hot_loop_fmla": 4, "hot_loop_instructions": 11,
+                                           "hot_loop_gather_scatter": 2, "hot_loop_scalar_calls": 5,
+                                           "hot_loop_call_targets": ["expf", "tanhf", "sqrtf", "logf", "cosf"]}},
              {"status": "ok", "hot_loop_spills": 0, "hot_loop_z_spills": 0,
-              "hot_loop_p_spills": 0, "hot_loop_v_spills": 0, "hot_loop_fmla": 4}),
+              "hot_loop_p_spills": 0, "hot_loop_v_spills": 0, "hot_loop_fmla": 4,
+              "hot_loop_instructions": 11, "hot_loop_fmla_ratio": 0.364,
+              "hot_loop_gather_scatter": 2, "hot_loop_scalar_calls": 5,
+              "hot_loop_call_targets": ["expf", "tanhf", "sqrtf", "logf"]}),
             ({"status": "ok", "aggregate": {"hot_loop_z_spills": [{}], "hot_loop_p_spills": [{}],
                                            "hot_loop_v_spills": [{}, {}, {}], "hot_loop_fmla": 4}},
              {"status": "ok", "hot_loop_spills": 5, "hot_loop_z_spills": 1,
-              "hot_loop_p_spills": 1, "hot_loop_v_spills": 3, "hot_loop_fmla": 4}),
+              "hot_loop_p_spills": 1, "hot_loop_v_spills": 3, "hot_loop_fmla": 4,
+              "hot_loop_instructions": 0, "hot_loop_fmla_ratio": None,
+              "hot_loop_gather_scatter": 0, "hot_loop_scalar_calls": 0}),
             ({"status": "ok", "aggregate": {"hot_loop_z_spills": [], "hot_loop_p_spills": [],
                                            "hot_loop_v_spills": None}},
              {"status": "unknown", "reason": "hot_loop_statistics_unavailable"}),
