@@ -117,6 +117,19 @@ def _hot_ranges(function: Function) -> list[tuple[int, int]]:
     return ranges
 
 
+def _innermost_ranges(ranges: Iterable[tuple[int, int]]) -> list[tuple[int, int]]:
+    """Keep each distinct back edge that does not enclose another loop."""
+    unique = list(dict.fromkeys(ranges))
+    return [
+        (start, end) for start, end in unique
+        if not any(
+            start <= inner_start and inner_end <= end
+            and (start, end) != (inner_start, inner_end)
+            for inner_start, inner_end in unique
+        )
+    ]
+
+
 def _is_hot(address: int, ranges: Iterable[tuple[int, int]]) -> bool:
     return any(start <= address <= end for start, end in ranges)
 
@@ -133,11 +146,11 @@ def _update_stack_aliases(instruction: Instruction, aliases: set[str]) -> None:
 
 
 def _function_record(function: Function) -> dict[str, Any]:
-    ranges = _hot_ranges(function)
+    inner_ranges = _innermost_ranges(_hot_ranges(function))
     counts: dict[str, Any] = {
         "function": function.name,
-        "hot_loop_located": bool(ranges),
-        "hot_loop_ranges": [[hex(start), hex(end)] for start, end in ranges],
+        "hot_loop_located": bool(inner_ranges),
+        "hot_loop_ranges": [[hex(start), hex(end)] for start, end in inner_ranges],
         "hot_loop_instructions": 0,
         "hot_loop_gather_scatter": 0,
         "hot_loop_scalar_calls": 0,
@@ -161,7 +174,7 @@ def _function_record(function: Function) -> dict[str, Any]:
     for instruction in function.instructions:
         _update_stack_aliases(instruction, stack_aliases)
         mnemonic = instruction.mnemonic
-        hot = _is_hot(instruction.address, ranges)
+        hot = _is_hot(instruction.address, inner_ranges)
         if hot:
             counts["hot_loop_instructions"] += 1
             if (mnemonic.startswith(("ld1", "ldff1", "ldnf1", "st1"))

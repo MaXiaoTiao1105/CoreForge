@@ -115,27 +115,44 @@ class BinaryAuditTests(unittest.TestCase):
     def test_hot_loop_instruction_mix_counts_indexed_memory_and_calls(self):
         result = self._audit(text="""
 1000 <coreforge_kernel>:
-    1000: bl 900 <off_loop@plt>
-    1004: fmla z0.s, p0/m, z1.s, z2.s
-    1008: ld1w {z0.s}, p0/z, [x0, z1.s, uxtw #2]
-    100c: st1w {z0.s}, p0, [x0, z1.d, lsl #2]
-    1010: ld1w {z0.s}, p0/z, [x0, x1, lsl #2]
-    1014: ld1rw {z0.s}, p0/z, [x0]
-    1018: bl 980 <expf@plt>
-    101c: blr x8
-    1020: bl 980 <expf@plt>
-    1024: cbnz x4, 1008 <coreforge_kernel+0x8>
-    1028: b.ne 1004 <coreforge_kernel+0x4>
-    102c: ret
+    1000: bl 900 <malloc@plt>
+    1004: str z8, [sp, #32]
+    1008: bl 904 <sqrtf@plt>
+    100c: fmla z0.s, p0/m, z1.s, z2.s
+    1010: ld1w {z0.s}, p0/z, [x0, z1.s, uxtw #2]
+    1014: st1w {z0.s}, p0, [x0, z1.d, lsl #2]
+    1018: ld1w {z0.s}, p0/z, [x0, x1, lsl #2]
+    101c: ld1rw {z0.s}, p0/z, [x0]
+    1020: str z0, [sp, #16]
+    1024: cbnz x4, 100c <coreforge_kernel+0xc>
+    1028: str z8, [sp, #32]
+    102c: bl 980 <expf@plt>
+    1030: blr x8
+    1034: bl 980 <expf@plt>
+    1038: ld1rw {z0.s}, p0/z, [x0]
+    103c: cbnz x5, 102c <coreforge_kernel+0x2c>
+    1040: bl 908 <free@plt>
+    1044: ldr z8, [sp, #32]
+    1048: b.ne 1000 <coreforge_kernel>
+    104c: ret
 """)
         self.assertEqual(result["status"], "ok")
-        for counts in (result["functions"][0], result["aggregate"]):
-            self.assertEqual(counts["hot_loop_instructions"], 10)
+        function = result["functions"][0]
+        self.assertEqual(function["hot_loop_ranges"], [["0x100c", "0x1024"], ["0x102c", "0x103c"]])
+        for counts in (function, result["aggregate"]):
+            self.assertEqual(counts["hot_loop_instructions"], 12)
             self.assertEqual(counts["hot_loop_gather_scatter"], 2)
             self.assertEqual(counts["hot_loop_scalar_calls"], 3)
             self.assertEqual(counts["hot_loop_call_targets"], ["expf"])
-            self.assertEqual(counts["hot_loop_ld1rw"], 1)
+            self.assertEqual(counts["hot_loop_ld1rw"], 2)
             self.assertEqual(counts["hot_loop_fmla"], 1)
+            self.assertEqual([e["address"] for e in counts["hot_loop_z_spills"]], ["0x1020"])
+            self.assertEqual([e["address"] for e in counts["abi_z_saves"]], ["0x1004", "0x1044"])
+            self.assertEqual([e["address"] for e in counts["unknown_z_stack_accesses"]], ["0x1028"])
+
+    def test_innermost_ranges_deduplicate_and_keep_partially_overlapping_loops(self):
+        ranges = [(4, 20), (4, 12), (4, 12), (8, 16), (24, 36), (28, 36)]
+        self.assertEqual(binary_audit._innermost_ranges(ranges), [(4, 12), (8, 16), (28, 36)])
 
     def test_call_targets_are_unique_and_capped_across_functions(self):
         result = self._audit(text="""

@@ -25,9 +25,9 @@ _LIBRARY_IDENTIFIER = re.compile(
     r"(?:^|_)(arm_compute_library|arm_performance_library|" + _LIBRARY + r")(?=$|_)", re.I)
 _LIBRARY_API = re.compile(r"\b(?:cblas_\w+|armpl_\w+|dnnl_\w+|sleef_\w+|(?:Eigen|dnnl|at|torch)::\w+)", re.I)
 _ACTION = (r"(?:call|us(?:e|ing)|invok|link|depend|rely|reli|delegat|offload|dispatch|wrap|integrat|"
-           r"reus|import|requir)\w*")
+           r"re-?us|import|requir)\w*")
 _LIBRARY_ACTION = re.compile(
-    r"\b" + _ACTION + r"\s+(?:(?:[\w'-]+)\s+)*?[\x60\"']?(" + _LIBRARY_NAME + r")",
+    r"(?<![\w-])" + _ACTION + r"\s+(?:(?:[\w'-]+)\s+)*?[\x60\"']?(" + _LIBRARY_NAME + r")",
     re.I,
 )
 _BACKEND = re.compile(
@@ -47,7 +47,7 @@ _COMPARISON = re.compile(
     r"like|similar to|same style as)\b", re.I,
 )
 _REFERENCE_OBJECT = re.compile(
-    r"\b(?:against|from|over|than|reference|baseline|replace|replacing|replacement for)"
+    r"\b(against|from|over|than|reference|baseline|replace|replacing|replacement for)"
     r"\s*[\x60\"']?$", re.I)
 _CLAUSE_BREAK = re.compile(
     r"[.;,\n]+|(?<!:):(?!:)|\b(?:but|then|while|whereas)\b|\band\s+(?=" + _ACTION + r"\b)", re.I)
@@ -75,6 +75,10 @@ def check_plan_dependencies(route_id, *descriptions, family=None):
                 if reference and reference.start() <= action.start() < reference.end():
                     continue
                 if _EXCLUDES_LIBRARY.search(before) or _COMPARISON.search(before):
+                    continue
+                reference_object = _REFERENCE_OBJECT.search(before)
+                # Dependency verbs can also import an implementation "from" a library.
+                if reference_object and reference_object[1].lower() in {"against", "over", "than"}:
                     continue
                 if re.match(r"[^\s]*\s+as (?:the |a )?(?:reference|baseline)\b",
                             clause[action.end():], re.I):

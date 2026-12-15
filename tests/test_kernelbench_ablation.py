@@ -169,6 +169,12 @@ class AblationTests(unittest.TestCase):
             self.assertEqual(json.dumps(enabled["input"]).count('"roofline_gap"'), 4)
             enabled_text = json.dumps(enabled, separators=(",", ":"))
             self.assertLess(len(encoding.encode(enabled_text)) - len(encoding.encode(disabled)), 550)
+            if enabled["role"] == "Supervisor":
+                self.assertNotIn("consecutive_switches", json.loads(disabled)["system"])
+                for phrase in ('action="continue"', "consecutive_switches", "confirmed_improvement",
+                               "hot_loop_spills", "scalar math calls", "must_switch_route"):
+                    self.assertIn(phrase, enabled["system"])
+                self.assertEqual(enabled["input"]["route_control"]["consecutive_switches"], 1)
 
     def test_no_perf_hides_all_feedback_but_preserves_raw_evidence_and_timing(self):
         manifest = self.manifest()
@@ -277,6 +283,34 @@ class AblationTests(unittest.TestCase):
             with self.subTest(sentence=sentence):
                 candidate_policy.check_plan_dependencies("sve_blis_style_gemm", sentence,
                                                          family="sve-blis-style-gemm")
+
+    def test_full_call_reference_timing_does_not_require_pytorch(self):
+        reference_timing = (
+            "Harness: measure paired warmed full-call timing medians against PyTorch and the best prior candidate "
+            "under matching conditions, including allocation, all packing, interleaving, stores, and cleanup.",
+            "Measure per-call timing against PyTorch.",
+            "Report single-call timing for the PyTorch reference.",
+            "Use paired timing against PyTorch.",
+            "Measure tensor re-use against PyTorch.",
+        )
+        for sentence in reference_timing:
+            with self.subTest(sentence=sentence):
+                candidate_policy.check_plan_dependencies(None, sentence)
+
+        for sentence in ("call PyTorch", "delegate to PyTorch", "use OpenBLAS", "invoke vendor SVE BLAS",
+                         "call helpers from PyTorch", "re-use PyTorch"):
+            with self.subTest(sentence=sentence):
+                with self.assertRaises(candidate_policy.ExternalLibraryPlanError):
+                    candidate_policy.check_plan_dependencies(None, sentence)
+
+    def test_route_control_counts_consecutive_switches(self):
+        state = {"history": []}
+        self.assertEqual(workflow.route_control(state)["consecutive_switches"], 0)
+        for changed, expected in ((True, 1), (True, 2), (False, 0), (True, 1)):
+            state["history"].append({"route_control": {"route_changed": changed}})
+            self.assertEqual(workflow.route_control(state)["consecutive_switches"], expected)
+        state["history"].append({})
+        self.assertEqual(workflow.route_control(state)["consecutive_switches"], 0)
 
     def test_route_limits_distinguish_compile_failure_spills_and_measured_stall(self):
         normal = self.fixture.ssh

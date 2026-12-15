@@ -551,18 +551,23 @@ NO_IMPROVEMENT_LIMIT = 4
 
 
 def route_control(state):
+    consecutive_switches = 0
+    for event in reversed(state.get("history", [])):
+        if not event.get("route_control", {}).get("route_changed"):
+            break
+        consecutive_switches += 1
     return {
         "route_id": state.get("route", {}).get("route_id"),
+        "consecutive_switches": consecutive_switches,
         "no_improvement_streak": state.get("no_improvement_streak", 0),
         "measured_stall_count": state.get("measured_stall_count", 0),
         "last_round_diagnosis": state.get("last_round_diagnosis"),
         "switch_trigger": state.get("switch_trigger"),
         "must_switch_route": bool(state.get("must_switch_route", False)),
         "rule": (
-            f"Switch after {MEASURED_STALL_LIMIT} measured stalls or "
-            f"{NO_IMPROVEMENT_LIMIT} rounds without improvement. "
-            "Fix compile failures and confirmed spills within the cap. "
-            "Switch route ID within or across algorithm families."
+            f"Switch route ID after {MEASURED_STALL_LIMIT} measured stalls or "
+            f"{NO_IMPROVEMENT_LIMIT} unimproved rounds. "
+            "Repair compile failures and confirmed spills within the cap."
         ),
     }
 
@@ -688,7 +693,11 @@ history to avoid repeating an earlier plan without a new reason."""
     if _roofline_guidance_enabled(state):
         system += (
             '\nWith high_algorithmic_headroom in roofline_gap and gather/scatter, scalar calls or low FMA '
-            'share in binary_xray, prefer action="switch" even after small gains or a narrow PyTorch win. '
+            'share in binary_xray, consider action="switch". Use consecutive_switches to avoid repeated '
+            'switches: unless must_switch_route, prefer action="continue" for 1–2 microkernel tuning '
+            'rounds if the last switch produced confirmed_improvement in the previous round, or if the '
+            'bound best route has fixable hot_loop_spills and its innermost loops have no blocking '
+            'gather/scatter or scalar math calls. '
             'Rates use estimated dense work and logical tensor bytes.'
         )
     return _request("Supervisor", system, {
