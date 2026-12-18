@@ -779,11 +779,13 @@ handwritten source and never require Coder to run validation before delivery."""
     route_schema = request["output_schema"]["$defs"]["Route"]["properties"]
     route_schema["family"]["enum"] = [decision.route.family]
     route_schema["route_id"]["enum"] = [decision.route.route_id]
+    request["output_schema"]["properties"]["task"]["enum"] = [contract["task"]]
+    request["output_schema"]["properties"]["planner"]["enum"] = [decision.planner]
     return request
 
 
 def coder_request(contract, hardware, state, decision, plan):
-    return _request("Coder", """You are Coder. Implement exactly one complete
+    request = _request("Coder", """You are Coder. Implement exactly one complete
 candidate for the supplied typed KernelBench ABI and selected plan. Preserve every
 input, state buffer, output, dtype, shape, tolerance and state update. Handwrite the
 operator; no external optimized libraries, PyTorch, dynamic loading or subprocesses.
@@ -802,10 +804,12 @@ test environment is not a reason to return blocked.""", {
         "route_control": route_control(state),
         "last_attempt_delta": _last_attempt_delta_view(state),
     }, CoderOutput)
+    request["output_schema"]["properties"]["task"]["enum"] = [contract["task"]]
+    return request
 
 
 def coder_repair_request(contract, hardware, state, decision, plan, failed_source, failure):
-    return _request("Coder", """You are Coder performing the one allowed repair for
+    request = _request("Coder", """You are Coder performing the one allowed repair for
 this KernelBench round. Repair the failed candidate below while preserving the exact
 task specialization, selected route, plan, ABI, shapes, dtype, tolerance and numerical
 semantics. The failure may be compilation, ABI/symbol, correctness, timeout or other
@@ -828,6 +832,8 @@ below; copy it without any prefix, suffix, explanation, or repair wording.""", {
         "route_control": route_control(state),
         "task_field_rule": f"exactly {contract['task']}",
     }, CoderOutput)
+    request["output_schema"]["properties"]["task"]["enum"] = [contract["task"]]
+    return request
 
 
 def _failure_record(value):

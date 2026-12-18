@@ -154,9 +154,11 @@ def request(problem: int, environment, *, baseline=None, evaluation_seconds=None
         prior = opening_book.prior_for(contract, _hardware(environment))
         if prior is not None:
             payload["advisory_route_prior"] = prior
+    output_schema = Output.model_json_schema()
+    output_schema["properties"]["task"]["enum"] = [contract["task"]]
     return role_context.fit_budget({"role": "Architector", "system": SYSTEM,
                                     "input": payload,
-                                    "output_schema": Output.model_json_schema()}, 6000)
+                                    "output_schema": output_schema}, 6000)
 
 
 def validate(value, problem: int) -> Output:
@@ -221,6 +223,7 @@ array/fallback; do not repeat the invalid declaration in the repair.
                                          "source_sha256": hashlib.sha256(failed_output.source.encode()).hexdigest(),
                                          "language": failed_output.language,
                                          "algorithm": failed_output.algorithm.model_dump()})
+    request["output_schema"]["properties"]["task"]["enum"] = [request["input"]["task"]["task"]]
     return role_context.fit_budget(request, 6000)
 
 

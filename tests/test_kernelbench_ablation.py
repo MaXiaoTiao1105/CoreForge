@@ -630,6 +630,44 @@ class AblationTests(unittest.TestCase):
         self.assertEqual(request["budget"]["reference"], 6000)
         self.assertFalse(request["budget"]["over_reference"])
 
+    def test_model_requests_lock_task_and_planner_enums_in_strict_schemas(self):
+        contract = tasks.contract(6)
+        hardware = {"role": "Supervisor", "target": "armv8_sve_codex",
+                    "runtime": {"threads": 1}}
+        route_data = {"family": "fixture", "route_id": "fixture", "reason": "r",
+                      "applicability": "a"}
+        route = workflow.architector.Route.model_validate(route_data)
+        decision = workflow.SupervisorDecision(parent="best", action="continue", planner="P2",
+                                               focus="focus", route=route, diagnosis="d")
+        state = {"task": contract["task"], "problem": 6, "round": 1, "budget": 4,
+                 "route": route_data, "no_improvement_streak": 0, "must_switch_route": False,
+                 "start_source_sha256": "0" * 64, "best_source_sha256": "0" * 64,
+                 "best_source_text": "int coreforge_kernel() { return 0; }",
+                 "best_absolute_source_sha256": "0" * 64, "best_relative_source_sha256": "0" * 64,
+                 "history": [], "diagnostics": {"start": {}, "recent": []}}
+        plan = workflow.Plan(status="propose", task=contract["task"], planner="P2",
+                             route=route, focus="focus", changes=["tile"], reason="r")
+        planner = workflow.planner_request(contract, hardware, state, decision)
+        coder = workflow.coder_request(contract, hardware, state, decision, plan)
+        repair = workflow.coder_repair_request(contract, hardware, state, decision, plan,
+                                               "candidate", {"stage": "compile", "reason": "failed"})
+        profile = self.fixture.profile
+        arch_environment = workflow.architector.remote_environment(6, profile, "80")
+        arch = workflow.architector.request(6, arch_environment)
+        arch_repair = workflow.architector._repair_request(
+            arch, {"stage": "compile", "reason": "failed"}, 1, None, {"raw": "bad"})
+        requests = {"Architector": arch, "ArchitectorRepair": arch_repair,
+                    "Planner": planner, "Coder": coder, "CoderRepair": repair}
+        for name, request in requests.items():
+            schema = request["output_schema"]
+            self.assertEqual(schema["properties"]["task"]["enum"], [contract["task"]], name)
+            strict = workflow.role_context._responses_schema(schema)
+            self.assertEqual(strict["properties"]["task"]["enum"], [contract["task"]], name)
+        for name in ("Planner",):
+            self.assertEqual(requests[name]["output_schema"]["properties"]["planner"]["enum"], ["P2"])
+            strict = workflow.role_context._responses_schema(requests[name]["output_schema"])
+            self.assertEqual(strict["properties"]["planner"]["enum"], ["P2"])
+
     def test_best_source_view_preserves_leading_microkernel_and_entry(self):
         helper = ("static void microkernel(float *a) {\n"
                   "    for (int i = 0; i < 32; ++i) a[i] *= 2;\n}\n")
