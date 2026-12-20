@@ -337,6 +337,30 @@ class OpenAIResponses:
                             return value
         raise ProviderCallError("Responses API returned no output text")
 
+    @staticmethod
+    def _transient_error(exc):
+        status = getattr(exc, "status_code", None)
+        if status is None:
+            response = getattr(exc, "response", None)
+            status = getattr(response, "status_code", None)
+        if status in {408, 409, 429, 500, 502, 503, 504}:
+            return True
+        transient_names = {"APIConnectionError", "APITimeoutError"}
+        return (isinstance(exc, (ConnectionError, TimeoutError)) or
+                any(cls.__name__ in transient_names for cls in type(exc).__mro__))
+
+    @staticmethod
+    def _transient_retry_config():
+        try:
+            retries = int(os.environ.get("CORE_FORGE_OPENAI_TRANSIENT_RETRIES", "5"))
+        except (TypeError, ValueError):
+            retries = 5
+        try:
+            base_seconds = float(os.environ.get("CORE_FORGE_OPENAI_RETRY_BASE_SECONDS", "15"))
+        except (TypeError, ValueError):
+            base_seconds = 15.0
+        return max(0, retries), max(0.0, base_seconds)
+
     def __call__(self, request):
         schema = _responses_schema(request["output_schema"])
         if (request["role"] in ("P1", "P2") and
@@ -357,15 +381,23 @@ class OpenAIResponses:
         kwargs["text"] = {"format": {"type": "json_schema", "name":
                                        f"{request['role'].lower()}_output",
                                        "schema": schema, "strict": True}}
-        try:
-            response = self.client.responses.create(**kwargs)
-        except Exception as exc:
-            failure = ProviderCallError(
-                f"OpenAI Responses call failed: {type(exc).__name__}: {str(exc)[:500]}")
-            status = getattr(exc, "status_code", None)
-            failure.retryable = not (isinstance(status, int) and 400 <= status < 500
-                                     and status not in (408, 409, 429))
-            raise failure from exc
+        max_retries, retry_base_seconds = self._transient_retry_config()
+        retry_number = 0
+        while True:
+            try:
+                response = self.client.responses.create(**kwargs)
+                break
+            except Exception as exc:
+                transient = self._transient_error(exc)
+                if transient and retry_number < max_retries:
+                    time.sleep(retry_base_seconds * (2 ** retry_number))
+                    retry_number += 1
+                    continue
+                failure = ProviderCallError(
+                    f"OpenAI Responses call failed: {type(exc).__name__}: {str(exc)[:500]}")
+                status = getattr(exc, "status_code", None)
+                failure.retryable = transient or not (isinstance(status, int) and 400 <= status < 500)
+                raise failure from exc
         return ProviderResult(
             output=self._response_text(response),
             metadata={"mode": "openai_responses", "provider": "OpenAI",

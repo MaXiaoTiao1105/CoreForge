@@ -1,6 +1,7 @@
 """Run ablation paths through the real workflow with simulated model/ARM calls."""
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 import sys
 import unittest
@@ -408,6 +409,102 @@ class AblationTests(unittest.TestCase):
         with self.assertRaisesRegex(workflow.role_context.ProviderCallError, "quota exhausted"):
             session.call("Coder", {"role": "Coder", "input": {}, "system": ""},
                          workflow.SupervisorDispatch, artifact_role="Coder.repair_01")
+
+    def test_openai_responses_retries_transient_failures_then_returns(self):
+        class Error429(Exception):
+            status_code = 429
+
+        class APIConnectionError(Exception):
+            pass
+
+        class Response:
+            output_text = '{"ok": true}'
+            model = "fixture"
+            id = "response"
+            usage = None
+
+        class Responses:
+            def __init__(self):
+                self.calls = 0
+
+            def create(self, **kwargs):
+                self.calls += 1
+                if self.calls == 1:
+                    raise Error429("busy")
+                if self.calls == 2:
+                    raise APIConnectionError("disconnected")
+                return Response()
+
+        class Client:
+            def __init__(self):
+                self.responses = Responses()
+
+        request = {"role": "Coder", "system": "system", "input": {},
+                   "output_schema": {"type": "object", "properties": {
+                       "ok": {"type": "boolean"}}, "required": ["ok"],
+                       "additionalProperties": False}}
+        client = Client()
+        with patch.dict(os.environ, {"CORE_FORGE_OPENAI_TRANSIENT_RETRIES": "5",
+                                     "CORE_FORGE_OPENAI_RETRY_BASE_SECONDS": "0"}), \
+                patch.object(workflow.role_context.time, "sleep") as sleep:
+            result = workflow.role_context.OpenAIResponses(client=client)(request)
+        self.assertEqual(result.output, '{"ok": true}')
+        self.assertEqual(client.responses.calls, 3)
+        self.assertEqual(sleep.call_count, 2)
+
+    def test_openai_responses_does_not_retry_bad_request(self):
+        class BadRequest(Exception):
+            status_code = 400
+
+        class Responses:
+            calls = 0
+
+            def create(self, **kwargs):
+                self.calls += 1
+                raise BadRequest("invalid schema")
+
+        class Client:
+            def __init__(self):
+                self.responses = Responses()
+
+        request = {"role": "Coder", "system": "system", "input": {},
+                   "output_schema": {"type": "object", "properties": {},
+                                     "required": [], "additionalProperties": False}}
+        client = Client()
+        with patch.object(workflow.role_context.time, "sleep") as sleep:
+            with self.assertRaises(workflow.role_context.ProviderCallError) as raised:
+                workflow.role_context.OpenAIResponses(client=client)(request)
+        self.assertFalse(raised.exception.retryable)
+        self.assertEqual(client.responses.calls, 1)
+        sleep.assert_not_called()
+
+    def test_openai_responses_marks_exhausted_transient_retries_retryable(self):
+        class ServiceUnavailable(Exception):
+            status_code = 503
+
+        class Responses:
+            calls = 0
+
+            def create(self, **kwargs):
+                self.calls += 1
+                raise ServiceUnavailable("unavailable")
+
+        class Client:
+            def __init__(self):
+                self.responses = Responses()
+
+        request = {"role": "Coder", "system": "system", "input": {},
+                   "output_schema": {"type": "object", "properties": {},
+                                     "required": [], "additionalProperties": False}}
+        client = Client()
+        with patch.dict(os.environ, {"CORE_FORGE_OPENAI_TRANSIENT_RETRIES": "2",
+                                     "CORE_FORGE_OPENAI_RETRY_BASE_SECONDS": "0"}), \
+                patch.object(workflow.role_context.time, "sleep") as sleep:
+            with self.assertRaises(workflow.role_context.ProviderCallError) as raised:
+                workflow.role_context.OpenAIResponses(client=client)(request)
+        self.assertTrue(raised.exception.retryable)
+        self.assertEqual(client.responses.calls, 3)
+        self.assertEqual(sleep.call_count, 2)
 
     def test_request_context_deduplicates_two_round_diagnostics_without_loss(self):
         source0, source1, source2 = "0" * 64, "1" * 64, "2" * 64
