@@ -69,6 +69,13 @@ class Route(BaseModel):
     applicability: str = Field(min_length=1)
 
 
+class ExecutionPolicy(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    active_threads: int
+    numa_placement: Literal["local", "interleave", "auto"]
+    schedule_hint: Literal["static", "guided", "dynamic", "custom"]
+
+
 class Output(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     status: Literal["propose", "blocked"]
@@ -78,7 +85,7 @@ class Output(BaseModel):
     source: Optional[str] = None
     workspace_bytes: int = Field(ge=0)
     reason: str = Field(min_length=1)
-    execution_policy: Optional[dict] = None
+    execution_policy: Optional[ExecutionPolicy] = None
 
     @model_validator(mode="after")
     def coherent(self):
@@ -129,7 +136,7 @@ def remote_environment(problem, profile_path, cores):
 
 def request(problem: int, environment, *, baseline=None, evaluation_seconds=None,
             memory_limit_bytes=None, cores=None, opening_book_enabled=False, topo_mode="off",
-            execution_tiers=None):
+            execution_tiers=None, topology_anchor=None, topo_xray_data=None):
     contract = tasks.contract(problem)
     task, _, compiler, flags, _, context = environment
     payload = {
@@ -164,9 +171,21 @@ def request(problem: int, environment, *, baseline=None, evaluation_seconds=None
             "type": "object", "additionalProperties": False,
             "properties": {"active_threads": {"type": "integer", "enum": execution_tiers or []},
                            "numa_placement": {"type": "string", "enum": ["local", "interleave", "auto"]},
-                           "schedule_hint": {"type": "string"}},
+                           "schedule_hint": {"type": "string", "enum": ["static", "guided", "dynamic", "custom"]}},
             "required": ["active_threads", "numa_placement", "schedule_hint"]}
-    return role_context.fit_budget({"role": "Architector", "system": SYSTEM,
+    system = SYSTEM
+    if topo_mode in {"anchor_only", "diag_only", "full"}:
+        payload["topology_anchor"] = topology_anchor
+    if topo_mode in {"diag_only", "full"} and topo_xray_data is not None:
+        payload["diagnostic_feedback"] = {"topo_xray": topo_xray_data}
+    if topo_mode != "off":
+        system += "\nOpenMP is permitted, including #include <omp.h> and OpenMP pragmas. External optimized libraries remain forbidden."
+        payload["topo_mode"] = topo_mode
+        payload["candidate_constraints"]["allowed_system_headers"] = sorted(
+            set(payload["candidate_constraints"].get("allowed_system_headers", [])) | {"omp.h"})
+    if topo_mode == "full":
+        payload["execution_policy_required"] = True
+    return role_context.fit_budget({"role": "Architector", "system": system,
                                     "input": payload,
                                     "output_schema": output_schema}, 6000)
 
@@ -255,7 +274,10 @@ def construct(problem: int, environment, provider, args, reserve_run, evaluator=
                             cores=effective_args.cores,
                             opening_book_enabled=getattr(args, "opening_book", False),
                             topo_mode=getattr(args, "topo_mode", "off"),
-                            execution_tiers=topo_xray.allowed_thread_tiers(getattr(args, "cores", "")))
+                            execution_tiers=topo_xray.allowed_thread_tiers(getattr(args, "cores", "")),
+                            topology_anchor=topo_xray.topology_anchor(
+                                environment[1], sorted(harness.parse_cores(args.cores)),
+                                ceilings=None))
     # Reserve a durable journal before the provider is called. Evaluation creates
     # its normal start/admission/loop below this first run; a repair gets a new run.
     journal_base = reserve_run(getattr(args, "runs_root", tasks.ROOT / "runs"), contract["task"])
@@ -284,6 +306,11 @@ def construct(problem: int, environment, provider, args, reserve_run, evaluator=
                     output = validate(raw, problem)
                 except (ValueError, TypeError) as exc:
                     raise harness.StageError("response", str(exc)) from exc
+                if output.execution_policy is not None:
+                    topo_xray.resolve_execution_policy(
+                        output.execution_policy.model_dump(),
+                        sorted(harness.parse_cores(effective_args.cores)),
+                        hardware=environment[1])
                 if output.status == "blocked":
                     raise ValueError(f"Architector blocked KERNELBENCH_L1_{problem:03d}: {output.reason}")
                 source = Path(directory) / ("candidate.cpp" if output.language == "cpp" else "candidate.c")

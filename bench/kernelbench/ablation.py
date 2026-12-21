@@ -87,7 +87,7 @@ def add_execution_policy_schema(schema, tiers):
         "type": "object", "additionalProperties": False,
         "properties": {"active_threads": {"type": "integer", "enum": list(tiers)},
                        "numa_placement": {"type": "string", "enum": ["local", "interleave", "auto"]},
-                       "schedule_hint": {"type": "string"}},
+                       "schedule_hint": {"type": "string", "enum": ["static", "guided", "dynamic", "custom"]}},
         "required": ["active_threads", "numa_placement", "schedule_hint"]}
     return schema
 

@@ -30,6 +30,26 @@ class TopoXrayTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             topo_xray.resolve_execution_policy({"active_threads": 17}, self.cores)
 
+    def test_real_profile_numa_mapping_and_nested_result_xray(self):
+        hardware = {"profile": {"cpu": {"numa": {"node6": "480-559", "node7": "560-639"},
+                                      "caches": [{"level": "1", "type": "Instruction", "size": 32768},
+                                                 {"level": "1", "type": "Data", "size": 65536}]}}}
+        cores = list(range(480, 519)) + list(range(560, 599))
+        anchor = topo_xray.topology_anchor(hardware, cores)
+        self.assertEqual(anchor["numa_nodes"], [6, 7])
+        self.assertEqual(anchor["topology"], "dual_die_dist15")
+        self.assertEqual(anchor["l1d_bytes"], 65536)
+        resolved = topo_xray.resolve_execution_policy({"active_threads": 16}, cores, hardware=hardware)
+        self.assertEqual({6}, {6 if core < 560 else 7 for core in resolved["active_cores"]})
+        result = {"candidate": {"binary_xray": {"status": "ok", "hot_loop_spills": 1}},
+                  "concurrency_gate": {"alt_probe_ns": 240.0},
+                  "timing": {"candidate_median_ns": 120.0}}
+        summary = topo_xray.summarize_topo_xray(
+            result, "#pragma omp parallel", budget_threads=78, active_threads=16,
+            anchor=anchor, task_metrics={"family": "activation"})
+        self.assertEqual(summary["bottleneck_diagnosis"], "hot_loop_spills")
+        self.assertNotIn("anchor", summary)
+
     def test_diagnosis_priority_and_branches(self):
         self.assertEqual(topo_xray.summarize_topo_xray(
             {"concurrency_gate": {"repeat_consistent": False}}, "#pragma omp parallel", budget_threads=16,

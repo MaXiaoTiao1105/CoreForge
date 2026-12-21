@@ -20,15 +20,48 @@ def _nodes(cpus):
     return nodes
 
 
+def _cpu_node_map(hardware):
+    profile = _profile(hardware)
+    cpu = profile.get("cpu", profile.get("memory", {}))
+    numa = cpu.get("numa", {})
+    mapping = {}
+    if isinstance(numa, dict):
+        for raw_node, raw_range in numa.items():
+            match = re.search(r"(\d+)$", str(raw_node))
+            if not match:
+                continue
+            node = int(match.group(1))
+            for part in str(raw_range).split(','):
+                first, sep, last = part.strip().partition('-')
+                if first.isdigit():
+                    end = int(last) if sep and last.isdigit() else int(first)
+                    mapping.update({cpu_id: node for cpu_id in range(int(first), end + 1)})
+    elif isinstance(numa, list):
+        for item in numa:
+            if isinstance(item, dict) and "cpu" in item and "node" in item:
+                mapping[int(item["cpu"])] = int(item["node"])
+    return mapping
+
+
 def topology_anchor(hardware, budget_cores, *, ceilings=None):
     profile = _profile(hardware)
     cpu = profile.get("cpu", profile.get("memory", {}))
     cores = list(budget_cores) if not isinstance(budget_cores, int) else list(range(budget_cores))
-    nodes = _nodes(cpu.get("available_cpus_detail", [])) or set(cpu.get("numa", []) or [])
+    node_map = _cpu_node_map(hardware)
+    nodes = {node_map[core] for core in cores if isinstance(core, int) and core in node_map}
+    nodes |= _nodes(cores)
+    nodes |= _nodes(cpu.get("available_cpus_detail", []))
     if not nodes:
         nodes = {0} if len(cores) <= 40 else {0, 1}
     distance = "single_numa_dist10" if len(nodes) == 1 else "dual_die_dist15" if len(nodes) == 2 else "multi_socket_dist20"
-    caches = {str(item.get("level")): item.get("size") for item in cpu.get("caches", []) if isinstance(item, dict)}
+    caches = {}
+    for item in cpu.get("caches", []) or []:
+        if not isinstance(item, dict):
+            continue
+        level = str(item.get("level"))
+        if level == "1" and str(item.get("type", "")).lower() != "data":
+            continue
+        caches[level] = item.get("size")
     constants = {"peak_fp32_gflops": 95.7, "dram_bandwidth_gbps": 40.6,
                  "numa_bandwidth_saturation_gbps": "~110–130",
                  "distance_bandwidth_coefficients": {"10": 1.0, "15": .97, "20": .33},
@@ -63,7 +96,7 @@ def allowed_thread_tiers(budget_cores):
     return sorted({tier for tier in (1, 8, 16, 32, 40, count) if tier <= count})
 
 
-def resolve_execution_policy(policy, budget_cores):
+def resolve_execution_policy(policy, budget_cores, *, hardware=None):
     policy = policy or {}
     tiers = allowed_thread_tiers(budget_cores)
     threads = policy.get("active_threads")
@@ -72,44 +105,55 @@ def resolve_execution_policy(policy, budget_cores):
     placement = policy.get("numa_placement", "local")
     if placement not in {"local", "interleave", "auto"}:
         raise ValueError("invalid numa_placement")
-    cores = list(budget_cores)
-    if threads <= 40:
-        first_node = None
+    cores = list(budget_cores) if not isinstance(budget_cores, str) else list(range(_count_cores(budget_cores)))
+    node_map = _cpu_node_map(hardware) if hardware is not None else {}
+    if threads <= 40 and node_map and all(isinstance(core, int) for core in cores):
+        grouped = {}
         for core in cores:
-            node = core.get("node") if isinstance(core, dict) else None
-            if first_node is None and node is not None:
-                first_node = node
-            if first_node is None or node == first_node:
-                continue
-        if any(isinstance(c, dict) and c.get("node") is not None for c in cores):
-            node = next(c.get("node") for c in cores if isinstance(c, dict) and c.get("node") is not None)
-            cores = [c for c in cores if not isinstance(c, dict) or c.get("node") == node]
+            grouped.setdefault(node_map.get(core), []).append(core)
+        candidates = [group for node, group in grouped.items() if node is not None and len(group) >= threads]
+        if candidates:
+            cores = candidates[0]
     selected = cores[:threads]
     return {"active_threads": threads, "numa_placement": placement,
             "schedule_hint": policy.get("schedule_hint", "static"),
             "active_cores": selected}
 
 
+def _count_cores(value):
+    total = 0
+    for part in value.split(','):
+        first, sep, last = part.partition('-')
+        if first.isdigit():
+            total += int(last) - int(first) + 1 if sep and last.isdigit() else 1
+    return total
+
+
 def summarize_topo_xray(result, source, *, budget_threads, active_threads, anchor, task_metrics=None):
     result = result or {}
     audit = audit_parallel_source(source, active_threads=active_threads)
-    gate = result.get("concurrency_gate", {})
-    binary = result.get("binary_xray", {})
+    gate = result.get("concurrency_gate") or {}
+    binary = (result.get("candidate", {}) or {}).get("binary_xray") or result.get("binary_xray") or {}
     candidate_ns = result.get("candidate_median_ns") or result.get("timing", {}).get("candidate_median_ns")
-    alt_ns = result.get("alt_probe_ns")
+    alt_ns = gate.get("alt_probe_ns") or result.get("alt_probe_ns")
     half_speedup = alt_ns / candidate_ns if alt_ns and candidate_ns else None
     alt_threads = max(1, active_threads // 2)
     efficiency = half_speedup / (active_threads / alt_threads) if half_speedup else None
-    family = (task_metrics or {}).get("family", "")
+    metrics = task_metrics or {}
+    family = metrics.get("family", "")
+    roofline = metrics.get("roofline_gap", {}) or {}
+    bandwidth_bound = family in {"activation", "elementwise", "normalization", "memory"} \
+        or roofline.get("limiting_regime") == "memory" or roofline.get("regime") == "memory"
     if gate and gate.get("repeat_consistent") is False:
         diagnosis = "concurrency_race"
     elif not audit["has_omp_parallel"] and active_threads > 1:
         diagnosis = "missing_parallelism"
-    elif binary.get("hot_loop_spills", 0):
+    elif (binary.get("status") == "ok" or ("candidate" not in result and "binary_xray" in result)) \
+            and (binary.get("hot_loop_spills") or 0) > 0:
         diagnosis = "hot_loop_spills"
     elif audit["atomic_or_critical_count"]:
         diagnosis = "atomic_contention"
-    elif family in {"activation", "normalization", "memory"} and active_threads > 16 and half_speedup is not None and half_speedup < 1.05:
+    elif bandwidth_bound and active_threads > 16 and half_speedup is not None and half_speedup < 1.05:
         diagnosis = "oversubscribed_bandwidth"
     elif half_speedup is not None and half_speedup < 1.05:
         diagnosis = "sync_or_scaling_collapse"
@@ -117,6 +161,6 @@ def summarize_topo_xray(result, source, *, budget_threads, active_threads, ancho
         diagnosis = "compute_microkernel_bound"
     else:
         diagnosis = "ok"
-    return {"anchor": anchor, "source_audit": audit, "concurrency_gate": gate,
+    return {"source_audit": audit, "concurrency_gate": gate,
             "half_thread_speedup": half_speedup, "marginal_scaling_efficiency": efficiency,
             "bottleneck_diagnosis": diagnosis}

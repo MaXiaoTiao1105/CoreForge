@@ -22,6 +22,13 @@ from bench.workflow import role_context
 from bench.harness import run_gemm as harness
 
 
+class ExecutionPolicy(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    active_threads: int
+    numa_placement: Literal["local", "interleave", "auto"]
+    schedule_hint: Literal["static", "guided", "dynamic", "custom"]
+
+
 class SupervisorDecision(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     parent: Literal["start", "best"]
@@ -30,7 +37,7 @@ class SupervisorDecision(BaseModel):
     focus: Optional[str] = None
     route: Optional[architector.Route] = None
     diagnosis: str = Field(min_length=1)
-    execution_policy: Optional[dict] = None
+    execution_policy: Optional[ExecutionPolicy] = None
 
 
 class SupervisorDispatch(BaseModel):
@@ -38,7 +45,7 @@ class SupervisorDispatch(BaseModel):
     planner: Literal["P1", "P2"]
     focus: str = Field(min_length=1)
     diagnosis: str = Field(min_length=1)
-    execution_policy: Optional[dict] = None
+    execution_policy: Optional[ExecutionPolicy] = None
 
 
 class Plan(BaseModel):
@@ -50,6 +57,7 @@ class Plan(BaseModel):
     focus: str = Field(min_length=1)
     changes: list[str]
     reason: str = Field(min_length=1)
+    execution_policy: Optional[ExecutionPolicy] = None
 
 
 class CoderOutput(BaseModel):
@@ -88,6 +96,7 @@ class KernelBenchProviderSession:
         self.provider_input_tokens = 0
         self.provider_output_tokens = 0
         self.usage_unknown = 0
+        self.model_wall_clock_s = 0.0
         self._open_attempt()
 
     def _open_attempt(self):
@@ -146,6 +155,7 @@ class KernelBenchProviderSession:
                 parsed = json.loads(output) if isinstance(output, str) else output
                 value = model.model_validate(parsed)
             except Exception as exc:
+                self.model_wall_clock_s += time.monotonic() - started
                 record = {"role": role, "artifact_role": artifact_role, "status": "error",
                           "reused": False, "elapsed_seconds": time.monotonic() - started,
                           "request_sha256": request_sha256, "error_type": type(exc).__name__,
@@ -159,6 +169,7 @@ class KernelBenchProviderSession:
                 self._open_attempt()
                 continue
             response_sha256 = self._digest(response_text)
+            self.model_wall_clock_s += time.monotonic() - started
             usage = metadata.get("usage") if isinstance(metadata, dict) else None
             record = {"role": role, "artifact_role": artifact_role, "status": "ok",
                       "reused": False, "elapsed_seconds": time.monotonic() - started,
@@ -210,6 +221,7 @@ class KernelBenchProviderSession:
                 "provider_input_tokens": self.provider_input_tokens,
                 "provider_output_tokens": self.provider_output_tokens,
                 "usage_unknown_calls": self.usage_unknown,
+                "model_wall_clock_s": self.model_wall_clock_s,
                 "stage_calls": self.stage_calls}
 
 
@@ -222,6 +234,57 @@ def _request(role, system, payload, model):
                    "unrestricted within these implementation constraints.")
     return {"role": role, "system": system, "input": payload,
             "output_schema": model.model_json_schema()}
+
+
+def _validate_execution_policy(value, state, hardware=None):
+    policy = getattr(value, "execution_policy", None)
+    if policy is None:
+        return
+    mode = state.get("execution_config", {}).get("topo_mode", "off")
+    if mode != "full":
+        raise ValueError("execution_policy is only allowed in topo_mode=full")
+    policy_data = policy.model_dump() if hasattr(policy, "model_dump") else policy
+    topo_xray.resolve_execution_policy(policy_data, sorted(harness.parse_cores(
+        state.get("budget_cores") or state.get("execution_config", {}).get("cores", ""))), hardware=hardware)
+
+
+def _project_topo_request(request, state, role):
+    mode = state.get("execution_config", {}).get("topo_mode", "off")
+    config = state.get("execution_config", {})
+    anchor = state.get("topology_anchor")
+    request_input = request["input"]
+    feedback = request_input.get("diagnostic_feedback")
+    if isinstance(feedback, dict):
+        feedback = deepcopy(feedback)
+        if mode == "timing_only":
+            feedback = {**feedback, "start": {k: v for k, v in feedback.get("start", {}).items()
+                                               if k not in {"topo_xray", "roofline_gap"}},
+                        "recent": [{k: v for k, v in row.items()
+                                    if k not in {"topo_xray", "roofline_gap"}}
+                                   for row in feedback.get("recent", [])]}
+        elif mode == "anchor_only":
+            feedback = {**feedback, "start": {k: v for k, v in feedback.get("start", {}).items()
+                                               if k != "topo_xray"},
+                        "recent": [{k: v for k, v in row.items() if k != "topo_xray"}
+                                   for row in feedback.get("recent", [])]}
+        request_input["diagnostic_feedback"] = feedback
+    request_input.pop("topo_xray", None)
+    request_input.pop("topology_anchor", None)
+    if mode in {"anchor_only", "diag_only", "full"}:
+        request_input["topology_anchor"] = anchor
+    if mode in {"diag_only", "full"} and isinstance(request_input.get("diagnostic_feedback"), dict):
+        request_input["diagnostic_feedback"].setdefault("topo_xray", state.get("topo_xray"))
+    if mode == "full":
+        tiers = topo_xray.allowed_thread_tiers(config.get("cores", ""))
+        ablation.add_execution_policy_schema(request["output_schema"], tiers)
+        if state.get("execution_policy"):
+            request_input["execution_policy"] = deepcopy(state["execution_policy"])
+    if mode != "off" or int(config.get("threads", 1)) > 1:
+        request["system"] += ("\nOpenMP is permitted, including #include <omp.h> and OpenMP pragmas. "
+                               "External optimized libraries remain forbidden.")
+        if state.get("execution_policy") and role in {"Coder", "Architector"}:
+            request_input["bound_execution_policy"] = deepcopy(state["execution_policy"])
+    return request
 
 
 def _load_result(path):
@@ -534,7 +597,8 @@ def _compact_diagnostic(record, aliases):
 
 
 def _roofline_guidance_enabled(state):
-    return state.get("execution_config", {}).get("roofline_guidance", True)
+    config = state.get("execution_config", {})
+    return config.get("roofline_guidance", True) and config.get("topo_mode", "off") != "timing_only"
 
 
 def diagnostic_feedback(state):
@@ -682,6 +746,9 @@ def workflow_state_view(state, role):
     view.pop("execution_config", None)
     view.pop("last_attempt_delta", None)
     view.pop("hardware_limits_anchor", None)
+    view.pop("topology_anchor", None)
+    view.pop("topo_xray", None)
+    view.pop("execution_policy", None)
     view["start_construction"] = bound_start_view(state)
     view["history_available"] = True
     view["history_role"] = role
@@ -712,7 +779,7 @@ history to avoid repeating an earlier plan without a new reason."""
             'gather/scatter or scalar math calls. '
             'Rates use estimated dense work and logical tensor bytes.'
         )
-    return _request("Supervisor", system, {
+    return _project_topo_request(_request("Supervisor", system, {
         "task": contract, "hardware": hardware, "workflow_state": workflow_state_view(state, "Supervisor"),
         "bound_start": bound_start_view(state),
         "diagnostic_feedback": diagnostic_feedback(state),
@@ -720,7 +787,7 @@ history to avoid repeating an earlier plan without a new reason."""
         "route_control": route_control(state),
         "best_source_view": _best_source_view(state.get("best_source_text")),
         "last_attempt_delta": _last_attempt_delta_view(state),
-    }, SupervisorDecision)
+    }, SupervisorDecision), state, "Supervisor")
 
 
 def p3_request(contract, hardware, state, decision):
@@ -740,7 +807,7 @@ retain its algorithm family with a materially different implementation route."""
             "favor algorithm changes over unrolling: phase decomposition or reordering for gathers, "
             "handwritten vector math for scalar calls, or tiling and online fusion for low FMA share."
         )
-    return _request("P3", system, {
+    return _project_topo_request(_request("P3", system, {
         "task": contract, "hardware": hardware, "workflow_state": workflow_state_view(state, "P3"),
         "supervisor_decision": decision.model_dump(), "excluded_route": state.get("route"),
         "diagnostic_feedback": diagnostic_feedback(state),
@@ -748,11 +815,11 @@ retain its algorithm family with a materially different implementation route."""
         "route_control": route_control(state),
         "best_source_view": _best_source_view(state.get("best_source_text")),
         "last_attempt_delta": _last_attempt_delta_view(state),
-    }, architector.Route)
+    }, architector.Route), state, "P3")
 
 
 def dispatch_request(contract, hardware, state, decision, route):
-    return _request("Supervisor", """You are Supervisor in the post-route stage.
+    return _project_topo_request(_request("Supervisor", """You are Supervisor in the post-route stage.
 The Harness has bound the route selected by P3. Select P1 or P2 and one optimization
 focus for this round. Keep the bound route fixed and cite the supplied evidence; do
 not write code. The objective remains to exceed PyTorch CPU while improving effective
@@ -766,11 +833,11 @@ faster from PMU cycles alone.""", {
         "route_control": route_control(state),
         "best_source_view": _best_source_view(state.get("best_source_text")),
         "last_attempt_delta": _last_attempt_delta_view(state),
-    }, SupervisorDispatch)
+    }, SupervisorDispatch), state, "Supervisor")
 
 
 def planner_request(contract, hardware, state, decision):
-    request = _request(decision.planner, """You are a route-local planner. Propose one
+    request = _project_topo_request(_request(decision.planner, """You are a route-local planner. Propose one
 specific implementation direction for the selected task and route. Use fixed values,
 one plan, and explain expected effect and risks. Do not emit source code or a search
 grid; Coder will implement the plan. Seek a confirmed speedup over PyTorch CPU based
@@ -787,7 +854,7 @@ handwritten source and never require Coder to run validation before delivery."""
         "optimization_history": optimization_history(state, decision.planner),
         "route_control": route_control(state),
         "last_attempt_delta": _last_attempt_delta_view(state),
-    }, Plan)
+    }, Plan), state, decision.planner)
     route_schema = request["output_schema"]["$defs"]["Route"]["properties"]
     route_schema["family"]["enum"] = [decision.route.family]
     route_schema["route_id"]["enum"] = [decision.route.route_id]
@@ -797,7 +864,7 @@ handwritten source and never require Coder to run validation before delivery."""
 
 
 def coder_request(contract, hardware, state, decision, plan):
-    request = _request("Coder", """You are Coder. Implement exactly one complete
+    request = _project_topo_request(_request("Coder", """You are Coder. Implement exactly one complete
 candidate for the supplied typed KernelBench ABI and selected plan. Preserve every
 input, state buffer, output, dtype, shape, tolerance and state update. Handwrite the
 operator; no external optimized libraries, PyTorch, dynamic loading or subprocesses.
@@ -815,13 +882,16 @@ test environment is not a reason to return blocked.""", {
         "optimization_history": optimization_history(state, "Coder"),
         "route_control": route_control(state),
         "last_attempt_delta": _last_attempt_delta_view(state),
-    }, CoderOutput)
+    }, CoderOutput), state, "Coder")
     request["output_schema"]["properties"]["task"]["enum"] = [contract["task"]]
+    if state.get("execution_config", {}).get("topo_mode", "off") != "off" or state.get("execution_config", {}).get("threads", 1) > 1:
+        request["input"]["candidate_constraints"]["allowed_system_headers"] = sorted(
+            set(request["input"]["candidate_constraints"].get("allowed_system_headers", [])) | {"omp.h"})
     return request
 
 
 def coder_repair_request(contract, hardware, state, decision, plan, failed_source, failure):
-    request = _request("Coder", """You are Coder performing the one allowed repair for
+    request = _project_topo_request(_request("Coder", """You are Coder performing the one allowed repair for
 this KernelBench round. Repair the failed candidate below while preserving the exact
 task specialization, selected route, plan, ABI, shapes, dtype, tolerance and numerical
 semantics. The failure may be compilation, ABI/symbol, correctness, timeout or other
@@ -843,8 +913,11 @@ below; copy it without any prefix, suffix, explanation, or repair wording.""", {
         "optimization_history": optimization_history(state, "Coder"),
         "route_control": route_control(state),
         "task_field_rule": f"exactly {contract['task']}",
-    }, CoderOutput)
+    }, CoderOutput), state, "Coder")
     request["output_schema"]["properties"]["task"]["enum"] = [contract["task"]]
+    if state.get("execution_config", {}).get("topo_mode", "off") != "off" or state.get("execution_config", {}).get("threads", 1) > 1:
+        request["input"]["candidate_constraints"]["allowed_system_headers"] = sorted(
+            set(request["input"]["candidate_constraints"].get("allowed_system_headers", [])) | {"omp.h"})
     return request
 
 
@@ -949,6 +1022,8 @@ def run(problem, args, provider, reserve_run):
     if getattr(args, "remote_harness", False):
         evaluator.preflight(problem, args)
     execution_config = ablation.settings(args)
+    budget_cores = sorted(harness.parse_cores(args.cores))
+    budget_threads = int(getattr(args, "threads", len(budget_cores)))
     hw_ceilings = ablation.load_hw_ceilings(getattr(args, "hw_ceilings", None),
                                           expected_sha256=execution_config["hw_ceilings_sha256"])
     if getattr(args, "frozen_starts", None):
@@ -969,9 +1044,13 @@ def run(problem, args, provider, reserve_run):
     topo_mode = execution_config.get("topo_mode", "off")
     budget_cores = sorted(harness.parse_cores(args.cores))
     topo_anchor = topo_xray.topology_anchor(environment[1], budget_cores, ceilings=hw_ceilings) if topo_mode != "off" else None
+    start_policy = construction.get("execution_policy")
     state = {
         "schema_version": 1, "task": contract["task"], "problem": problem,
         "execution_config": execution_config,
+        "budget_cores": budget_cores,
+        "budget_threads": budget_threads,
+        "execution_policy": start_policy,
         "topology_anchor": topo_anchor,
         "topo_xray": None,
         "round": 0, "budget": args.round_budget,
@@ -992,7 +1071,8 @@ def run(problem, args, provider, reserve_run):
                       "provider_input_tokens": 0, "provider_output_tokens": 0,
                       "candidates_compiled": 0, "candidates_evaluated": 0,
                       "concurrency_failures": 0, "env_noisy_retries": 0,
-                      "first_beat_oracle_round": None, "diagnosis_counts": {}},
+                      "first_beat_oracle_round": None, "first_beat_budget_round": None,
+                      "diagnosis_counts": {}},
         "hardware_limits_anchor": _hardware_limits_anchor(_model_hardware(environment)),
         "last_attempt_delta": None,
         "diagnostics": {"start": start_diagnostic, "recent": []},
@@ -1072,6 +1152,12 @@ def _run_loop(problem, args, provider, reserve_run, environment, contract, base,
     start_timing = _load_result(base / "start/results.json").get("timing", {})
     start_candidate_ns, _, start_speedup = _timing_values(start_timing)
     while state["round"] < state["budget"]:
+        round_started = time.monotonic()
+        budget_cores = list(state.get("budget_cores") or sorted(harness.parse_cores(args.cores)))
+        budget_threads = int(state.get("budget_threads", getattr(args, "threads", len(budget_cores))))
+        round_args = deepcopy(args)
+        round_args.cores = ",".join(map(str, budget_cores))
+        round_args.threads = budget_threads
         session = KernelBenchProviderSession(
             provider, journal, state["round"] + 1,
             perf_feedback=getattr(args, "perf_feedback", True),
@@ -1079,6 +1165,7 @@ def _run_loop(problem, args, provider, reserve_run, environment, contract, base,
         parent_source_sha256 = state.get("best_source_sha256")
         parent_source_text = state.get("best_source_text", "")
         def check_supervisor(value):
+            _validate_execution_policy(value, state)
             if value.parent not in ("start", "best"):
                 raise ValueError("Supervisor parent must be start or best")
             if state.get("must_switch_route") and value.action != "switch":
@@ -1129,13 +1216,15 @@ def _run_loop(problem, args, provider, reserve_run, environment, contract, base,
                 dispatch, dispatch_meta, _ = session.call(
                     "Supervisor", dispatch_request(contract, _model_hardware(environment), state, decision, route),
                     SupervisorDispatch, artifact_role="SupervisorDispatch",
-                    check=lambda value: harness.candidate_policy.check_plan_dependencies(None, value.focus))
+                    check=lambda value: (harness.candidate_policy.check_plan_dependencies(None, value.focus),
+                                         _validate_execution_policy(value, state)))
             planner, focus = dispatch.planner, dispatch.focus
         else:
             planner, focus = decision.planner, decision.focus
             dispatch_meta = None
         round_decision = decision.model_copy(update={"planner": planner, "focus": focus, "route": route})
         def check_plan(value):
+            _validate_execution_policy(value, state)
             if value.task != contract["task"] or value.planner != planner:
                 raise ValueError("Planner task or role differs from Supervisor")
             if (value.route.route_id, value.route.family) != (route.route_id, route.family):
@@ -1150,17 +1239,23 @@ def _run_loop(problem, args, provider, reserve_run, environment, contract, base,
         if state.get("execution_config", {}).get("topo_mode") == "full":
             policy = plan.execution_policy or decision.execution_policy
             if policy:
-                resolved = topo_xray.resolve_execution_policy(
-                    policy, sorted(harness.parse_cores(args.cores)))
-                args.threads = resolved["active_threads"]
-                args.numa_placement = resolved["numa_placement"]
-                args.cores = ",".join(str(core.get("cpu", core)) if isinstance(core, dict) else str(core)
-                                       for core in resolved["active_cores"])
+                policy_data = policy.model_dump() if hasattr(policy, "model_dump") else policy
+                resolved = topo_xray.resolve_execution_policy(policy_data, budget_cores, hardware=environment[1])
+                round_args.threads = resolved["active_threads"]
+                round_args.numa_placement = resolved["numa_placement"]
+                round_args.cores = ",".join(str(core.get("cpu", core)) if isinstance(core, dict) else str(core)
+                                             for core in resolved["active_cores"])
                 state["execution_policy"] = resolved
         repair_meta = None
         result = None
+        eval_wall_clock = 0.0
+        eval_count = 0
+        compiled_count = 0
         failure = None
         candidate_source = None
+        measured = None
+        reference = None
+        relative_speedup = None
         absolute_better = None
         relative_better = None
         if plan.status == "decline":
@@ -1175,9 +1270,13 @@ def _run_loop(problem, args, provider, reserve_run, environment, contract, base,
                 outcome = "coder_blocked"
             else:
                 candidate_source = coder.source
+                eval_started = time.monotonic()
                 result, _ = _evaluate_candidate(
-                    problem, args, base, evaluator, coder.source, coder.language,
+                    problem, round_args, base, evaluator, coder.source, coder.language,
                     state["round"] + 1, reserve_run, environment[1], attempt=0)
+                eval_count += 1
+                compiled_count += 1 if result.get("candidate") else 0
+                eval_wall_clock = time.monotonic() - eval_started
                 failure = _failure_record(result)
                 if (result.get("status") != "passed" and _repairable_failure(failure)
                         and session.can_call("Coder")):
@@ -1196,9 +1295,13 @@ def _run_loop(problem, args, provider, reserve_run, environment, contract, base,
                         failure = {**failure, "repair": "language_changed"}
                     else:
                         candidate_source = repaired.source
+                        eval_started = time.monotonic()
                         result, _ = _evaluate_candidate(
-                            problem, args, base, evaluator, repaired.source, repaired.language,
+                            problem, round_args, base, evaluator, repaired.source, repaired.language,
                             state["round"] + 1, reserve_run, environment[1], attempt=1)
+                        eval_count += 1
+                        compiled_count += 1 if result.get("candidate") else 0
+                        eval_wall_clock += time.monotonic() - eval_started
                         failure = _failure_record(result)
                 outcome = "confirmed_candidate" if result.get("status") == "passed" else "invalid_candidate"
                 if outcome == "confirmed_candidate":
@@ -1218,7 +1321,7 @@ def _run_loop(problem, args, provider, reserve_run, environment, contract, base,
                         state["best_absolute_candidate_ns"] = measured
                         state["best_absolute_source_sha256"] = result["candidate"]["source_sha256"]
                     use_absolute = state.get("execution_config", {}).get("topo_mode", "off") != "off"
-                    if relative_better or (use_absolute and absolute_better):
+                    if (absolute_better if use_absolute else relative_better):
                         # The workflow parent follows the paired PyTorch-relative winner;
                         # absolute candidate latency remains tracked separately.
                         state["best_relative_speedup"] = relative_speedup
@@ -1268,10 +1371,11 @@ def _run_loop(problem, args, provider, reserve_run, environment, contract, base,
         if state.get("execution_config", {}).get("topo_mode", "off") != "off":
             topo_record = topo_xray.summarize_topo_xray(
                 result or {}, candidate_source or parent_source_text,
-                budget_threads=len(harness.parse_cores(args.cores)),
-                active_threads=int(getattr(args, "threads", 1)),
+                budget_threads=int(state.get("budget_threads", len(harness.parse_cores(args.cores)))),
+                active_threads=int(getattr(round_args, "threads", 1)),
                 anchor=state.get("topology_anchor"),
-                task_metrics={"family": contract.get("family", "")})
+                task_metrics={"family": contract.get("family", ""),
+                              "roofline_gap": round_diagnostic.get("roofline_gap", {})})
             round_diagnostic["topo_xray"] = topo_record
             state["topo_xray"] = topo_record
             diagnosis = topo_record.get("bottleneck_diagnosis")
@@ -1292,6 +1396,11 @@ def _run_loop(problem, args, provider, reserve_run, environment, contract, base,
             "best_absolute_candidate_ns": state.get("best_absolute_candidate_ns"),
             "absolute_better": absolute_better,
             "relative_better": relative_better,
+            "active_threads": int(getattr(round_args, "threads", budget_threads)),
+            "speedup_vs_budget": ((state.get("oracle_baseline", {}) or {}).get("PyTorch@Budget_ns") / measured
+                                  if measured and (state.get("oracle_baseline", {}) or {}).get("PyTorch@Budget_ns") else None),
+            "speedup_vs_oracle": ((state.get("oracle_baseline", {}) or {}).get("PyTorch@Oracle_ns") / measured
+                                  if measured and (state.get("oracle_baseline", {}) or {}).get("PyTorch@Oracle_ns") else None),
             "route_changed": route_changed, **progress,
         })
         if performance == "confirmed_improvement":
@@ -1312,17 +1421,24 @@ def _run_loop(problem, args, provider, reserve_run, environment, contract, base,
                                            "ProviderSession": session.summary()}})
         economics = state.setdefault("economics", {})
         summary = session.summary()
+        economics["model_wall_clock_s"] = economics.get("model_wall_clock_s", 0.0) + summary.get("model_wall_clock_s", 0.0)
+        economics["eval_wall_clock_s"] = economics.get("eval_wall_clock_s", 0.0) + eval_wall_clock
+        economics["total_wall_clock_s"] = economics.get("total_wall_clock_s", 0.0) + (time.monotonic() - round_started)
         economics["model_calls"] = economics.get("model_calls", 0) + summary.get("provider_calls", 0)
         economics["provider_input_tokens"] = economics.get("provider_input_tokens", 0) + summary.get("provider_input_tokens", 0)
         economics["provider_output_tokens"] = economics.get("provider_output_tokens", 0) + summary.get("provider_output_tokens", 0)
-        economics["candidates_evaluated"] = economics.get("candidates_evaluated", 0) + (1 if result else 0)
-        economics["candidates_compiled"] = economics.get("candidates_compiled", 0) + (1 if result and result.get("candidate") else 0)
+        economics["candidates_evaluated"] = economics.get("candidates_evaluated", 0) + eval_count
+        economics["candidates_compiled"] = economics.get("candidates_compiled", 0) + compiled_count
         if failure and failure.get("stage") == "env_noisy":
             economics["env_noisy_retries"] = economics.get("env_noisy_retries", 0) + 1
         if failure and failure.get("stage") == "concurrency_race":
             economics["concurrency_failures"] = economics.get("concurrency_failures", 0) + 1
         oracle = state.get("oracle_baseline") or {}
-        oracle_ns = oracle.get("PyTorch@Budget_ns") or oracle.get("pytorch_budget_ns")
+        budget_ns = oracle.get("PyTorch@Budget_ns") or oracle.get("pytorch_budget_ns")
+        oracle_ns = oracle.get("PyTorch@Oracle_ns") or oracle.get("pytorch_oracle_ns") or oracle.get("oracle_ns")
+        if performance == "confirmed_improvement" and budget_ns is not None and measured is not None \
+                and measured < budget_ns and economics.get("first_beat_budget_round") is None:
+            economics["first_beat_budget_round"] = state["round"] + 1
         if performance == "confirmed_improvement" and oracle_ns is not None and measured is not None \
                 and measured < oracle_ns and economics.get("first_beat_oracle_round") is None:
             economics["first_beat_oracle_round"] = state["round"] + 1

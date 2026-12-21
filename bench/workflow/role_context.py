@@ -28,7 +28,6 @@ import tree_sitter_cpp
 from bench.workflow import round_loop
 from bench.workflow import acle_knowledge
 from bench.workflow import algorithm_routes
-from bench.kernelbench import ablation, topo_xray
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -142,7 +141,6 @@ class Plan(sweep.CardBase):
     expected_impact: Text
     risks: Annotated[list[Text], Field(min_length=1)]
     validation: Text
-    execution_policy: Optional[dict] = None
 
     @model_validator(mode="after")
     def check_strategy_contract(self):
@@ -772,14 +770,9 @@ def build_request(role, state, admission, directory, environment, *, decision=No
             contract["properties"]["route_id"]["enum"] = [
                 row["route_id"] for row in payload["task"]["algorithm_routes"]["candidates"]
                 if row["available"] and row["route_id"] not in payload["excluded_routes"]]
-        request = {"role": role, "system": prompt(role), "input": payload,
-                   "output_schema": contract}
-        mode = state.get("execution_config", {}).get("topo_mode", "off")
-        ablation.topo_projection(request, mode, anchor=state.get("topology_anchor"), xray=state.get("topo_xray"))
-        if mode == "full":
-            ablation.add_execution_policy_schema(request["output_schema"], topo_xray.allowed_thread_tiers(
-                state.get("execution_config", {}).get("cores", [])))
-        return fit_budget(request, BUDGETS[role] if budget is None else budget)
+        return fit_budget({"role": role, "system": prompt(role), "input": payload,
+                           "output_schema": contract},
+                          BUDGETS[role] if budget is None else budget)
     if decision and decision.get("algorithm_route"):
         payload["fixed_algorithm_route"] = deepcopy(decision["algorithm_route"])
     knowledge = acle_knowledge.role_view(role)
@@ -891,15 +884,7 @@ def build_request(role, state, admission, directory, environment, *, decision=No
     system = prompt(role)
     if language == "cpp":
         system += '\nThis run uses C++17 candidates (language="cpp"). Export the exact task entry with extern "C". Preserve the fixed ABI, plan and timing scope; Full source only for Coder.'
-    topo_mode = state.get("execution_config", {}).get("topo_mode", "off")
-    if state.get("execution_config", {}).get("threads", 1) > 1 or topo_mode != "off":
-        system += "\nOpenMP is permitted for this multicore probe, including #include <omp.h> and OpenMP pragmas. External optimized libraries remain forbidden."
     request = {"role": role, "system": system, "output_schema": contract, "input": payload}
-    mode = state.get("execution_config", {}).get("topo_mode", "off")
-    ablation.topo_projection(request, mode, anchor=state.get("topology_anchor"), xray=state.get("topo_xray"))
-    if mode == "full" and role in {"Supervisor", "P1", "P2", "Coder"}:
-        ablation.add_execution_policy_schema(request["output_schema"], topo_xray.allowed_thread_tiers(
-            state.get("execution_config", {}).get("cores", [])))
     return fit_budget(request, BUDGETS[role] if budget is None else budget)
 
 
