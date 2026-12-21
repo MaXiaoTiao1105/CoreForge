@@ -82,6 +82,11 @@ def topo_projection(request, mode, *, anchor=None, xray=None):
 def add_execution_policy_schema(schema, tiers):
     if not isinstance(schema, dict) or not tiers:
         return schema
+    definitions = schema.get("$defs")
+    if isinstance(definitions, dict):
+        definitions.pop("ExecutionPolicy", None)
+        if not definitions:
+            schema.pop("$defs", None)
     properties = schema.setdefault("properties", {})
     policy_obj = {
         "type": "object", "additionalProperties": False,
@@ -99,7 +104,11 @@ def remove_execution_policy_schema(schema):
     schema.get("properties", {}).pop("execution_policy", None)
     if isinstance(schema.get("required"), list):
         schema["required"] = [item for item in schema["required"] if item != "execution_policy"]
-    schema.get("$defs", {}).pop("ExecutionPolicy", None)
+    definitions = schema.get("$defs")
+    if isinstance(definitions, dict):
+        definitions.pop("ExecutionPolicy", None)
+        if not definitions:
+            schema.pop("$defs", None)
     return schema
 
 

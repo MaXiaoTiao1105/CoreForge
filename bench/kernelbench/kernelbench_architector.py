@@ -16,6 +16,7 @@ from typing import Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from bench.kernelbench import kernelbench_cpu
+from bench.kernelbench import ablation
 from bench.kernelbench import kernelbench_tasks as tasks
 from bench.kernelbench import opening_book
 from bench.kernelbench import topo_xray
@@ -167,16 +168,9 @@ def request(problem: int, environment, *, baseline=None, evaluation_seconds=None
     output_schema = Output.model_json_schema()
     output_schema["properties"]["task"]["enum"] = [contract["task"]]
     if topo_mode == "full":
-        policy_obj = {
-            "type": "object", "additionalProperties": False,
-            "properties": {"active_threads": {"type": "integer", "enum": execution_tiers or []},
-                           "numa_placement": {"type": "string", "enum": ["local", "interleave", "auto"]},
-                           "schedule_hint": {"type": "string", "enum": ["static", "guided", "dynamic", "custom"]}},
-            "required": ["active_threads", "numa_placement", "schedule_hint"]}
-        output_schema["properties"]["execution_policy"] = {"anyOf": [policy_obj, {"type": "null"}]}
+        ablation.add_execution_policy_schema(output_schema, execution_tiers or [])
     else:
-        output_schema.get("properties", {}).pop("execution_policy", None)
-        output_schema.get("$defs", {}).pop("ExecutionPolicy", None)
+        ablation.remove_execution_policy_schema(output_schema)
     system = SYSTEM
     if topo_mode in {"anchor_only", "diag_only", "full"}:
         payload["topology_anchor"] = topology_anchor

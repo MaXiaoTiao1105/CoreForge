@@ -261,7 +261,8 @@ def _provider_schema_nodes(node):
                        "minItems", "maxItems", "minProperties", "maxProperties",
                        "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum"}
         result = {key: _provider_schema_nodes(value) for key, value in node.items()
-                  if key not in unsupported}
+                  if key not in unsupported
+                  and not (key == "$defs" and isinstance(value, dict) and not value)}
         if result.get("type") == "object" and isinstance(result.get("properties"), dict):
             result["required"] = list(result["properties"])
         return result

@@ -191,6 +191,46 @@ class TopoXrayTests(unittest.TestCase):
                 has_policy = "execution_policy" in schema.get("properties", {})
                 self.assertEqual(has_policy, mode == "full" and role in {"Supervisor", "P1"})
 
+    def test_strict_schema_full_matrix_has_no_empty_defs(self):
+        state = {"execution_config": {"topo_mode": "off", "threads": 79,
+                                       "cores": ",".join(str(i) for i in range(480, 640, 2))},
+                 "topology_anchor": {"numa_nodes": [6, 7]},
+                 "topo_xray": {"bottleneck_diagnosis": "ok"}}
+        models = (
+            ("SupervisorDecision", "Supervisor", kernelbench_workflow.SupervisorDecision),
+            ("SupervisorDispatch", "Supervisor", kernelbench_workflow.SupervisorDispatch),
+            ("Plan", "P1", kernelbench_workflow.Plan),
+            ("P3 Route", "P3", kernelbench_architector.Route),
+            ("CoderOutput", "Coder", kernelbench_workflow.CoderOutput),
+        )
+        contract = kernelbench_tasks.contract(72)
+        environment = (contract, {"profile": {"cpu": {"available_cpus": list(range(480, 640))}}},
+                       "g++", ["-std=c++17"], None, {"cpus": list(range(480, 640))})
+        with mock.patch.object(kernelbench_architector, "_hardware", return_value={}), \
+                mock.patch.object(role_context, "fit_budget", side_effect=lambda request, *_: request):
+            for mode in ("off", "timing_only", "anchor_only", "diag_only", "full"):
+                state["execution_config"]["topo_mode"] = mode
+                requests = [("Architector Output", kernelbench_architector.request(
+                    72, environment, cores=state["execution_config"]["cores"],
+                    topo_mode=mode, execution_tiers=[1, 8, 16, 32, 40, 79],
+                    topology_anchor=state["topology_anchor"], topo_xray_data=state["topo_xray"]))]
+                for label, role, model in models:
+                    request = kernelbench_workflow._request(role, "fixture", {"task": contract}, model)
+                    requests.append((label, kernelbench_workflow._project_topo_request(
+                        request, state, role)))
+                for label, request in requests:
+                    schema = role_context._responses_schema(request["output_schema"])
+                    definitions = schema.get("$defs")
+                    if definitions is not None:
+                        self.assertIsInstance(definitions, dict)
+                        self.assertTrue(definitions)
+                        self.assertNotEqual(definitions, {"type": "number"})
+                        self.assertNotEqual(definitions, {})
+                    has_policy = "execution_policy" in schema.get("properties", {})
+                    expected = mode == "full" and label in {
+                        "Architector Output", "SupervisorDecision", "SupervisorDispatch", "Plan"}
+                    self.assertEqual(has_policy, expected, (mode, label))
+
 
 if __name__ == "__main__":
     unittest.main()
