@@ -138,10 +138,11 @@ def verify_driver(binary,case=None):
     return record
 
 
-def compile_candidate(problem,source,directory,hardware,timeout,memory_bytes,timeout_for=None,threads=1):
+def compile_candidate(problem,source,directory,hardware,timeout,memory_bytes,timeout_for=None,threads=1,
+                      allow_openmp=None):
     source=Path(source).resolve();directory=Path(directory);directory.mkdir(parents=True,exist_ok=False)
     language=harness.source_language(source);text=source.read_text()
-    harness.check_candidate_source(text, allow_openmp=threads > 1)
+    harness.check_candidate_source(text, allow_openmp=(threads > 1 if allow_openmp is None else allow_openmp))
     saved=directory/('candidate'+source.suffix);saved.write_bytes(source.read_bytes())
     compiler,flags=harness.compiler_for(hardware,language)
     library=directory/'candidate.so'
@@ -158,7 +159,7 @@ def compile_candidate(problem,source,directory,hardware,timeout,memory_bytes,tim
                 'and keep sizeless sv* types in standalone variables.]')
         raise harness.StageError(exc.stage, exc.reason + hint) from exc
     stdout,_=spawn(['nm','-D','--undefined-only',str(library)],directory/'undefined_symbols',limit(),memory_bytes)
-    harness.candidate_policy.check_symbols(stdout, allow_openmp=threads>1)
+    harness.candidate_policy.check_symbols(stdout, allow_openmp=(threads > 1 if allow_openmp is None else allow_openmp))
     stdout,_=spawn(['nm','-D','--defined-only',str(library)],directory/'entry_symbol',limit(),memory_bytes)
     if not any(line.split()[-1:] == ['coreforge_kernel'] for line in stdout.splitlines()):
         raise ValueError('missing exported coreforge_kernel')
@@ -334,7 +335,8 @@ def compare(case_dir,output_dir,*,clean=False):
 
 
 def concurrency_gate(case, output_root, driver, library, cores, threads, timeout,
-                     memory_bytes, target_seconds, numa_placement, nodes, clean_outputs=False):
+                     memory_bytes, target_seconds, numa_placement, nodes, clean_outputs=False,
+                     probe_alt=False):
     """Run deterministic repeat and reduced-thread correctness checks for seed 42."""
     if threads <= 1:
         return {'enabled': False}
@@ -353,12 +355,19 @@ def concurrency_gate(case, output_root, driver, library, cores, threads, timeout
     repeat_consistent = outputs[0] == outputs[1]
     alt_cores = ','.join(map(str, alt_cpus))
     alt_out = root / 'concurrency_alt'
+    alt_probe = {}
+    if probe_alt:
+        alt_probe_out = root / 'concurrency_alt_probe'
+        alt_probe = native('candidate', 'probe', case, alt_probe_out, driver, library, alt_cores, timeout,
+                           memory_bytes, target_seconds, alt_threads, numa_placement,
+                           multicore_gates.involved_nodes(set(alt_cpus)))
     native('candidate', 'correct', case, alt_out, driver, library, alt_cores, timeout,
            memory_bytes, target_seconds, alt_threads, numa_placement,
            multicore_gates.involved_nodes(set(alt_cpus)))
     compare(case, alt_out, clean=clean_outputs)
     result = {'enabled': True, 'target_threads': threads, 'alt_threads': alt_threads,
               'target_cpus': selected, 'alt_cpus': alt_cpus,
+              'alt_probe_ns': alt_probe.get('ns') if isinstance(alt_probe, dict) else None,
               'repeat_consistent': repeat_consistent, 'alt_correctness': True}
     if not repeat_consistent:
         raise harness.StageError('concurrency_race', 'seed 42 repeated output differs at target thread count')
@@ -440,7 +449,8 @@ def execute(args,hardware,reserve_run,candidate_override=None,allow_slow_candida
         driver=verify_driver(args.driver);record['native_driver']=driver
         active_stage = 'compile'
         library=compile_candidate(args.kernelbench_problem,candidate_override or args.candidate,base/'start/candidate',hardware,
-                                  limit(),record['memory_limit_bytes'],timeout_for=limit,threads=args.threads)
+                                  limit(),record['memory_limit_bytes'],timeout_for=limit,threads=args.threads,
+                                  allow_openmp=(args.threads > 1 or getattr(args, 'topo_mode', 'off') != 'off'))
         record['candidate']=json.loads((library.parent/'candidate.json').read_text())
         # Formal acceptance follows the official get_inputs distribution only.
         # Extra variants remain available through explicit diagnostic stages.
@@ -462,7 +472,7 @@ def execute(args,hardware,reserve_run,candidate_override=None,allow_slow_candida
                         record['concurrency_gate']=concurrency_gate(
                             case,base/'start',args.driver,library,args.cores,args.threads,
                             limit(),record['memory_limit_bytes'],args.target_seconds,
-                            args.numa_placement,nodes,clean_outputs=args.clean_outputs)
+                            args.numa_placement,nodes,clean_outputs=args.clean_outputs,probe_alt=True)
                     except harness.StageError:
                         raise
                     except Exception as exc:

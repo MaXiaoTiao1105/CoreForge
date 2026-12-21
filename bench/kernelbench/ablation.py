@@ -20,6 +20,14 @@ def add_arguments(parser):
                         help="manifest of historical starting sources and routes; no search history is imported")
     parser.add_argument("--role-repair-limit", type=int, choices=(0, 1),
                         help="maximum additional calls per role stage; Coder repair shares its stage quota")
+    def add(option, *args, **kwargs):
+        if option not in parser._option_string_actions:
+            parser.add_argument(option, *args, **kwargs)
+    add("--topo-mode", choices=("off", "timing_only", "anchor_only", "diag_only", "full"), default="off")
+    add("--threads", type=int, default=1)
+    add("--numa-placement", choices=("local", "interleave", "auto"), default="local")
+    add("--allow-smt", action="store_true", default=False)
+    add("--oracle-baseline", type=Path)
 
 
 def source_identity():
@@ -45,8 +53,43 @@ def settings(args):
         "supervisor_policy": getattr(args, "supervisor_policy", "adaptive"),
         "role_repair_limit": getattr(args, "role_repair_limit", None),
         "frozen_starts_sha256": tasks.digest(manifest) if manifest else None,
+        "topo_mode": getattr(args, "topo_mode", "off"),
+        "threads": getattr(args, "threads", 1),
+        "cores": getattr(args, "cores", ""),
+        "numa_placement": getattr(args, "numa_placement", "local"),
+        "allow_smt": bool(getattr(args, "allow_smt", False)),
+        "oracle_baseline": str(getattr(args, "oracle_baseline", None)) if getattr(args, "oracle_baseline", None) else None,
         "source_sha256": source_identity(),
     }
+
+
+def topo_projection(request, mode, *, anchor=None, xray=None):
+    """Apply the deterministic visibility projection for the four topo conditions."""
+    if mode in (None, "off", "timing_only"):
+        request["input"].pop("topology_anchor", None)
+        request["input"].pop("topo_xray", None)
+    elif mode == "anchor_only":
+        request["input"]["topology_anchor"] = anchor
+        request["input"].pop("topo_xray", None)
+    elif mode in ("diag_only", "full"):
+        request["input"]["topology_anchor"] = anchor
+        request["input"]["topo_xray"] = xray
+    else:
+        raise ValueError(f"unknown topo mode {mode}")
+    return request
+
+
+def add_execution_policy_schema(schema, tiers):
+    if not isinstance(schema, dict) or not tiers:
+        return schema
+    properties = schema.setdefault("properties", {})
+    properties["execution_policy"] = {
+        "type": "object", "additionalProperties": False,
+        "properties": {"active_threads": {"type": "integer", "enum": list(tiers)},
+                       "numa_placement": {"type": "string", "enum": ["local", "interleave", "auto"]},
+                       "schedule_hint": {"type": "string"}},
+        "required": ["active_threads", "numa_placement", "schedule_hint"]}
+    return schema
 
 
 def load_hw_ceilings(path, *, expected_sha256=None):

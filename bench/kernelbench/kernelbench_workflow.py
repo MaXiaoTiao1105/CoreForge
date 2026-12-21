@@ -16,6 +16,7 @@ from bench.kernelbench import kernelbench_architector as architector
 from bench.kernelbench import kernelbench_cpu
 from bench.kernelbench import kernelbench_tasks as tasks
 from bench.kernelbench import ablation
+from bench.kernelbench import topo_xray
 from bench.harness import perf_harness
 from bench.workflow import role_context
 from bench.harness import run_gemm as harness
@@ -29,6 +30,7 @@ class SupervisorDecision(BaseModel):
     focus: Optional[str] = None
     route: Optional[architector.Route] = None
     diagnosis: str = Field(min_length=1)
+    execution_policy: Optional[dict] = None
 
 
 class SupervisorDispatch(BaseModel):
@@ -36,6 +38,7 @@ class SupervisorDispatch(BaseModel):
     planner: Literal["P1", "P2"]
     focus: str = Field(min_length=1)
     diagnosis: str = Field(min_length=1)
+    execution_policy: Optional[dict] = None
 
 
 class Plan(BaseModel):
@@ -525,6 +528,8 @@ def _compact_diagnostic(record, aliases):
         result["failure"] = deepcopy(record["failure"])
     if "roofline_gap" in record:
         result["roofline_gap"] = deepcopy(record["roofline_gap"])
+    if "topo_xray" in record:
+        result["topo_xray"] = deepcopy(record["topo_xray"])
     return result
 
 
@@ -583,8 +588,15 @@ def _route_progress(state, *, route_changed, performance, diagnostic):
     measured_stalls = 0 if route_changed else state.get("measured_stall_count", 0)
     failure = diagnostic.get("failure") or {}
     xray = diagnostic.get("binary_xray") or {}
+    topo = diagnostic.get("topo_xray") or {}
     timing = diagnostic.get("timing_comparison") or {}
-    if failure.get("stage") == "compile":
+    topo_mode = state.get("execution_config", {}).get("topo_mode", "off")
+    topo_diagnosis = topo.get("bottleneck_diagnosis")
+    if topo_mode in {"diag_only", "full"} and topo_diagnosis in {
+            "concurrency_race", "hot_loop_spills", "atomic_contention", "oversubscribed_bandwidth",
+            "sync_or_scaling_collapse"}:
+        diagnosis = topo_diagnosis
+    elif failure.get("stage") == "compile":
         diagnosis = "compile_failed"
     elif xray.get("status") == "ok" and (xray.get("hot_loop_spills") or 0) > 0:
         diagnosis = "hot_loop_spills"
@@ -954,9 +966,14 @@ def run(problem, args, provider, reserve_run):
     start_diagnostic = _diagnostic_record(start_result, parent_source_sha256=start_source_sha256)
     start_diagnostic["roofline_gap"] = _roofline_gap(
         contract, start_timing, start_diagnostic["binary_xray"], hw_ceilings)
+    topo_mode = execution_config.get("topo_mode", "off")
+    budget_cores = sorted(harness.parse_cores(args.cores))
+    topo_anchor = topo_xray.topology_anchor(environment[1], budget_cores, ceilings=hw_ceilings) if topo_mode != "off" else None
     state = {
         "schema_version": 1, "task": contract["task"], "problem": problem,
         "execution_config": execution_config,
+        "topology_anchor": topo_anchor,
+        "topo_xray": None,
         "round": 0, "budget": args.round_budget,
         "start_source_sha256": start_source_sha256, "best_source_sha256": start_source_sha256,
         "best_source_text": source_path.read_text(), "start_construction": construction,
@@ -969,11 +986,23 @@ def run(problem, args, provider, reserve_run):
         "best_relative_candidate_ns": start_candidate_ns,
         "best_relative_reference_ns": start_reference_ns,
         "best_relative_source_sha256": start_source_sha256,
-        "selection_metric": "paired_reference_speedup",
+        "selection_metric": "candidate_median_ns" if topo_mode != "off" else "paired_reference_speedup",
+        "economics": {"total_wall_clock_s": 0.0, "model_wall_clock_s": 0.0,
+                      "eval_wall_clock_s": 0.0, "model_calls": 0,
+                      "provider_input_tokens": 0, "provider_output_tokens": 0,
+                      "candidates_compiled": 0, "candidates_evaluated": 0,
+                      "concurrency_failures": 0, "env_noisy_retries": 0,
+                      "first_beat_oracle_round": None, "diagnosis_counts": {}},
         "hardware_limits_anchor": _hardware_limits_anchor(_model_hardware(environment)),
         "last_attempt_delta": None,
         "diagnostics": {"start": start_diagnostic, "recent": []},
     }
+    oracle_path = execution_config.get("oracle_baseline")
+    if oracle_path:
+        try:
+            state["oracle_baseline"] = json.loads(Path(oracle_path).read_text())
+        except (OSError, json.JSONDecodeError):
+            state["oracle_baseline"] = None
     (base / "loop").mkdir(exist_ok=True)
     (base / "run_config.json").write_text(json.dumps({
         "execution": execution_config, "round_budget": args.round_budget,
@@ -1118,6 +1147,16 @@ def _run_loop(problem, args, provider, reserve_run, environment, contract, base,
         plan, pmeta, praw = session.call(
             planner, planner_request(contract, _model_hardware(environment), state, round_decision),
             Plan, check=check_plan)
+        if state.get("execution_config", {}).get("topo_mode") == "full":
+            policy = plan.execution_policy or decision.execution_policy
+            if policy:
+                resolved = topo_xray.resolve_execution_policy(
+                    policy, sorted(harness.parse_cores(args.cores)))
+                args.threads = resolved["active_threads"]
+                args.numa_placement = resolved["numa_placement"]
+                args.cores = ",".join(str(core.get("cpu", core)) if isinstance(core, dict) else str(core)
+                                       for core in resolved["active_cores"])
+                state["execution_policy"] = resolved
         repair_meta = None
         result = None
         failure = None
@@ -1178,7 +1217,8 @@ def _run_loop(problem, args, provider, reserve_run, environment, contract, base,
                         state["best_candidate_ns"] = measured
                         state["best_absolute_candidate_ns"] = measured
                         state["best_absolute_source_sha256"] = result["candidate"]["source_sha256"]
-                    if relative_better:
+                    use_absolute = state.get("execution_config", {}).get("topo_mode", "off") != "off"
+                    if relative_better or (use_absolute and absolute_better):
                         # The workflow parent follows the paired PyTorch-relative winner;
                         # absolute candidate latency remains tracked separately.
                         state["best_relative_speedup"] = relative_speedup
@@ -1191,7 +1231,12 @@ def _run_loop(problem, args, provider, reserve_run, environment, contract, base,
             measured, reference, relative_speedup = _timing_values(result.get("timing", {}))
             previous_best = (state.get("performance_history", [])[-1].get("best_relative_speedup")
                              if state.get("performance_history") else start_speedup)
-            if relative_speedup is not None and (previous_best is None or relative_speedup > previous_best):
+            use_absolute = state.get("execution_config", {}).get("topo_mode", "off") != "off"
+            if use_absolute and measured is not None:
+                previous_absolute = (state.get("performance_history", [])[-1].get("best_absolute_candidate_ns")
+                                     if state.get("performance_history") else start_candidate_ns)
+                performance = "confirmed_improvement" if previous_absolute is None or measured < previous_absolute else "not_faster"
+            elif relative_speedup is not None and (previous_best is None or relative_speedup > previous_best):
                 performance = "confirmed_improvement"
             elif relative_speedup is None and measured is not None:
                 # Legacy or degraded evaluators may omit the reference; retain an
@@ -1220,6 +1265,19 @@ def _run_loop(problem, args, provider, reserve_run, environment, contract, base,
             }
         round_diagnostic["roofline_gap"] = _roofline_gap(
             contract, (result or {}).get("timing"), round_diagnostic["binary_xray"], hw_ceilings)
+        if state.get("execution_config", {}).get("topo_mode", "off") != "off":
+            topo_record = topo_xray.summarize_topo_xray(
+                result or {}, candidate_source or parent_source_text,
+                budget_threads=len(harness.parse_cores(args.cores)),
+                active_threads=int(getattr(args, "threads", 1)),
+                anchor=state.get("topology_anchor"),
+                task_metrics={"family": contract.get("family", "")})
+            round_diagnostic["topo_xray"] = topo_record
+            state["topo_xray"] = topo_record
+            diagnosis = topo_record.get("bottleneck_diagnosis")
+            if diagnosis:
+                counts = state.setdefault("economics", {}).setdefault("diagnosis_counts", {})
+                counts[diagnosis] = counts.get(diagnosis, 0) + 1
         progress = _route_progress(state, route_changed=route_changed,
                                    performance=performance, diagnostic=round_diagnostic)
         state.update(route=route.model_dump(), **progress)
@@ -1252,6 +1310,22 @@ def _run_loop(problem, args, provider, reserve_run, environment, contract, base,
                                            "Planner": pmeta, "Coder": cmeta,
                                            "CoderRepair": repair_meta,
                                            "ProviderSession": session.summary()}})
+        economics = state.setdefault("economics", {})
+        summary = session.summary()
+        economics["model_calls"] = economics.get("model_calls", 0) + summary.get("provider_calls", 0)
+        economics["provider_input_tokens"] = economics.get("provider_input_tokens", 0) + summary.get("provider_input_tokens", 0)
+        economics["provider_output_tokens"] = economics.get("provider_output_tokens", 0) + summary.get("provider_output_tokens", 0)
+        economics["candidates_evaluated"] = economics.get("candidates_evaluated", 0) + (1 if result else 0)
+        economics["candidates_compiled"] = economics.get("candidates_compiled", 0) + (1 if result and result.get("candidate") else 0)
+        if failure and failure.get("stage") == "env_noisy":
+            economics["env_noisy_retries"] = economics.get("env_noisy_retries", 0) + 1
+        if failure and failure.get("stage") == "concurrency_race":
+            economics["concurrency_failures"] = economics.get("concurrency_failures", 0) + 1
+        oracle = state.get("oracle_baseline") or {}
+        oracle_ns = oracle.get("PyTorch@Budget_ns") or oracle.get("pytorch_budget_ns")
+        if performance == "confirmed_improvement" and oracle_ns is not None and measured is not None \
+                and measured < oracle_ns and economics.get("first_beat_oracle_round") is None:
+            economics["first_beat_oracle_round"] = state["round"] + 1
         state["round"] += 1
         (base / "loop/state.json").write_text(json.dumps(state, indent=2) + "\n")
     (base / "loop/report.md").write_text(json.dumps(state, indent=2) + "\n")

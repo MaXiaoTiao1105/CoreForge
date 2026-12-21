@@ -39,6 +39,12 @@ class RemoteHarness:
             "run_dir": str(run_dir), "evaluation_dir": str(evaluation_dir),
             "allow_slow_candidate": allow_slow_candidate,
             "task": task_name,
+            "threads": int(getattr(args, "threads", 1)),
+            "numa_placement": getattr(args, "numa_placement", "local"),
+            "allow_smt": bool(getattr(args, "allow_smt", False)),
+            "check_env_hygiene": getattr(args, "check_env_hygiene", None),
+            "min_core_idle": float(getattr(args, "min_core_idle", .80)),
+            "min_node_free_mib": int(getattr(args, "min_node_free_mib", 4096)),
         }
         if getattr(args, "clean_outputs", False):
             request["clean_outputs"] = True

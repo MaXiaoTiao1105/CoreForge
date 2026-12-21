@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from bench.kernelbench import kernelbench_cpu
 from bench.kernelbench import kernelbench_tasks as tasks
 from bench.kernelbench import opening_book
+from bench.kernelbench import topo_xray
 from bench.workflow import role_context
 from bench.harness import run_gemm as harness
 
@@ -77,6 +78,7 @@ class Output(BaseModel):
     source: Optional[str] = None
     workspace_bytes: int = Field(ge=0)
     reason: str = Field(min_length=1)
+    execution_policy: Optional[dict] = None
 
     @model_validator(mode="after")
     def coherent(self):
@@ -126,7 +128,8 @@ def remote_environment(problem, profile_path, cores):
 
 
 def request(problem: int, environment, *, baseline=None, evaluation_seconds=None,
-            memory_limit_bytes=None, cores=None, opening_book_enabled=False):
+            memory_limit_bytes=None, cores=None, opening_book_enabled=False, topo_mode="off",
+            execution_tiers=None):
     contract = tasks.contract(problem)
     task, _, compiler, flags, _, context = environment
     payload = {
@@ -156,6 +159,13 @@ def request(problem: int, environment, *, baseline=None, evaluation_seconds=None
             payload["advisory_route_prior"] = prior
     output_schema = Output.model_json_schema()
     output_schema["properties"]["task"]["enum"] = [contract["task"]]
+    if topo_mode == "full":
+        output_schema["properties"]["execution_policy"] = {
+            "type": "object", "additionalProperties": False,
+            "properties": {"active_threads": {"type": "integer", "enum": execution_tiers or []},
+                           "numa_placement": {"type": "string", "enum": ["local", "interleave", "auto"]},
+                           "schedule_hint": {"type": "string"}},
+            "required": ["active_threads", "numa_placement", "schedule_hint"]}
     return role_context.fit_budget({"role": "Architector", "system": SYSTEM,
                                     "input": payload,
                                     "output_schema": output_schema}, 6000)
@@ -243,7 +253,9 @@ def construct(problem: int, environment, provider, args, reserve_run, evaluator=
                             evaluation_seconds=effective_args.evaluation_seconds,
                             memory_limit_bytes=effective_args.memory_limit_mib * 2**20,
                             cores=effective_args.cores,
-                            opening_book_enabled=getattr(args, "opening_book", False))
+                            opening_book_enabled=getattr(args, "opening_book", False),
+                            topo_mode=getattr(args, "topo_mode", "off"),
+                            execution_tiers=topo_xray.allowed_thread_tiers(getattr(args, "cores", "")))
     # Reserve a durable journal before the provider is called. Evaluation creates
     # its normal start/admission/loop below this first run; a repair gets a new run.
     journal_base = reserve_run(getattr(args, "runs_root", tasks.ROOT / "runs"), contract["task"])

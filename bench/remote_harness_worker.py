@@ -53,7 +53,8 @@ def evaluate(request):
     problem = int(request["problem"])
     profile = Path(request["profile"])
     cores = str(request["cores"])
-    hardware = kernelbench_cpu.profile(profile, cores)
+    threads = int(request.get("threads", 1))
+    hardware = kernelbench_cpu.profile(profile, cores, threads, bool(request.get("allow_smt", False)))
     driver = driver_for(problem, hardware, request["driver_cache"])
     with tempfile.TemporaryDirectory(prefix="coreforge-remote-candidate-") as directory:
         candidate = Path(directory) / ("candidate.cpp" if request["language"] == "cpp" else "candidate.c")
@@ -68,6 +69,12 @@ def evaluate(request):
             execution_floor_seconds=float(request["execution_floor_seconds"]),
             process_overhead_seconds=float(request["process_overhead_seconds"]),
             driver=driver, cores=cores, runs_root=Path(request["runs_root"]),
+            threads=threads, numa_placement=request.get("numa_placement", "local"),
+            allow_smt=bool(request.get("allow_smt", False)),
+            check_env_hygiene=request.get("check_env_hygiene", None),
+            min_core_idle=float(request.get("min_core_idle", .80)),
+            min_node_free_mib=int(request.get("min_node_free_mib", 4096)),
+            clean_outputs=bool(request.get("clean_outputs", False)),
         )
         evaluation_dir = Path(request["evaluation_dir"])
         if evaluation_dir.exists():
@@ -110,7 +117,8 @@ def evaluate(request):
 def preflight(request):
     """Validate deployment/profile/driver and the full contract without model calls or tensor allocation."""
     problem = int(request["problem"])
-    hardware = kernelbench_cpu.profile(Path(request["profile"]), str(request["cores"]))
+    hardware = kernelbench_cpu.profile(Path(request["profile"]), str(request["cores"]),
+                                       int(request.get("threads", 1)), bool(request.get("allow_smt", False)))
     if hardware["profile_id"] != request["expected_profile_id"]:
         raise ValueError("coordinator and evaluator hardware profile IDs differ")
     contract = tasks.contract(problem)
