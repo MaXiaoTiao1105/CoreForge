@@ -83,12 +83,23 @@ def add_execution_policy_schema(schema, tiers):
     if not isinstance(schema, dict) or not tiers:
         return schema
     properties = schema.setdefault("properties", {})
-    properties["execution_policy"] = {
+    policy_obj = {
         "type": "object", "additionalProperties": False,
         "properties": {"active_threads": {"type": "integer", "enum": list(tiers)},
                        "numa_placement": {"type": "string", "enum": ["local", "interleave", "auto"]},
                        "schedule_hint": {"type": "string", "enum": ["static", "guided", "dynamic", "custom"]}},
         "required": ["active_threads", "numa_placement", "schedule_hint"]}
+    properties["execution_policy"] = {"anyOf": [policy_obj, {"type": "null"}]}
+    return schema
+
+
+def remove_execution_policy_schema(schema):
+    if not isinstance(schema, dict):
+        return schema
+    schema.get("properties", {}).pop("execution_policy", None)
+    if isinstance(schema.get("required"), list):
+        schema["required"] = [item for item in schema["required"] if item != "execution_policy"]
+    schema.get("$defs", {}).pop("ExecutionPolicy", None)
     return schema
 
 

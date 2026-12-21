@@ -275,9 +275,12 @@ def _project_topo_request(request, state, role):
         request_input["topology_anchor"] = anchor
     if mode in {"diag_only", "full"} and isinstance(request_input.get("diagnostic_feedback"), dict):
         request_input["diagnostic_feedback"].setdefault("topo_xray", state.get("topo_xray"))
-    if mode == "full":
+    if mode == "full" and role in {"Supervisor", "P1", "P2"}:
         tiers = topo_xray.allowed_thread_tiers(config.get("cores", ""))
         ablation.add_execution_policy_schema(request["output_schema"], tiers)
+    else:
+        ablation.remove_execution_policy_schema(request["output_schema"])
+    if mode == "full":
         if state.get("execution_policy"):
             request_input["execution_policy"] = deepcopy(state["execution_policy"])
     if mode != "off" or int(config.get("threads", 1)) > 1:

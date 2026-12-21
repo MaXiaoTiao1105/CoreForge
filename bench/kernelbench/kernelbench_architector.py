@@ -167,12 +167,16 @@ def request(problem: int, environment, *, baseline=None, evaluation_seconds=None
     output_schema = Output.model_json_schema()
     output_schema["properties"]["task"]["enum"] = [contract["task"]]
     if topo_mode == "full":
-        output_schema["properties"]["execution_policy"] = {
+        policy_obj = {
             "type": "object", "additionalProperties": False,
             "properties": {"active_threads": {"type": "integer", "enum": execution_tiers or []},
                            "numa_placement": {"type": "string", "enum": ["local", "interleave", "auto"]},
                            "schedule_hint": {"type": "string", "enum": ["static", "guided", "dynamic", "custom"]}},
             "required": ["active_threads", "numa_placement", "schedule_hint"]}
+        output_schema["properties"]["execution_policy"] = {"anyOf": [policy_obj, {"type": "null"}]}
+    else:
+        output_schema.get("properties", {}).pop("execution_policy", None)
+        output_schema.get("$defs", {}).pop("ExecutionPolicy", None)
     system = SYSTEM
     if topo_mode in {"anchor_only", "diag_only", "full"}:
         payload["topology_anchor"] = topology_anchor
@@ -307,10 +311,17 @@ def construct(problem: int, environment, provider, args, reserve_run, evaluator=
                 except (ValueError, TypeError) as exc:
                     raise harness.StageError("response", str(exc)) from exc
                 if output.execution_policy is not None:
-                    topo_xray.resolve_execution_policy(
+                    resolved_policy = topo_xray.resolve_execution_policy(
                         output.execution_policy.model_dump(),
                         sorted(harness.parse_cores(effective_args.cores)),
                         hardware=environment[1])
+                    eval_args = deepcopy(effective_args)
+                    eval_args.threads = resolved_policy["active_threads"]
+                    eval_args.cores = ",".join(str(core.get("cpu", core)) if isinstance(core, dict) else str(core)
+                                                for core in resolved_policy["active_cores"])
+                    eval_args.numa_placement = resolved_policy["numa_placement"]
+                else:
+                    resolved_policy = None
                 if output.status == "blocked":
                     raise ValueError(f"Architector blocked KERNELBENCH_L1_{problem:03d}: {output.reason}")
                 source = Path(directory) / ("candidate.cpp" if output.language == "cpp" else "candidate.c")
@@ -326,13 +337,15 @@ def construct(problem: int, environment, provider, args, reserve_run, evaluator=
                     return path
 
                 if evaluator is None:
-                    base = kernelbench_cpu.execute(effective_args, environment[1], reserve_attempt,
+                    base = kernelbench_cpu.execute(eval_args if output.execution_policy is not None else effective_args,
+                                                   environment[1], reserve_attempt,
                                                    candidate_override=source, allow_slow_candidate=True)
                 else:
-                    base = evaluator.start(problem, effective_args, reserve_attempt,
+                    base = evaluator.start(problem, eval_args if output.execution_policy is not None else effective_args, reserve_attempt,
                                            output.source, output.language)
                 attempts.append({"attempt": attempt, "status": "passed",
-                                 "run_dir": str(base), "algorithm": output.algorithm.model_dump()})
+                                 "run_dir": str(base), "algorithm": output.algorithm.model_dump(),
+                                 "execution_policy": resolved_policy})
                 (journal / "state.json").write_text(json.dumps(attempts, indent=2) + "\n")
                 break
             except Exception as exc:
@@ -353,6 +366,7 @@ def construct(problem: int, environment, provider, args, reserve_run, evaluator=
     construction = {
         "role": "Architector", "problem": problem, "task": output.task,
         "algorithm": output.algorithm.model_dump(), "workspace_bytes": output.workspace_bytes,
+        "execution_policy": resolved_policy,
         "source_sha256": tasks.digest(base / "start/candidate" / ("candidate.cpp" if output.language == "cpp" else "candidate.c")),
         "request": current_request, "response_metadata": metadata,
         "search_rounds_consumed": 0,

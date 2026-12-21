@@ -7,7 +7,8 @@ from unittest import mock
 
 from bench.kernelbench import ablation, topo_xray
 from bench.kernelbench.remote_harness import RemoteHarness
-from bench.kernelbench import kernelbench_workflow, kernelbench_tasks
+from bench.kernelbench import kernelbench_workflow, kernelbench_tasks, kernelbench_architector
+from bench.workflow import role_context
 
 
 class TopoXrayTests(unittest.TestCase):
@@ -172,6 +173,23 @@ class TopoXrayTests(unittest.TestCase):
                     self.assertEqual(state["performance_history"][-1]["active_threads"], 78)
                     self.assertEqual(state["best_absolute_candidate_ns"], 120)
                 self.assertGreater(state["economics"]["total_wall_clock_s"], 0)
+
+    def test_strict_schema_execution_policy_is_c4_strategy_only(self):
+        state = {"execution_config": {"topo_mode": "off", "threads": 1, "cores": "480-557"},
+                 "topology_anchor": {"numa_nodes": [6, 7]}, "topo_xray": {"bottleneck_diagnosis": "ok"},
+                 "workloads": {}, "history": [], "round": 0, "budget": 2,
+                 "start_construction": {}, "route": {}, "best_source_text": "", "source_versions": {}}
+        for mode in ("off", "timing_only", "anchor_only", "diag_only", "full"):
+            state["execution_config"]["topo_mode"] = mode
+            for role, model in (("Supervisor", kernelbench_workflow.SupervisorDecision),
+                                ("P1", kernelbench_workflow.Plan), ("P3", kernelbench_architector.Route),
+                                ("Coder", kernelbench_workflow.CoderOutput)):
+                request = kernelbench_workflow._request(role, "fixture", {"diagnostic_feedback": {},
+                    "workflow_state": {}}, model)
+                request = kernelbench_workflow._project_topo_request(request, state, role)
+                schema = role_context._responses_schema(request["output_schema"])
+                has_policy = "execution_policy" in schema.get("properties", {})
+                self.assertEqual(has_policy, mode == "full" and role in {"Supervisor", "P1"})
 
 
 if __name__ == "__main__":
