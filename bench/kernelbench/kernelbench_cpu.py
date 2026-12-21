@@ -65,9 +65,12 @@ def spawn(command,directory,timeout,memory_bytes,cores=None,*,threads=1,numa_pla
     if env: merged_env.update(env)
     selected=harness.parse_cores(cores) if cores else set()
     if threads>1:
-        merged_env.update({'OMP_NUM_THREADS':str(threads),'OPENBLAS_NUM_THREADS':str(threads),
-                           'MKL_NUM_THREADS':str(threads),'OMP_PROC_BIND':'true','OMP_PLACES':'cores',
-                           'GOMP_CPU_AFFINITY':','.join(map(str,sorted(selected)))})
+        thread_env={'OMP_NUM_THREADS':str(threads),'OPENBLAS_NUM_THREADS':str(threads),
+                    'MKL_NUM_THREADS':str(threads),'OMP_PROC_BIND':'true','OMP_PLACES':'cores',
+                    'GOMP_CPU_AFFINITY':','.join(map(str,sorted(selected)))}
+        merged_env.update(thread_env)
+    else:
+        thread_env=dict(harness.THREAD_ENV)
     nodes=set(nodes or multicore_gates.involved_nodes(selected)) if selected else set()
     if threads > 1:
         wrapped,used_numactl=multicore_gates.numactl_command(list(map(str,command)),selected,numa_placement,nodes)
@@ -75,7 +78,7 @@ def spawn(command,directory,timeout,memory_bytes,cores=None,*,threads=1,numa_pla
         wrapped,used_numactl=list(map(str,command)),False
     start=time.monotonic();record=dict(command=wrapped,timeout_seconds=timeout,memory_limit_bytes=memory_bytes,
         cpus=sorted(selected) if selected else None,threads=threads,
-        thread_env=merged_env if threads>1 else harness.THREAD_ENV,numa_placement=numa_placement,
+        thread_env=thread_env,numa_placement=numa_placement,
         numactl=used_numactl,
         numactl_status=('wrapped' if used_numactl else ('sched_setaffinity_only' if threads>1 else 'legacy')))
     child=subprocess.Popen(record['command'],stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,
@@ -137,7 +140,8 @@ def verify_driver(binary,case=None):
 
 def compile_candidate(problem,source,directory,hardware,timeout,memory_bytes,timeout_for=None,threads=1):
     source=Path(source).resolve();directory=Path(directory);directory.mkdir(parents=True,exist_ok=False)
-    language=harness.source_language(source);text=source.read_text();harness.check_candidate_source(text)
+    language=harness.source_language(source);text=source.read_text()
+    harness.check_candidate_source(text, allow_openmp=threads > 1)
     saved=directory/('candidate'+source.suffix);saved.write_bytes(source.read_bytes())
     compiler,flags=harness.compiler_for(hardware,language)
     library=directory/'candidate.so'
@@ -330,7 +334,7 @@ def compare(case_dir,output_dir,*,clean=False):
 
 
 def concurrency_gate(case, output_root, driver, library, cores, threads, timeout,
-                     memory_bytes, target_seconds, numa_placement, nodes):
+                     memory_bytes, target_seconds, numa_placement, nodes, clean_outputs=False):
     """Run deterministic repeat and reduced-thread correctness checks for seed 42."""
     if threads <= 1:
         return {'enabled': False}
@@ -343,22 +347,31 @@ def concurrency_gate(case, output_root, driver, library, cores, threads, timeout
         out = root / f'concurrency_target_{index}'
         native('candidate', 'correct', case, out, driver, library, cores, timeout,
                memory_bytes, target_seconds, threads, numa_placement, nodes)
-        compare(case, out)
-        outputs.append({name: tasks.digest(out / name) for name in ['output.bin'] +
-                       [f'state_{i}.bin' for i in range(len(tasks.load_case(case)['state']))]})
+        names = ['output.bin'] + [f'state_{i}.bin' for i in range(len(tasks.load_case(case)['state']))]
+        outputs.append({name: tasks.digest(out / name) for name in names})
+        compare(case, out, clean=clean_outputs)
     repeat_consistent = outputs[0] == outputs[1]
     alt_cores = ','.join(map(str, alt_cpus))
     alt_out = root / 'concurrency_alt'
     native('candidate', 'correct', case, alt_out, driver, library, alt_cores, timeout,
            memory_bytes, target_seconds, alt_threads, numa_placement,
            multicore_gates.involved_nodes(set(alt_cpus)))
-    compare(case, alt_out)
+    compare(case, alt_out, clean=clean_outputs)
     result = {'enabled': True, 'target_threads': threads, 'alt_threads': alt_threads,
               'target_cpus': selected, 'alt_cpus': alt_cpus,
               'repeat_consistent': repeat_consistent, 'alt_correctness': True}
     if not repeat_consistent:
         raise harness.StageError('concurrency_race', 'seed 42 repeated output differs at target thread count')
     return result
+
+
+def failure_stage(exc, active_stage, remaining_seconds):
+    original_stage = getattr(exc, 'stage', None)
+    preserved = ('evaluation_budget', 'resource_blocked', 'concurrency_race', 'env_noisy')
+    stage = original_stage if original_stage in preserved else active_stage
+    if remaining_seconds <= 0:
+        stage = 'evaluation_budget'
+    return stage, original_stage
 
 
 def worker(phase,args):
@@ -420,7 +433,7 @@ def execute(args,hardware,reserve_run,candidate_override=None,allow_slow_candida
                         'reference_failure' if 'reference' in tag else 'correctness')
         local=argparse.Namespace(**vars(args));local.work_dir=case;local.output_dir=out;local.seed=seed;local.clean_outputs=True;local.variant=variant
         return spawn(worker_command(phase,local),base/'start'/tag,limit(),record['memory_limit_bytes'],args.cores,
-                     threads=args.threads,numa_placement=args.numa_placement,nodes=nodes)
+                     threads=1,numa_placement=args.numa_placement,nodes=nodes)
     try:
         if 3*task['resources']['single_case_tensor_payload_bytes']+2**30>record['memory_limit_bytes']:
             raise harness.StageError('resource_blocked','conservative case preparation scenario exceeds memory budget')
@@ -449,7 +462,7 @@ def execute(args,hardware,reserve_run,candidate_override=None,allow_slow_candida
                         record['concurrency_gate']=concurrency_gate(
                             case,base/'start',args.driver,library,args.cores,args.threads,
                             limit(),record['memory_limit_bytes'],args.target_seconds,
-                            args.numa_placement,nodes)
+                            args.numa_placement,nodes,clean_outputs=args.clean_outputs)
                     except harness.StageError:
                         raise
                     except Exception as exc:
@@ -516,10 +529,7 @@ def execute(args,hardware,reserve_run,candidate_override=None,allow_slow_candida
              source_sha256=record['candidate']['source_sha256'],result='valid',search_rounds=0))
         save(base/'start/frozen.json',dict(source_sha256=record['candidate']['source_sha256'],problem=args.kernelbench_problem,protocol=PROTOCOL))
     except Exception as exc:
-        original_stage = getattr(exc, 'stage', None)
-        stage = original_stage if original_stage in ('evaluation_budget','resource_blocked') else active_stage
-        if deadline-time.monotonic() <= 0:
-            stage = 'evaluation_budget'
+        stage, original_stage = failure_stage(exc, active_stage, deadline-time.monotonic())
         exc.stage = stage
         record.update(status='failed',failure=dict(stage=stage,original_stage=original_stage,reason=str(exc)))
         raise
@@ -559,7 +569,7 @@ def main(argv=None,*,reserve_run=None):
     parser.add_argument('--cores',default='0');parser.add_argument('--threads',type=int,default=1)
     parser.add_argument('--numa-placement',choices=['local','interleave','auto'],default='local')
     parser.add_argument('--allow-smt',action='store_true',default=False)
-    parser.add_argument('--check-env-hygiene',action='store_true',default=None)
+    parser.add_argument('--check-env-hygiene',action=argparse.BooleanOptionalAction,default=None)
     parser.add_argument('--min-core-idle',type=float,default=.80)
     parser.add_argument('--min-node-free-mib',type=int,default=4096)
     parser.add_argument('--timeout',type=float,default=8.)
@@ -626,7 +636,7 @@ def main(argv=None,*,reserve_run=None):
         if args.work_dir is None or args.part is None:parser.error('build requires work-dir and part')
         if args.part=='plan':return build_plan(args.work_dir.resolve(),hardware)
         return build_part(args.work_dir.resolve(),args.part,args.timeout,memory)
-    if args.stage=='compile':return compile_candidate(args.kernelbench_problem,args.candidate,args.output_dir.resolve(),hardware,args.timeout,memory)
+    if args.stage=='compile':return compile_candidate(args.kernelbench_problem,args.candidate,args.output_dir.resolve(),hardware,args.timeout,memory,threads=args.threads)
     if args.stage=='prepare':
         needed=3* tasks.entry(args.kernelbench_problem)['resources']['single_case_tensor_payload_bytes']+2**30
         if needed>memory:raise ValueError('conservative case preparation scenario exceeds memory budget')

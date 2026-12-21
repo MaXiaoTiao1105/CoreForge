@@ -141,9 +141,9 @@ def git_value(*args: str) -> str | None:
         return None
 
 
-def check_candidate_source(source):
+def check_candidate_source(source, *, allow_openmp=False):
     try:
-        candidate_policy.check_source(source)
+        candidate_policy.check_source(source, allow_openmp=allow_openmp)
     except ValueError as exc:
         raise StageError("compile", str(exc)) from exc
 

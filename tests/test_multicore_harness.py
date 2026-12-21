@@ -1,4 +1,9 @@
 import unittest
+import json
+import os
+from pathlib import Path
+import tempfile
+import sys
 from unittest import mock
 
 from bench.harness import candidate_policy
@@ -19,6 +24,19 @@ class MulticoreHarnessTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             candidate_policy.check_symbols(output)
         candidate_policy.check_symbols(output, allow_openmp=True)
+        with self.assertRaises(ValueError):
+            candidate_policy.check_source('#include <omp.h>\n')
+        candidate_policy.check_source('#include <omp.h>\n', allow_openmp=True)
+
+    def test_spawn_process_record_contains_only_thread_environment(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with mock.patch.dict(os.environ, {'CORE_FORGE_SECRET_TEST': 'hidden'}, clear=False):
+                kernelbench_cpu.spawn([sys.executable, '-c', 'pass'], Path(directory) / 'child', 2, None,
+                                      threads=2, cores='0,2', numa_placement='auto')
+            record = json.loads((Path(directory) / 'child' / 'process.json').read_text())
+        self.assertNotIn('CORE_FORGE_SECRET_TEST', record['thread_env'])
+        self.assertEqual(record['thread_env']['OMP_NUM_THREADS'], '2')
+        self.assertNotIn('CORE_FORGE_SECRET_TEST', record)
 
     def test_smt_siblings_are_rejected_unless_allowed(self):
         with mock.patch.object(multicore_gates, "physical_core_key", side_effect=lambda cpu: (cpu // 2,)):
@@ -47,10 +65,21 @@ class MulticoreHarnessTests(unittest.TestCase):
              mock.patch.object(kernelbench_cpu.tasks, "digest", return_value="same"):
             result = kernelbench_cpu.concurrency_gate(
                 case, "/tmp/coreforge-gate", "driver", "library", "160,162,164,166",
-                4, 1.0, 1024, .01, "auto", {2})
+                4, 1.0, 1024, .01, "auto", {2}, clean_outputs=True)
         self.assertTrue(result["repeat_consistent"])
         self.assertEqual(native.call_count, 3)
         self.assertEqual(native.call_args_list[-1].args[10], 2)
+
+    def test_concurrency_gate_forwards_clean_outputs(self):
+        case = object()
+        with mock.patch.object(kernelbench_cpu, "native"), \
+             mock.patch.object(kernelbench_cpu, "compare") as compare, \
+             mock.patch.object(kernelbench_cpu.tasks, "load_case", return_value={"state": []}), \
+             mock.patch.object(kernelbench_cpu.tasks, "digest", return_value="same"):
+            kernelbench_cpu.concurrency_gate(
+                case, "/tmp/coreforge-gate-clean", "driver", "library", "160,162", 2,
+                1.0, 1024, .01, "auto", {2}, clean_outputs=True)
+        self.assertTrue(all(call.kwargs['clean'] for call in compare.call_args_list))
 
     def test_concurrency_gate_failure_is_reported(self):
         case = object()
@@ -72,6 +101,39 @@ class MulticoreHarnessTests(unittest.TestCase):
             ["driver", "reference"], {160, 162}, "local", {2}, numactl_path="/usr/bin/numactl")
         self.assertTrue(wrapped)
         self.assertEqual(command[:3], ["/usr/bin/numactl", "--physcpubind=160,162", "--membind=2"])
+
+    def test_node_meminfo_counts_clean_file_pages_and_fallback_fields(self):
+        text = """Node 2 MemFree:       102400 kB
+Node 2 FilePages:     512000 kB
+Node 2 Dirty:          10240 kB
+Node 2 Writeback:       2048 kB
+Node 3 MemFree:       102400 kB
+Node 3 Inactive(file): 256000 kB
+Node 3 Active(file):   128000 kB
+"""
+        available = multicore_gates.parse_node_meminfo(text)
+        self.assertEqual(available[2], (102400 + 512000 - 10240 - 2048) // 1024)
+        self.assertEqual(available[3], (102400 + 256000 + 128000) // 1024)
+        with self.assertRaises(multicore_gates.EnvironmentNoisyError):
+            multicore_gates.check_env_hygiene(
+                {160}, {2}, sample_fn=lambda cpus, interval: {
+                    'per_cpu': {'160': .95}, 'min_idle': .95, 'mean_idle': .95},
+                memory_fn=lambda nodes: ({2: 9000}, {2: 4095}))
+
+    def test_failure_stage_preserves_concurrency_race(self):
+        exc = kernelbench_cpu.harness.StageError('concurrency_race', 'race')
+        stage, original = kernelbench_cpu.failure_stage(exc, 'correctness', 10)
+        self.assertEqual((stage, original), ('concurrency_race', 'concurrency_race'))
+
+    def test_compile_stage_accepts_threads_and_boolean_optional_flag(self):
+        with tempfile.TemporaryDirectory() as directory, \
+             mock.patch.object(kernelbench_cpu, 'profile', return_value={'profile_id': 'test'}), \
+             mock.patch.object(kernelbench_cpu, 'compile_candidate', return_value=Path(directory) / 'candidate.so') as compile_candidate:
+            kernelbench_cpu.main([
+                '--kernelbench-problem', '1', '--stage', 'compile', '--threads', '2',
+                '--no-check-env-hygiene', '--candidate', str(Path(directory) / 'candidate.cpp'),
+                '--output-dir', directory])
+        self.assertEqual(compile_candidate.call_args.kwargs['threads'], 2)
 
 
 if __name__ == "__main__":

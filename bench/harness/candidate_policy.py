@@ -118,13 +118,14 @@ def model_contract():
         ],
     }
 
-def check_source(source):
+def check_source(source, *, allow_openmp=False):
     # Remove comments before inspecting directives. This is a source boundary check,
     # not a semantic proof that an implementation was authored independently.
     clean=re.sub(r'/\*.*?\*/|//[^\n]*','',source,flags=re.S)
     for directive,item in re.findall(r'^\s*#\s*(include|include_next|import)\s+([^\n]+)',clean,re.M):
         match=re.fullmatch(r'<([^>]+)>\s*',item)
-        if directive != 'include' or not match or match[1] not in HEADERS:
+        allowed_header = match and (match[1] in HEADERS or (allow_openmp and match[1] == 'omp.h'))
+        if directive != 'include' or not allowed_header:
             raise ValueError('handwritten candidate policy: external/unsupported include '+item[:160])
     if re.search(r'\b(?:' + '|'.join(map(re.escape, FORBIDDEN_CALLS)) + r')\s*\(',clean):
         raise ValueError('handwritten candidate policy: dynamic loading or external execution forbidden')
