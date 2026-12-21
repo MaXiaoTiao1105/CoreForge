@@ -129,11 +129,13 @@ def check_source(source):
     if re.search(r'\b(?:' + '|'.join(map(re.escape, FORBIDDEN_CALLS)) + r')\s*\(',clean):
         raise ValueError('handwritten candidate policy: dynamic loading or external execution forbidden')
 
-def check_symbols(stdout):
+def check_symbols(stdout, *, allow_openmp=False):
+    """Reject unexpected undefined symbols, optionally allowing GCC OpenMP runtime."""
     for line in stdout.splitlines():
         if not line.strip():continue
         symbol=line.split()[-1].split('@',1)[0]
         # C++ standard-library runtime, allocator and exception support only.
         standard=symbol.startswith(CPP_RUNTIME_PREFIXES)
-        if symbol not in SYMBOLS and not standard:
+        openmp = allow_openmp and (symbol.startswith('GOMP_') or symbol.startswith('omp_'))
+        if symbol not in SYMBOLS and not standard and not openmp:
             raise ValueError('handwritten candidate policy: external symbol not allowed: '+symbol)

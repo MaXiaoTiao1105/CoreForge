@@ -73,12 +73,14 @@ static void save(const std::string& path,const at::Tensor& t) {
 }
 int main(int argc,char** argv) {
     try {
-        if(argc!=7) throw std::runtime_error("expected side mode case output library target_seconds");
+        if(argc!=7&&argc!=8) throw std::runtime_error("expected side mode case output library target_seconds [threads]");
         const std::string side=argv[1],mode=argv[2],root=argv[3],outdir=argv[4];
         const double target=std::stod(argv[6]);
+        const int threads=argc==8?std::stoi(argv[7]):1;
+        if(threads<1) throw std::runtime_error("threads must be positive");
         if((side!="reference"&&side!="candidate")||(mode!="correct"&&mode!="probe"&&mode!="sample"&&mode!="profile")||!std::isfinite(target)||target<=0)
             throw std::runtime_error("invalid side/mode/target");
-        at::set_num_threads(1);at::set_num_interop_threads(1);c10::InferenceMode guard(true);
+        at::set_num_threads(threads);at::set_num_interop_threads(1);c10::InferenceMode guard(true);
         std::ifstream manifest(root+"/native.txt"); std::string magic;manifest>>magic;
         size_t ni,ns,nv,na;manifest>>ni>>ns>>nv>>na;
         if(!manifest||magic!="CFKB1"||ni>16||ns>64||nv>256||na>32) throw std::runtime_error("invalid manifest header");
@@ -158,8 +160,8 @@ int main(int argc,char** argv) {
         for(const char* name:{"openblas_get_num_threads","openblas_get_num_threads64_"}) {
             auto query=reinterpret_cast<int(*)()>(dlsym(RTLD_DEFAULT,name));if(query){blas=query();break;}
         }
-        if(at::get_num_threads()!=1||at::get_num_interop_threads()!=1||(blas!=-1&&blas!=1)) throw std::runtime_error("runtime thread mismatch");
-        std::cout<<"KB_RUNTIME threads=1 interop=1 blas="<<blas<<" readonly=mmap_protected state_reset=outside_timing\n";
+        if(at::get_num_threads()!=threads||at::get_num_interop_threads()!=1||(blas!=-1&&blas!=threads)) throw std::runtime_error("runtime thread mismatch");
+        std::cout<<"KB_RUNTIME threads="<<threads<<" interop=1 blas="<<blas<<" readonly=mmap_protected state_reset=outside_timing\n";
         if(library) dlclose(library);
     } catch(const std::exception& e) {std::cerr<<e.what()<<"\n";return 1;}
     return 0;
