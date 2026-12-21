@@ -1,8 +1,13 @@
 import unittest
+import json
+import tempfile
+from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from bench.kernelbench import ablation, topo_xray
 from bench.kernelbench.remote_harness import RemoteHarness
+from bench.kernelbench import kernelbench_workflow, kernelbench_tasks
 
 
 class TopoXrayTests(unittest.TestCase):
@@ -98,6 +103,75 @@ class TopoXrayTests(unittest.TestCase):
             captured = __import__('json').loads(run.call_args.kwargs['input'])
         self.assertEqual(captured["threads"], 16)
         self.assertEqual(captured["numa_placement"], "interleave")
+
+    def test_workflow_mock_projects_all_four_conditions_and_keeps_budget(self):
+        contract = kernelbench_tasks.contract(1)
+        budget_cores = list(range(480, 519)) + list(range(560, 599))
+        profile = {"status": "loaded", "profile": {"target": "armv8_sve_codex", "profile_id": "p",
+            "cpu": {"available_cpus": budget_cores, "numa": {"node6": "480-559", "node7": "560-639"}, "caches": []}}}
+        for mode in ("timing_only", "anchor_only", "diag_only", "full"):
+            with tempfile.TemporaryDirectory() as directory:
+                base = Path(directory) / "run"
+                (base / "start" / "candidate").mkdir(parents=True)
+                (base / "loop").mkdir()
+                source = 'extern "C" int coreforge_kernel(...) { return 0; }'
+                (base / "start" / "candidate" / "candidate.cpp").write_text(source)
+                (base / "start" / "results.json").write_text(json.dumps({"timing": {"candidate_median_ns": 300, "reference_median_ns": 400}}))
+                (base / "start" / "construction.json").write_text(json.dumps({
+                    "algorithm": {"family": "fixture", "route_id": "fixture", "reason": "fixture", "applicability": "fixture"},
+                    "task": contract["task"], "problem": 1, "source_sha256": "x", "workspace_bytes": 0,
+                    "search_rounds_consumed": 0}))
+                calls = []
+                round_no = {"n": 0}
+                def provider(request):
+                    calls.append(request)
+                    role = request["role"]
+                    if role == "Supervisor":
+                        return {"parent": "best", "action": "continue", "planner": "P1", "focus": "fixture", "diagnosis": "fixture"}
+                    if role == "P1":
+                        round_no["n"] += 1
+                        policy = {"active_threads": 16 if round_no["n"] == 1 else 78,
+                                  "numa_placement": "local", "schedule_hint": "static"} if mode == "full" else None
+                        value = {"status": "propose", "task": contract["task"], "planner": "P1",
+                                 "route": {"family": "fixture", "route_id": "fixture", "reason": "fixture", "applicability": "fixture"},
+                                 "focus": "fixture", "changes": ["fixture"], "reason": "fixture"}
+                        if policy: value["execution_policy"] = policy
+                        return value
+                    return {"status": "propose", "task": contract["task"], "language": "cpp", "source": source, "reason": "fixture"}
+                def result(*args, **kwargs):
+                    measured = 200 if round_no["n"] == 1 else 120
+                    return {"status": "passed", "candidate": {"source_sha256": f"candidate-{round_no['n']}",
+                            "binary_xray": {"status": "ok", "hot_loop_fmla_ratio": .5}},
+                            "timing": {"candidate_median_ns": measured, "reference_median_ns": 400,
+                                       "speedup": 400 / measured},
+                            "concurrency_gate": {"repeat_consistent": True, "alt_probe_ns": 240}}, None
+                args = SimpleNamespace(hw_profile=Path(directory) / "profile.json", cores=",".join(map(str, budget_cores)),
+                    threads=78, topo_mode=mode, numa_placement="local", allow_smt=False, round_budget=2,
+                    remote_harness=False, frozen_starts=None, hw_ceilings=None, opening_book=False,
+                    perf_feedback=True, roofline_guidance=True, supervisor_policy="adaptive", role_repair_limit=0,
+                    oracle_baseline=None, evaluation_seconds=1.0, timeout=1.0, memory_limit_mib=1,
+                    samples=3, target_seconds=.05, slowdown_allowance=1.0, execution_floor_seconds=.1,
+                    process_overhead_seconds=.1, clean_outputs=True, runs_root=Path(directory) / "runs")
+                args.hw_profile.write_text(json.dumps(profile))
+                with mock.patch.object(kernelbench_workflow.architector, "environment", return_value=(contract, profile, "g++", ["-std=c++17"], None, {"cpus": budget_cores})), \
+                     mock.patch.object(kernelbench_workflow.architector, "construct", return_value=base), \
+                     mock.patch.object(kernelbench_workflow, "_model_hardware", return_value={}), \
+                     mock.patch.object(kernelbench_workflow, "_evaluate_candidate", side_effect=result):
+                    kernelbench_workflow.run(1, args, provider, lambda *unused: base)
+                state = json.loads((base / "loop/state.json").read_text())
+                request_inputs = [item["input"] for item in calls]
+                if mode == "timing_only":
+                    self.assertTrue(all("topology_anchor" not in item and "topo_xray" not in item for item in request_inputs))
+                elif mode == "anchor_only":
+                    self.assertTrue(any("topology_anchor" in item for item in request_inputs))
+                    self.assertTrue(all("topo_xray" not in item for item in request_inputs))
+                else:
+                    self.assertTrue(any("topology_anchor" in item for item in request_inputs))
+                if mode == "full":
+                    self.assertEqual(state["budget_cores"], budget_cores)
+                    self.assertEqual(state["performance_history"][-1]["active_threads"], 78)
+                    self.assertEqual(state["best_absolute_candidate_ns"], 120)
+                self.assertGreater(state["economics"]["total_wall_clock_s"], 0)
 
 
 if __name__ == "__main__":

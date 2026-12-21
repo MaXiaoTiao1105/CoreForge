@@ -244,8 +244,9 @@ def _validate_execution_policy(value, state, hardware=None):
     if mode != "full":
         raise ValueError("execution_policy is only allowed in topo_mode=full")
     policy_data = policy.model_dump() if hasattr(policy, "model_dump") else policy
-    topo_xray.resolve_execution_policy(policy_data, sorted(harness.parse_cores(
-        state.get("budget_cores") or state.get("execution_config", {}).get("cores", ""))), hardware=hardware)
+    raw_cores = state.get("budget_cores") or state.get("execution_config", {}).get("cores", "")
+    cores = sorted(raw_cores) if isinstance(raw_cores, list) else sorted(harness.parse_cores(raw_cores))
+    topo_xray.resolve_execution_policy(policy_data, cores, hardware=hardware)
 
 
 def _project_topo_request(request, state, role):
