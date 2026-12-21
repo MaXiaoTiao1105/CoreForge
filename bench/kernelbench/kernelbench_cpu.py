@@ -73,7 +73,11 @@ def spawn(command,directory,timeout,memory_bytes,cores=None,*,threads=1,numa_pla
         wrapped,used_numactl=multicore_gates.numactl_command(list(map(str,command)),selected,numa_placement,nodes)
     else:
         wrapped,used_numactl=list(map(str,command)),False
-    start=time.monotonic();record=dict(command=wrapped,timeout_seconds=timeout,memory_limit_bytes=memory_bytes,cpus=sorted(selected) if selected else None,threads=threads,thread_env=merged_env if threads>1 else harness.THREAD_ENV,numa_placement=numa_placement,numactl=used_numactl)
+    start=time.monotonic();record=dict(command=wrapped,timeout_seconds=timeout,memory_limit_bytes=memory_bytes,
+        cpus=sorted(selected) if selected else None,threads=threads,
+        thread_env=merged_env if threads>1 else harness.THREAD_ENV,numa_placement=numa_placement,
+        numactl=used_numactl,
+        numactl_status=('wrapped' if used_numactl else ('sched_setaffinity_only' if threads>1 else 'legacy')))
     child=subprocess.Popen(record['command'],stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,
                            env=merged_env,preexec_fn=limits,start_new_session=True,cwd=ROOT)
     try:
