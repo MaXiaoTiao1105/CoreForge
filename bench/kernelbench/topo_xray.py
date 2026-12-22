@@ -133,6 +133,8 @@ def summarize_topo_xray(result, source, *, budget_threads, active_threads, ancho
     result = result or {}
     audit = audit_parallel_source(source, active_threads=active_threads)
     gate = result.get("concurrency_gate") or {}
+    failure = result.get("failure") or {}
+    failure_stage = failure.get("stage")
     binary = (result.get("candidate", {}) or {}).get("binary_xray") or result.get("binary_xray") or {}
     candidate_ns = result.get("candidate_median_ns") or result.get("timing", {}).get("candidate_median_ns")
     alt_ns = gate.get("alt_probe_ns") or result.get("alt_probe_ns")
@@ -144,8 +146,11 @@ def summarize_topo_xray(result, source, *, budget_threads, active_threads, ancho
     roofline = metrics.get("roofline_gap", {}) or {}
     bandwidth_bound = family in {"activation", "elementwise", "normalization", "memory"} \
         or roofline.get("limiting_regime") == "memory" or roofline.get("regime") == "memory"
-    if gate and gate.get("repeat_consistent") is False:
+    if gate and gate.get("repeat_consistent") is False or failure_stage == "concurrency_race":
         diagnosis = "concurrency_race"
+    elif result.get("status") == "failed" or failure:
+        diagnosis = {"compile": "compile_failed", "correctness": "correctness_failed"}.get(
+            failure_stage, "eval_failed")
     elif not audit["has_omp_parallel"] and active_threads > 1:
         diagnosis = "missing_parallelism"
     elif (binary.get("status") == "ok" or ("candidate" not in result and "binary_xray" in result)) \

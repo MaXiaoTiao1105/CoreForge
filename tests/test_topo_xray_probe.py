@@ -69,6 +69,12 @@ class TopoXrayTests(unittest.TestCase):
             {}, "#pragma omp parallel\n#pragma omp atomic", budget_threads=16, active_threads=16,
             anchor={})["bottleneck_diagnosis"], "atomic_contention")
 
+    def test_failed_candidate_diagnosis_never_reports_ok(self):
+        self.assertEqual(topo_xray.summarize_topo_xray(
+            {"status": "failed", "failure": {"stage": "compile", "reason": "symbol gate"}},
+            "#pragma omp parallel", budget_threads=16, active_threads=16,
+            anchor={})["bottleneck_diagnosis"], "compile_failed")
+
     def test_condition_visibility_projection(self):
         for mode, anchor_visible, xray_visible in (
                 ("timing_only", False, False), ("anchor_only", True, False),

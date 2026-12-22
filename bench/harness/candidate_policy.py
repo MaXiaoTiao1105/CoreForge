@@ -13,7 +13,7 @@ SYMBOLS = set("_ITM_deregisterTMCloneTable _ITM_registerTMCloneTable __gmon_star
 MATH = set("exp exp2 expm1 log log2 log10 log1p pow sqrt cbrt fabs fmax fmin fma floor ceil trunc round nearbyint rint ldexp scalbn frexp modf copysign nextafter hypot erf erfc sin cos tan asin acos atan atan2 sinh cosh tanh fmod remainder remquo".split())
 SYMBOLS.update(name+suffix for name in MATH for suffix in ('','f','l'))
 FORBIDDEN_CALLS = ('dlopen', 'dlmopen', 'dlsym', 'system', 'popen', 'execve', 'syscall')
-CPP_RUNTIME_PREFIXES = ('_ZSt','_ZNSt','_ZNKSt','_ZNS','_ZNKS','__cxa_','_Znw','_Zna','_Zdl','_Zda')
+CPP_RUNTIME_PREFIXES = ('_ZSt','_ZNSt','_ZNKSt','_ZNS','_ZNKS','__cxa_','__gxx_personality_','_Znw','_Zna','_Zdl','_Zda')
 
 # Look for explicit dependencies in role proposals. Library names in comparisons,
 # exclusions, or names such as BLAS-style blocking do not establish a dependency.

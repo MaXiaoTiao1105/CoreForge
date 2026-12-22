@@ -28,6 +28,12 @@ class MulticoreHarnessTests(unittest.TestCase):
             candidate_policy.check_source('#include <omp.h>\n')
         candidate_policy.check_source('#include <omp.h>\n', allow_openmp=True)
 
+    def test_gxx_personality_is_allowed_but_blas_is_not(self):
+        candidate_policy.check_symbols('                 U __gxx_personality_v0\n', allow_openmp=True)
+        candidate_policy.check_symbols('                 U __gxx_personality_v0@CXXABI_1.3\n', allow_openmp=True)
+        with self.assertRaises(ValueError):
+            candidate_policy.check_symbols('                 U cblas_sgemm\n', allow_openmp=True)
+
     def test_spawn_process_record_contains_only_thread_environment(self):
         with tempfile.TemporaryDirectory() as directory:
             with mock.patch.dict(os.environ, {'CORE_FORGE_SECRET_TEST': 'hidden'}, clear=False):
