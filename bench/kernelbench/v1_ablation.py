@@ -21,6 +21,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--supervisor-policy", choices=("adaptive", "fixed"), default="adaptive")
     parser.add_argument("--frozen-starts", type=Path)
     parser.add_argument("--driver-cache", type=Path)
+    parser.add_argument("--workflow-mode", choices=("coreforge", "single-agent"), default="coreforge")
 
 
 def config(args) -> dict:
@@ -35,6 +36,7 @@ def config(args) -> dict:
         "supervisor_policy": getattr(args, "supervisor_policy", "adaptive"),
         "frozen_starts_sha256": frozen_hash,
         "driver_cache": str(getattr(args, "driver_cache", None)) if getattr(args, "driver_cache", None) else None,
+        "workflow_mode": getattr(args, "workflow_mode", "coreforge"),
     }
 
 
@@ -55,7 +57,8 @@ def model_request(request: dict, args) -> dict:
             "\nThis ablation does not provide hardware performance counters. "
             "Do not invent PMU values or comparisons."
         )
-    if not bool(getattr(args, "route_switch", True)):
+    if (not bool(getattr(args, "route_switch", True))
+            and result.get("role") == "Supervisor"):
         result["system"] = result.get("system", "") + (
             "\nThis ablation forbids route switching. Keep the bound start route and choose action=continue."
         )
@@ -70,6 +73,11 @@ def model_request(request: dict, args) -> dict:
 
 def fixed_planner(round_number: int) -> str:
     return "P1" if round_number % 2 == 1 else "P2"
+
+
+def fixed_focus(planner: str) -> str:
+    return ("Optimize computation within the bound route." if planner == "P1"
+            else "Optimize memory access and layout within the bound route.")
 
 
 def _items(manifest):

@@ -688,28 +688,41 @@ def _run_loop(problem, args, provider, reserve_run, environment, contract, base,
     while state["round"] < state["budget"]:
         session = KernelBenchProviderSession(provider, journal, state["round"] + 1, controls=args)
         parent_source_sha256 = state.get("best_source_sha256")
-        def check_supervisor(value):
-            if value.parent not in ("start", "best"):
-                raise ValueError("Supervisor parent must be start or best")
-            if not getattr(args, "route_switch", True) and value.action == "switch":
-                raise ValueError("route-switch ablation forbids action=switch")
-            if state.get("must_switch_route") and value.action != "switch":
-                raise ValueError("Supervisor must switch route after two rounds without improvement")
-            if value.action == "switch":
-                if value.planner is not None or value.focus is not None or value.route is not None:
-                    raise ValueError("switch Supervisor decision must defer planner and route to P3")
-            else:
-                if value.planner is None or not value.focus:
-                    raise ValueError("continue Supervisor decision must include planner and focus")
-                if value.route is not None and any(
-                    getattr(value.route, key) != state["route"][key] for key in ("family", "route_id")
-                ):
-                    raise ValueError("continue must retain the bound route; use switch and P3 to change it")
-        decision, dmeta, draw = session.call(
-            "Supervisor", supervisor_request(contract, architector._hardware(environment), state),
-            SupervisorDecision, check=check_supervisor)
-        if getattr(args, "supervisor_policy", "adaptive") == "fixed" and decision.action == "continue":
-            decision = decision.model_copy(update={"planner": v1_ablation.fixed_planner(state["round"] + 1)})
+        fixed_policy = getattr(args, "supervisor_policy", "adaptive") == "fixed"
+        if fixed_policy:
+            planner = v1_ablation.fixed_planner(state["round"] + 1)
+            focus = v1_ablation.fixed_focus(planner)
+            must_switch = bool(state.get("must_switch_route")) and bool(getattr(args, "route_switch", True))
+            decision = SupervisorDecision(
+                parent="best", action="switch" if must_switch else "continue",
+                planner=None if must_switch else planner, focus=None if must_switch else focus,
+                route=None if must_switch else architector.Route.model_validate(state["route"]),
+                diagnosis="Deterministic fixed supervisor policy")
+            dmeta = None
+            draw = None
+        else:
+            def check_supervisor(value):
+                if value.parent not in ("start", "best"):
+                    raise ValueError("Supervisor parent must be start or best")
+                if not getattr(args, "route_switch", True) and value.action == "switch":
+                    raise ValueError("route-switch ablation forbids action=switch")
+                if state.get("must_switch_route") and value.action != "switch":
+                    raise ValueError("Supervisor must switch route after two rounds without improvement")
+                if value.action == "switch":
+                    if value.planner is not None or value.focus is not None or value.route is not None:
+                        raise ValueError("switch Supervisor decision must defer planner and route to P3")
+                else:
+                    if value.planner is None or not value.focus:
+                        raise ValueError("continue Supervisor decision must include planner and focus")
+                    if value.route is not None and any(
+                        getattr(value.route, key) != state["route"][key] for key in ("family", "route_id")
+                    ):
+                        raise ValueError("continue must retain the bound route; use switch and P3 to change it")
+            decision, dmeta, draw = session.call(
+                "Supervisor", supervisor_request(contract, architector._hardware(environment), state),
+                SupervisorDecision, check=check_supervisor)
+            if getattr(args, "supervisor_policy", "adaptive") == "fixed" and decision.action == "continue":
+                decision = decision.model_copy(update={"planner": v1_ablation.fixed_planner(state["round"] + 1)})
         route = decision.route or architector.Route.model_validate(state["route"])
         route_meta = None
         if decision.action == "switch":
@@ -718,14 +731,16 @@ def _run_loop(problem, args, provider, reserve_run, environment, contract, base,
                 architector.Route,
                 check=lambda value: (_ for _ in ()).throw(ValueError("P3 switch must select a different route"))
                 if value.route_id == state["route"]["route_id"] else None)
-            dispatch, dispatch_meta, _ = session.call(
-                "Supervisor", dispatch_request(contract, architector._hardware(environment), state, decision, route),
-                SupervisorDispatch, artifact_role="SupervisorDispatch")
-            planner, focus = dispatch.planner, dispatch.focus
-            if getattr(args, "supervisor_policy", "adaptive") == "fixed":
-                planner = v1_ablation.fixed_planner(state["round"] + 1)
+            if fixed_policy:
+                planner, focus = v1_ablation.fixed_planner(state["round"] + 1), v1_ablation.fixed_focus(v1_ablation.fixed_planner(state["round"] + 1))
+                dispatch_meta = None
+            else:
+                dispatch, dispatch_meta, _ = session.call(
+                    "Supervisor", dispatch_request(contract, architector._hardware(environment), state, decision, route),
+                    SupervisorDispatch, artifact_role="SupervisorDispatch")
+                planner, focus = dispatch.planner, dispatch.focus
         else:
-            planner, focus = decision.planner, decision.focus
+            planner, focus = (v1_ablation.fixed_planner(state["round"] + 1), v1_ablation.fixed_focus(v1_ablation.fixed_planner(state["round"] + 1))) if fixed_policy else (decision.planner, decision.focus)
             dispatch_meta = None
         round_decision = decision.model_copy(update={"planner": planner, "focus": focus, "route": route})
         def check_plan(value):

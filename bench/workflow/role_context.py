@@ -368,6 +368,8 @@ class OpenAIResponses:
             except Exception as exc:
                 last_exc = exc
                 status = getattr(exc, "status_code", None)
+                if status is None:
+                    status = getattr(getattr(exc, "response", None), "status_code", None)
                 transient_status = status in {408, 409, 429, 500, 502, 503, 504}
                 transient_error = isinstance(exc, (TimeoutError, ConnectionError, OSError)) or \
                     any(token in type(exc).__name__.lower() for token in ("timeout", "connection", "transport"))

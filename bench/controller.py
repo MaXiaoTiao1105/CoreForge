@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if not __package__:
     sys.path.insert(0, str(ROOT))
 
-from bench.kernelbench import kernelbench_tasks as tasks, kernelbench_workflow, v1_ablation
+from bench.kernelbench import kernelbench_tasks as tasks, kernelbench_workflow, single_agent_baseline, v1_ablation
 from bench.kernelbench.remote_harness import RemoteHarness, RemoteHarnessError
 from bench.run_task import reserve_run
 from bench.workflow.role_context import OpenAIResponses, ProviderCallError
@@ -162,7 +162,9 @@ def run_batch(args, provider):
             save()
             provider_failed = False
             try:
-                run_dir = kernelbench_workflow.run(problem, args, call, reserve_run)
+                run_dir = (single_agent_baseline.run(problem, args, call, reserve_run)
+                           if args.workflow_mode == "single-agent"
+                           else kernelbench_workflow.run(problem, args, call, reserve_run))
                 checkpoint = json.loads((run_dir / "loop" / "state.json").read_text())
                 if checkpoint["round"] != args.round_budget:
                     raise ValueError("workflow stopped before its round budget")
