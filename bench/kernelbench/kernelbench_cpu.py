@@ -35,6 +35,15 @@ def save(path,value):
     tmp.write_text(json.dumps(value,indent=2,allow_nan=False)+'\n');tmp.replace(path)
 
 
+def _hot_loop_fmla_ratio(aggregate):
+    instructions = aggregate.get('hot_loop_instructions', 0)
+    compute_instructions = aggregate.get('compute_loop_instructions', 0)
+    fmla = aggregate.get('hot_loop_fmla', 0)
+    if fmla > 0 and compute_instructions > 0:
+        return round(fmla / compute_instructions, 3)
+    return round(fmla / instructions, 3) if instructions > 0 else None
+
+
 def profile(path,cores):
     data=harness.load_profile(Path(path).resolve())
     raw=data.get('profile',{});snapshot=dict(raw);identity=snapshot.pop('profile_id',None)
@@ -152,13 +161,12 @@ def compile_candidate(problem,source,directory,hardware,timeout,memory_bytes,tim
             p_spills = aggregate.get('hot_loop_p_spills')
             v_spills = aggregate.get('hot_loop_v_spills', [])
             if all(isinstance(spills, list) for spills in (z_spills, p_spills, v_spills)):
-                instructions = aggregate.get('hot_loop_instructions', 0)
                 fmla = aggregate.get('hot_loop_fmla')
                 audit_summary = {
                     'status': 'ok',
                     'hot_loop_fmla': fmla,
-                    'hot_loop_instructions': instructions,
-                    'hot_loop_fmla_ratio': round(fmla / instructions, 3) if instructions > 0 else None,
+                    'hot_loop_instructions': aggregate.get('hot_loop_instructions', 0),
+                    'hot_loop_fmla_ratio': _hot_loop_fmla_ratio(aggregate),
                     'hot_loop_gather_scatter': aggregate.get('hot_loop_gather_scatter', 0),
                     'hot_loop_scalar_calls': aggregate.get('hot_loop_scalar_calls', 0),
                     'hot_loop_spills': len(z_spills) + len(p_spills) + len(v_spills),

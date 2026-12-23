@@ -28,6 +28,11 @@ _DEST_RE = re.compile(r"^\s*(x\d+|sp|x29)\s*,\s*(x\d+|sp|x29)\b", re.I)
 _REGISTER_RE = re.compile(r"\b([zpqvd])(\d+)\b(?:\.[a-z0-9]+-v(\d+)\b)?", re.I)
 _VECTOR_MEMORY = {"str", "ldr", "stur", "ldur", "stp", "ldp", "st1", "ld1"}
 _FMA = {"fmla", "fmls", "fmadd", "fmla.s"}
+_NON_MATH_RUNTIME_CALLS = {
+    "memcpy", "memmove", "memset", "malloc", "calloc", "realloc", "free",
+    "posix_memalign", "aligned_alloc", "__memcpy_chk", "__memset_chk",
+    "__memmove_chk", "_Znwm", "_Znam", "_ZdlPv", "_ZdaPv",
+}
 _NEON_BODY = {"ldr", "ldur", "ldp", "ld1", "mov", "dup", "ins", "orr"}
 _ABI_REGISTERS = {"z": range(8, 16), "p": range(4, 16), "v": range(8, 16)}
 
@@ -152,6 +157,7 @@ def _function_record(function: Function) -> dict[str, Any]:
         "hot_loop_located": bool(inner_ranges),
         "hot_loop_ranges": [[hex(start), hex(end)] for start, end in inner_ranges],
         "hot_loop_instructions": 0,
+        "compute_loop_instructions": 0,
         "hot_loop_gather_scatter": 0,
         "hot_loop_scalar_calls": 0,
         "hot_loop_call_targets": [],
@@ -181,15 +187,17 @@ def _function_record(function: Function) -> dict[str, Any]:
                     and not mnemonic.startswith("ld1r")
                     and _VECTOR_ADDRESS_RE.search(instruction.operands)):
                 counts["hot_loop_gather_scatter"] += 1
-            if mnemonic in {"bl", "blr"}:
-                counts["hot_loop_scalar_calls"] += 1
-            targets = counts["hot_loop_call_targets"]
-            if mnemonic == "bl" and len(targets) < 4:
+            skip_runtime_call = False
+            if mnemonic == "bl":
                 match = _CALL_SYMBOL_RE.search(instruction.operands)
-                if match:
-                    symbol = match.group(1).removesuffix("@plt")
-                    if symbol not in targets:
+                symbol = match.group(1).removesuffix("@plt") if match else None
+                skip_runtime_call = symbol in _NON_MATH_RUNTIME_CALLS
+                if not skip_runtime_call:
+                    targets = counts["hot_loop_call_targets"]
+                    if symbol and len(targets) < 4 and symbol not in targets:
                         targets.append(symbol)
+            if mnemonic in {"bl", "blr"} and not skip_runtime_call:
+                counts["hot_loop_scalar_calls"] += 1
         if hot and mnemonic in _FMA:
             counts["hot_loop_fmla"] += 1
         if hot and mnemonic == "ld1rw":
@@ -217,6 +225,11 @@ def _function_record(function: Function) -> dict[str, Any]:
                     counts[f"hot_loop_{kind}_spills"].append(entry)
                 else:
                     off_loop_accesses.append((instruction.address, kind, number, entry))
+    for start, end in inner_ranges:
+        loop_instructions = [instruction for instruction in function.instructions
+                             if start <= instruction.address <= end]
+        if any(instruction.mnemonic in _FMA for instruction in loop_instructions):
+            counts["compute_loop_instructions"] += len(loop_instructions)
     first_body = min(body_addresses, default=None)
     last_body = max(body_addresses, default=None)
     for address, kind, number, entry in off_loop_accesses:
@@ -242,6 +255,7 @@ def _aggregate(records: list[dict[str, Any]]) -> dict[str, Any]:
         "unknown_p_stack_accesses": flatten("unknown_p_stack_accesses"),
         "unknown_v_stack_accesses": flatten("unknown_v_stack_accesses"),
         "hot_loop_instructions": sum(record["hot_loop_instructions"] for record in records),
+        "compute_loop_instructions": sum(record["compute_loop_instructions"] for record in records),
         "hot_loop_gather_scatter": sum(record["hot_loop_gather_scatter"] for record in records),
         "hot_loop_scalar_calls": sum(record["hot_loop_scalar_calls"] for record in records),
         "hot_loop_call_targets": list(dict.fromkeys(

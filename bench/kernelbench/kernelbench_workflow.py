@@ -581,13 +581,21 @@ def _route_progress(state, *, route_changed, performance, diagnostic):
 
     streak = (0 if route_changed else state.get("no_improvement_streak", 0)) + 1
     measured_stalls = 0 if route_changed else state.get("measured_stall_count", 0)
+    prev_diag = None if route_changed else state.get("last_round_diagnosis")
     failure = diagnostic.get("failure") or {}
     xray = diagnostic.get("binary_xray") or {}
     timing = diagnostic.get("timing_comparison") or {}
     if failure.get("stage") == "compile":
         diagnosis = "compile_failed"
     elif xray.get("status") == "ok" and (xray.get("hot_loop_spills") or 0) > 0:
-        diagnosis = "hot_loop_spills"
+        if prev_diag != "hot_loop_spills" and measured_stalls == 0:
+            diagnosis = "hot_loop_spills"
+        elif performance == "not_faster" and timing.get("status") == "comparable":
+            diagnosis = "measured_stall"
+            measured_stalls = (max(measured_stalls + 1, MEASURED_STALL_LIMIT)
+                               if prev_diag == "hot_loop_spills" else measured_stalls + 1)
+        else:
+            diagnosis = "hot_loop_spills"
     elif performance == "not_faster" and timing.get("status") == "comparable":
         diagnosis = "measured_stall"
         measured_stalls += 1

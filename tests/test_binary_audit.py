@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from bench.kernelbench import kernelbench_cpu
 from bench.workflow import binary_audit
 
 
@@ -149,6 +150,27 @@ class BinaryAuditTests(unittest.TestCase):
             self.assertEqual([e["address"] for e in counts["hot_loop_z_spills"]], ["0x1020"])
             self.assertEqual([e["address"] for e in counts["abi_z_saves"]], ["0x1004", "0x1044"])
             self.assertEqual([e["address"] for e in counts["unknown_z_stack_accesses"]], ["0x1028"])
+
+    def test_runtime_calls_are_excluded_and_compute_loop_ratio_uses_fma_loop(self):
+        result = self._audit(text="""
+1000 <coreforge_kernel>:
+    1000: bl 900 <memcpy@plt>
+    1004: bl 904 <free@plt>
+    1008: add x1, x1, #16
+    100c: b.ne 1000 <coreforge_kernel>
+    1010: fmla z0.s, p0/m, z1.s, z2.s
+    1014: add x2, x2, #16
+    1018: b.ne 1010 <coreforge_kernel+0x10>
+    101c: ret
+""")
+        self.assertEqual(result["status"], "ok")
+        aggregate = result["aggregate"]
+        self.assertEqual(aggregate["hot_loop_scalar_calls"], 0)
+        self.assertEqual(aggregate["hot_loop_call_targets"], [])
+        self.assertEqual(aggregate["hot_loop_fmla"], 1)
+        self.assertEqual(aggregate["hot_loop_instructions"], 7)
+        self.assertEqual(aggregate["compute_loop_instructions"], 3)
+        self.assertEqual(kernelbench_cpu._hot_loop_fmla_ratio(aggregate), 0.333)
 
     def test_innermost_ranges_deduplicate_and_keep_partially_overlapping_loops(self):
         ranges = [(4, 20), (4, 12), (4, 12), (8, 16), (24, 36), (28, 36)]

@@ -357,6 +357,24 @@ class AblationTests(unittest.TestCase):
         self.assertEqual(planner_inputs[1]["route_control"]["last_round_diagnosis"], "compile_failed")
         self.assertEqual(planner_inputs[2]["route_control"]["last_round_diagnosis"], "hot_loop_spills")
 
+    def test_repeated_spills_trigger_measured_stall_route_switch(self):
+        diagnostic = {"binary_xray": {"status": "ok", "hot_loop_spills": 2},
+                      "timing_comparison": {"status": "comparable"}}
+        state = {"no_improvement_streak": 0, "measured_stall_count": 0,
+                 "last_round_diagnosis": None}
+        first = workflow._route_progress(state, route_changed=False,
+                                         performance="not_faster", diagnostic=diagnostic)
+        self.assertEqual(first["last_round_diagnosis"], "hot_loop_spills")
+        self.assertEqual(first["measured_stall_count"], 0)
+        self.assertFalse(first["must_switch_route"])
+        second_state = {**state, **first}
+        second = workflow._route_progress(second_state, route_changed=False,
+                                          performance="not_faster", diagnostic=diagnostic)
+        self.assertEqual(second["last_round_diagnosis"], "measured_stall")
+        self.assertEqual(second["measured_stall_count"], workflow.MEASURED_STALL_LIMIT)
+        self.assertEqual(second["switch_trigger"], "measured_stall_limit")
+        self.assertTrue(second["must_switch_route"])
+
     def test_candidate_repair_keeps_the_plan_and_uses_the_same_feedback_mask(self):
         normal = self.fixture.ssh
         failed = []
