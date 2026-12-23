@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from typing import Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from bench.kernelbench import kernelbench_architector as architector
 from bench.kernelbench import kernelbench_tasks as tasks
@@ -23,13 +23,23 @@ class SingleAgentOutput(BaseModel):
     source: Optional[str] = None
     rationale: str = Field(min_length=1)
 
+    @model_validator(mode="after")
+    def require_source_for_proposal(self):
+        if self.status == "propose" and not isinstance(self.source, str):
+            raise ValueError("SingleAgent propose output requires a non-empty source string")
+        if self.status == "propose" and not self.source.strip():
+            raise ValueError("SingleAgent propose output requires a non-empty source string")
+        return self
+
 
 def request(contract, hardware, state, args):
+    schema = SingleAgentOutput.model_json_schema()
+    schema["properties"]["task"]["enum"] = [contract["task"]]
     return {"role": "SingleAgent", "system": """You are the single-agent KernelBench optimizer. Return one complete handwritten C11 or C++17 source for the exact typed ABI task. Preserve every input, state buffer, output, dtype, shape and tolerance. Use the current best source and compact prior diagnostics to make one concrete optimization. Do not use external optimized libraries, PyTorch, dynamic loading or subprocesses. Return JSON only and keep task exactly equal to the supplied task identifier.""", "input": {
         "task": contract, "hardware": hardware, "workflow_state": workflow.workflow_state_view(state, "SingleAgent"),
         "round": state["round"] + 1, "round_budget": state["budget"], "parent_source": state["best_source_text"],
         "diagnostic_feedback": workflow.diagnostic_feedback(state), "candidate_constraints": "handwritten C11/C++17 only",
-    }, "output_schema": SingleAgentOutput.model_json_schema()}
+    }, "output_schema": schema}
 
 
 def repair_request(contract, hardware, state, failed_source, failure):

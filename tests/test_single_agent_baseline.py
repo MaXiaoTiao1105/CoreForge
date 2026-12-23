@@ -41,6 +41,15 @@ class SingleAgentBaselineTests(unittest.TestCase):
             "algorithm": {"family": "fixture", "route_id": "fixture", "reason": "fixture", "applicability": "fixture"}}))
         return source, manifest, base
 
+    def test_task_schema_locked_and_empty_source_rejected(self):
+        state = {"round": 0, "budget": 1, "best_source_text": "source", "history": [], "diagnostics": {}}
+        request = single_agent_baseline.request({"task": "KERNELBENCH_L1_001", "problem": 1}, {"target": "fixture"}, state, SimpleNamespace())
+        self.assertEqual(request["output_schema"]["properties"]["task"]["enum"], ["KERNELBENCH_L1_001"])
+        with self.assertRaises(ValueError):
+            single_agent_baseline.SingleAgentOutput(task="KERNELBENCH_L1_001", status="propose", language="cpp", source=None, rationale="bad")
+        with self.assertRaises(ValueError):
+            single_agent_baseline.SingleAgentOutput(task="KERNELBENCH_L1_001", status="propose", language="cpp", source="  ", rationale="bad")
+
     def test_controller_workflow_mode(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp); profile = root / "profile.json"; profile.write_text(json.dumps({"target": "armv8_sve_codex", "profile_id": "x", "cpu": {"available_cpus": [80]}}))
