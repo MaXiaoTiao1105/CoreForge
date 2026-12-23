@@ -18,7 +18,7 @@ class RemoteHarness:
         self.ssh_host = ssh_host
         self.remote_root = Path(remote_root)
         target_root = self.remote_root / "runs" / "armv8_sve_codex"
-        self.driver_cache = driver_cache or str(target_root / "kernelbench_driver_cache")
+        self.driver_cache = str(driver_cache) if driver_cache is not None else str(target_root / "kernelbench_driver_cache")
         self.runs_root = Path(runs_root) if runs_root is not None else target_root
 
     def _invoke(self, problem, args, source, language, run_dir, evaluation_dir,

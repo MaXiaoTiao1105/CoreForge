@@ -126,7 +126,7 @@ def remote_environment(problem, profile_path, cores):
 
 
 def request(problem: int, environment, *, baseline=None, evaluation_seconds=None,
-            memory_limit_bytes=None, cores=None, opening_book_enabled=False):
+            memory_limit_bytes=None, cores=None, opening_book_enabled=True):
     contract = tasks.contract(problem)
     task, _, compiler, flags, _, context = environment
     payload = {
@@ -240,7 +240,7 @@ def construct(problem: int, environment, provider, args, reserve_run, evaluator=
                             evaluation_seconds=effective_args.evaluation_seconds,
                             memory_limit_bytes=effective_args.memory_limit_mib * 2**20,
                             cores=effective_args.cores,
-                            opening_book_enabled=getattr(args, "opening_book", False))
+                            opening_book_enabled=getattr(args, "opening_book", True))
     # Reserve a durable journal before the provider is called. Evaluation creates
     # its normal start/admission/loop below this first run; a repair gets a new run.
     journal_base = reserve_run(getattr(args, "runs_root", tasks.ROOT / "runs"), contract["task"])
@@ -318,7 +318,7 @@ def construct(problem: int, environment, provider, args, reserve_run, evaluator=
         "start_attempts": attempts,
         "attempt_journal": str(journal),
         "opening_book": {
-            "enabled": bool(getattr(args, "opening_book", False)),
+            "enabled": bool(getattr(args, "opening_book", True)),
             "catalog_id": request_value.get("input", {}).get("advisory_route_prior", {}).get("catalog_id"),
             "family": request_value.get("input", {}).get("advisory_route_prior", {}).get("family"),
         },

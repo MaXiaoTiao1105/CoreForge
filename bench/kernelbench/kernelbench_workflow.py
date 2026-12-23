@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from bench.kernelbench import kernelbench_architector as architector
 from bench.kernelbench import kernelbench_cpu
 from bench.kernelbench import kernelbench_tasks as tasks
+from bench.kernelbench import v1_ablation
 from bench.harness import perf_harness
 from bench.workflow import role_context
 from bench.harness import run_gemm as harness
@@ -64,8 +65,9 @@ def _text(response):
 class KernelBenchProviderSession:
     """Persist role calls and retry one failed stage without repeating its prefix."""
 
-    def __init__(self, provider, loop_dir, round_number, *, max_attempts=3):
+    def __init__(self, provider, loop_dir, round_number, *, max_attempts=3, controls=None):
         self.provider = provider
+        self.controls = controls
         self.base = Path(loop_dir) / f"requests_round_{round_number:02d}"
         self.base.mkdir(parents=True, exist_ok=True)
         self.max_attempts = max_attempts
@@ -112,6 +114,8 @@ class KernelBenchProviderSession:
 
     def call(self, role, request, model, *, artifact_role=None, check=None):
         artifact_role = artifact_role or role
+        if self.controls is not None:
+            request = v1_ablation.model_request(request, self.controls)
         while True:
             if self.attempt > 1 and not self.records:
                 self._reuse_prefix()
@@ -539,6 +543,50 @@ def _reserve(root, name):
     return out
 
 
+def _frozen_start(problem, args, contract, evaluator, reserve_run):
+    frozen = v1_ablation.load_frozen_start(args.frozen_starts, problem, contract)
+    source_text = frozen["source"].read_text()
+    if evaluator is not None:
+        base = evaluator.start(problem, args, reserve_run, source_text, frozen["language"])
+    else:
+        captured = {}
+        child_args = deepcopy(args)
+        child_args.candidate = frozen["source"]
+        child_args.runs_root = Path(args.runs_root) / "frozen_start_runs"
+        def reserve_candidate(root, name):
+            path = reserve_run(root, name)
+            captured["base"] = path
+            return path
+        base = kernelbench_cpu.execute(child_args, args.hw_profile and architector.environment(problem, args.hw_profile, args.cores)[1],
+                                       reserve_candidate, candidate_override=frozen["source"], allow_slow_candidate=True)
+    base = Path(base)
+    candidate_dir = base / "start" / "candidate"
+    candidate_dir.mkdir(parents=True, exist_ok=True)
+    source_path = candidate_dir / ("candidate.cpp" if frozen["language"] == "cpp" else "candidate.c")
+    if not source_path.is_file():
+        source_path.write_text(source_text)
+    route = frozen.get("route") or {
+        "family": "frozen", "route_id": "frozen_start",
+        "reason": "Imported frozen V1 start route", "applicability": "Frozen manifest binding"
+    }
+    construction = {
+        "role": "FrozenStart", "problem": problem, "task": contract["task"],
+        "algorithm": route, "workspace_bytes": 0,
+        "source_sha256": frozen["source_sha256"], "search_rounds_consumed": 0,
+        "start_attempts": [], "opening_book": {"enabled": False, "catalog_id": None, "family": route.get("family")},
+        "frozen_manifest": str(Path(args.frozen_starts).resolve()),
+        "response_metadata": None,
+    }
+    (base / "start").mkdir(exist_ok=True)
+    (base / "start" / "construction.json").write_text(json.dumps(construction, indent=2) + "\n")
+    admission_path = base / "admission" / "state.json"
+    admission = json.loads(admission_path.read_text()) if admission_path.is_file() else {}
+    admission.update({"start_construction": construction, "initial_algorithm_route": route,
+                      "frozen_start": True, "architector_calls": 0})
+    admission_path.parent.mkdir(exist_ok=True)
+    admission_path.write_text(json.dumps(admission, indent=2) + "\n")
+    return base
+
 def run(problem, args, provider, reserve_run):
     environment = (architector.remote_environment(problem, args.hw_profile, args.cores)
                    if getattr(args, "remote_harness", False)
@@ -547,8 +595,11 @@ def run(problem, args, provider, reserve_run):
     evaluator = getattr(args, "remote_evaluator", None)
     if getattr(args, "remote_harness", False):
         evaluator.preflight(problem, args)
-    base = architector.construct(problem, environment, provider, args, reserve_run,
-                                 evaluator=evaluator)
+    if getattr(args, "frozen_starts", None):
+        base = _frozen_start(problem, args, contract, evaluator, reserve_run)
+    else:
+        base = architector.construct(problem, environment, provider, args, reserve_run,
+                                     evaluator=evaluator)
     construction = json.loads((base / "start/construction.json").read_text())
     candidate_dir = base / "start/candidate"
     source_path = next(candidate_dir.glob("candidate.*"))
@@ -571,6 +622,7 @@ def run(problem, args, provider, reserve_run):
         "best_relative_reference_ns": start_reference_ns,
         "best_relative_source_sha256": start_source_sha256,
         "selection_metric": "paired_reference_speedup",
+        "ablation_config": v1_ablation.config(args),
         "diagnostics": {"start": _diagnostic_record(
             start_result,
             parent_source_sha256=tasks.digest(source_path)), "recent": []},
@@ -634,11 +686,13 @@ def _run_loop(problem, args, provider, reserve_run, environment, contract, base,
     start_timing = _load_result(base / "start/results.json").get("timing", {})
     start_candidate_ns, _, start_speedup = _timing_values(start_timing)
     while state["round"] < state["budget"]:
-        session = KernelBenchProviderSession(provider, journal, state["round"] + 1)
+        session = KernelBenchProviderSession(provider, journal, state["round"] + 1, controls=args)
         parent_source_sha256 = state.get("best_source_sha256")
         def check_supervisor(value):
             if value.parent not in ("start", "best"):
                 raise ValueError("Supervisor parent must be start or best")
+            if not getattr(args, "route_switch", True) and value.action == "switch":
+                raise ValueError("route-switch ablation forbids action=switch")
             if state.get("must_switch_route") and value.action != "switch":
                 raise ValueError("Supervisor must switch route after two rounds without improvement")
             if value.action == "switch":
@@ -654,6 +708,8 @@ def _run_loop(problem, args, provider, reserve_run, environment, contract, base,
         decision, dmeta, draw = session.call(
             "Supervisor", supervisor_request(contract, architector._hardware(environment), state),
             SupervisorDecision, check=check_supervisor)
+        if getattr(args, "supervisor_policy", "adaptive") == "fixed" and decision.action == "continue":
+            decision = decision.model_copy(update={"planner": v1_ablation.fixed_planner(state["round"] + 1)})
         route = decision.route or architector.Route.model_validate(state["route"])
         route_meta = None
         if decision.action == "switch":
@@ -666,6 +722,8 @@ def _run_loop(problem, args, provider, reserve_run, environment, contract, base,
                 "Supervisor", dispatch_request(contract, architector._hardware(environment), state, decision, route),
                 SupervisorDispatch, artifact_role="SupervisorDispatch")
             planner, focus = dispatch.planner, dispatch.focus
+            if getattr(args, "supervisor_policy", "adaptive") == "fixed":
+                planner = v1_ablation.fixed_planner(state["round"] + 1)
         else:
             planner, focus = decision.planner, decision.focus
             dispatch_meta = None
@@ -772,7 +830,7 @@ def _run_loop(problem, args, provider, reserve_run, environment, contract, base,
             streak = int(state.get("no_improvement_streak", 0)) + 1
         state["route"] = route.model_dump()
         state["no_improvement_streak"] = streak
-        state["must_switch_route"] = streak >= 2
+        state["must_switch_route"] = bool(getattr(args, "route_switch", True)) and streak >= 2
         state["performance_history"].append({
             "round": state["round"] + 1, "route_id": route.route_id,
             "outcome": outcome, "performance": performance,

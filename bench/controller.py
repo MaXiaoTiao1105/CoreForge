@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if not __package__:
     sys.path.insert(0, str(ROOT))
 
-from bench.kernelbench import kernelbench_tasks as tasks, kernelbench_workflow
+from bench.kernelbench import kernelbench_tasks as tasks, kernelbench_workflow, v1_ablation
 from bench.kernelbench.remote_harness import RemoteHarness, RemoteHarnessError
 from bench.run_task import reserve_run
 from bench.workflow.role_context import OpenAIResponses, ProviderCallError
@@ -43,6 +43,7 @@ def parse_args(argv=None):
     parser.add_argument("--max-calls", type=int, help="maximum provider requests across this batch")
     parser.add_argument("--credentials-stdin", action="store_true",
                         help="read the existing api_key/base_url/actor/proxy JSON configuration from stdin")
+    v1_ablation.add_arguments(parser)
     args = parser.parse_args(argv)
     if args.round_budget < 1 or args.memory_limit_mib < 1:
         parser.error("round budget and memory limit must be positive")
@@ -103,7 +104,8 @@ def run_batch(args, provider):
         "problems", "round_budget", "cores", "memory_limit_mib", "evaluation_seconds",
         "timeout", "samples", "ssh_host", "model", "reasoning_effort",
     )}
-    config.update(opening_book=True, source_sha256=source.hexdigest(),
+    config.update(v1_ablation.config(args))
+    config.update(source_sha256=source.hexdigest(),
                   inventory_sha256=tasks.digest(tasks.INVENTORY), profile_sha256=tasks.digest(args.hw_profile),
                   task_sha256={str(problem): tasks.entry(problem)["source"]["sha256"] for problem in args.problems},
                   remote_root=str(args.remote_root), arm_runs_root=str(args.arm_runs_root))
@@ -143,10 +145,10 @@ def run_batch(args, provider):
             return result
 
         evaluator = RemoteHarness(ssh_host=args.ssh_host, remote_root=args.remote_root,
-                                  runs_root=args.arm_runs_root)
+                                  driver_cache=args.driver_cache, runs_root=args.arm_runs_root)
         args.runs_root = args.batch_dir / "runs" / "global_out"
         args.remote_evaluator, args.remote_harness = evaluator, True
-        args.opening_book, args.candidate = True, None
+        args.candidate = None
         args.clean_outputs = True
         args.target_seconds, args.slowdown_allowance = .05, 50.
         args.execution_floor_seconds, args.process_overhead_seconds = .25, 2.

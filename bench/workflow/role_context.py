@@ -357,15 +357,29 @@ class OpenAIResponses:
         kwargs["text"] = {"format": {"type": "json_schema", "name":
                                        f"{request['role'].lower()}_output",
                                        "schema": schema, "strict": True}}
-        try:
-            response = self.client.responses.create(**kwargs)
-        except Exception as exc:
-            failure = ProviderCallError(
-                f"OpenAI Responses call failed: {type(exc).__name__}: {str(exc)[:500]}")
-            status = getattr(exc, "status_code", None)
-            failure.retryable = not (isinstance(status, int) and 400 <= status < 500
-                                     and status not in (408, 409, 429))
-            raise failure from exc
+        retry_limit = int(os.environ.get("CORE_FORGE_OPENAI_TRANSIENT_RETRIES", "5"))
+        retry_base = float(os.environ.get("CORE_FORGE_OPENAI_RETRY_BASE_SECONDS", "15"))
+        retry_limit = max(1, retry_limit)
+        last_exc = None
+        for attempt in range(retry_limit):
+            try:
+                response = self.client.responses.create(**kwargs)
+                break
+            except Exception as exc:
+                last_exc = exc
+                status = getattr(exc, "status_code", None)
+                transient_status = status in {408, 409, 429, 500, 502, 503, 504}
+                transient_error = isinstance(exc, (TimeoutError, ConnectionError, OSError)) or \
+                    any(token in type(exc).__name__.lower() for token in ("timeout", "connection", "transport"))
+                if not (transient_status or transient_error) or attempt + 1 >= retry_limit:
+                    failure = ProviderCallError(
+                        f"OpenAI Responses call failed: {type(exc).__name__}: {str(exc)[:500]}")
+                    failure.retryable = bool(transient_status or transient_error)
+                    raise failure from exc
+                delay = max(0.0, retry_base) * (2 ** attempt)
+                time.sleep(delay)
+        else:
+            raise ProviderCallError(f"OpenAI Responses call failed: {last_exc}")
         return ProviderResult(
             output=self._response_text(response),
             metadata={"mode": "openai_responses", "provider": "OpenAI",

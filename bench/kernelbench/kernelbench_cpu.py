@@ -18,7 +18,7 @@ import subprocess
 import sys
 import time
 
-from bench.kernelbench import kernelbench_tasks as tasks
+from bench.kernelbench import kernelbench_tasks as tasks, v1_ablation
 from bench.harness import run_gemm as harness
 from bench.harness import perf_harness
 
@@ -388,8 +388,7 @@ def main(argv=None,*,reserve_run=None):
     parser.add_argument('--seed',type=int,default=1000);parser.add_argument('--mode',choices=['correct','probe','sample'],default='correct')
     parser.add_argument('--target-seconds',type=float,default=.05);parser.add_argument('--samples',type=int,default=9)
     parser.add_argument('--evaluation-seconds',type=float)
-    parser.add_argument('--opening-book',action='store_true',
-                        help='inject the advisory Opening Book into Architector cold-start context')
+    v1_ablation.add_arguments(parser)
     parser.add_argument('--round-budget',type=int,default=1)
     parser.add_argument('--remote-harness',action='store_true')
     parser.add_argument('--ssh-host',default='lab317_cnndev@172.16.42.4')
