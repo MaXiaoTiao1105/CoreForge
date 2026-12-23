@@ -690,6 +690,8 @@ PMU cycles are not wall-clock time and must never be used to claim that a candid
 is faster; use matching PMU feedback only as diagnostic evidence, not as causal proof.
 Use the attempt
 history to avoid repeating an earlier plan without a new reason."""
+    system += ("\nAlways leave route as null in Supervisor; continue automatically retains "
+               "the bound route and switch defers route selection to P3.")
     if _roofline_guidance_enabled(state):
         system += (
             '\nWith high_algorithmic_headroom in roofline_gap and gather/scatter, scalar calls or low FMA '
@@ -700,7 +702,7 @@ history to avoid repeating an earlier plan without a new reason."""
             'gather/scatter or scalar math calls. '
             'Rates use estimated dense work and logical tensor bytes.'
         )
-    return _request("Supervisor", system, {
+    request = _request("Supervisor", system, {
         "task": contract, "hardware": hardware, "workflow_state": workflow_state_view(state, "Supervisor"),
         "bound_start": bound_start_view(state),
         "diagnostic_feedback": diagnostic_feedback(state),
@@ -709,6 +711,28 @@ history to avoid repeating an earlier plan without a new reason."""
         "best_source_view": _best_source_view(state.get("best_source_text")),
         "last_attempt_delta": _last_attempt_delta_view(state),
     }, SupervisorDecision)
+    request["output_schema"]["properties"]["route"] = {"type": "null"}
+    return request
+
+
+def check_supervisor(value, state):
+    """Validate a Supervisor decision while keeping route ownership in Harness."""
+    if value.parent not in ("start", "best"):
+        raise ValueError("Supervisor parent must be start or best")
+    if state.get("must_switch_route") and value.action != "switch":
+        trigger = state.get("switch_trigger") or "recorded route limit"
+        raise ValueError(f"Supervisor must switch route: {trigger}")
+    if value.action == "switch":
+        if value.planner is not None or value.focus is not None or value.route is not None:
+            raise ValueError("switch Supervisor decision must defer planner and route to P3")
+    else:
+        if value.planner is None or not value.focus:
+            raise ValueError("continue Supervisor decision must include planner and focus")
+        if value.route is not None and any(
+            getattr(value.route, key) != state["route"][key] for key in ("family", "route_id")
+        ):
+            raise ValueError("continue must retain the bound route; use switch and P3 to change it")
+        harness.candidate_policy.check_plan_dependencies(None, value.focus)
 
 
 def p3_request(contract, hardware, state, decision):
@@ -1049,23 +1073,6 @@ def _run_loop(problem, args, provider, reserve_run, environment, contract, base,
             repair_limit=getattr(args, "role_repair_limit", None))
         parent_source_sha256 = state.get("best_source_sha256")
         parent_source_text = state.get("best_source_text", "")
-        def check_supervisor(value):
-            if value.parent not in ("start", "best"):
-                raise ValueError("Supervisor parent must be start or best")
-            if state.get("must_switch_route") and value.action != "switch":
-                trigger = state.get("switch_trigger") or "recorded route limit"
-                raise ValueError(f"Supervisor must switch route: {trigger}")
-            if value.action == "switch":
-                if value.planner is not None or value.focus is not None or value.route is not None:
-                    raise ValueError("switch Supervisor decision must defer planner and route to P3")
-            else:
-                if value.planner is None or not value.focus:
-                    raise ValueError("continue Supervisor decision must include planner and focus")
-                if value.route is not None and any(
-                    getattr(value.route, key) != state["route"][key] for key in ("family", "route_id")
-                ):
-                    raise ValueError("continue must retain the bound route; use switch and P3 to change it")
-                harness.candidate_policy.check_plan_dependencies(None, value.focus)
         fixed = getattr(args, "supervisor_policy", "adaptive") == "fixed"
         if fixed:
             dispatch_value = ablation.fixed_dispatch(state["round"] + 1)
@@ -1076,11 +1083,11 @@ def _run_loop(problem, args, provider, reserve_run, environment, contract, base,
                 focus=None if switching else dispatch_value["focus"],
                 diagnosis=dispatch_value["diagnosis"])
             dmeta = {"mode": "fixed", "policy": "alternate_p1_p2_v1"}
-            check_supervisor(decision)
+            check_supervisor(decision, state)
         else:
             decision, dmeta, _ = session.call(
                 "Supervisor", supervisor_request(contract, _model_hardware(environment), state),
-                SupervisorDecision, check=check_supervisor)
+                SupervisorDecision, check=lambda value: check_supervisor(value, state))
         route = decision.route or architector.Route.model_validate(state["route"])
         route_meta = None
         if decision.action == "switch":

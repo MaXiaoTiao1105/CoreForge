@@ -876,7 +876,7 @@
         ]
       },
       "structure": {
-        "algorithm_summary": "K/V-blocked online softmax (flash-style): stream KV in blocks, keep running max/sum, never materialize scores.",
+        "algorithm_summary": "K/V-blocked online softmax (flash-style): stream KV in blocks, keep running max/sum, never materialize scores. Inside each online-softmax block, use packed QK^T and PV vector microkernels to keep FMA share high; do not degrade to low-FMA scalar dot products.",
         "reuse": "follow route summary and workload guidance; validate with paired timing",
         "loop_order": "route-specific; planner must state the chosen order",
         "workspace": "route-specific; include allocation and footprint in the plan",
@@ -1011,7 +1011,7 @@
       "route_id": "scan_blocked_two_level",
       "workload": {
         "operator_family": "scan",
-        "when": "cumsum/cumprod/reverse-cumsum/exclusive/masked-cumsum along dim=1 of [32768,32768] (L1/89-93)",
+        "when": "cumsum/cumprod/reverse-cumsum/exclusive/masked-cumsum along the scan axis of 2D/ND tensors (L1/89-93)",
         "wins_when": "Same as serial but with better vectorization on the in-chunk prefix; effectively always >= serial, choose if implementation stays exact."
       },
       "hardware": {
@@ -1023,15 +1023,15 @@
         ]
       },
       "structure": {
-        "algorithm_summary": "Split each row into cache-resident chunks; vectorized in-chunk prefix, then sequential carry across chunks.",
+        "algorithm_summary": "Split each row along the scan axis of a 2D/ND tensor into cache-resident chunks; vectorized in-chunk prefix, then sequential carry across chunks. For cumprod (L1/90), use a multiplicative carry and guard fp32 overflow/underflow; never reuse cumsum's additive carry. For masked_cumsum (L1/93), apply mask gating exactly.",
         "reuse": "follow route summary and workload guidance; validate with paired timing",
         "loop_order": "route-specific; planner must state the chosen order",
         "workspace": "route-specific; include allocation and footprint in the plan",
         "vectorization": "handwritten NEON/SVE or scalar fallback under the candidate policy"
       },
       "applicability": {
-        "when": "Same as serial but with better vectorization on the in-chunk prefix; effectively always >= serial, choose if implementation stays exact.",
-        "avoid_when": "medium: carry bookkeeping and exact FP associativity vs reference (torch uses pairwise/serial?) - validate bit-tolerance early."
+        "when": "Scans along the scan axis of 2D/ND tensors (L1/89-93) where in-chunk vectorization pays off; choose if the implementation stays exact.",
+        "avoid_when": "medium: carry bookkeeping and exact FP associativity vs reference; cumprod requires multiplicative carry with fp32 overflow/underflow protection, never cumsum's additive carry, and masked_cumsum requires exact mask gating."
       },
       "entry_cost": {
         "level": "medium",
@@ -1060,8 +1060,8 @@
       "route_id": "scan_serial_per_row",
       "workload": {
         "operator_family": "scan",
-        "when": "cumsum/cumprod/reverse-cumsum/exclusive/masked-cumsum along dim=1 of [32768,32768] (L1/89-93)",
-        "wins_when": "Default; bandwidth-bound at 32768-wide rows and simplest to make exactly match torch accumulation order."
+        "when": "cumsum/cumprod/reverse-cumsum/exclusive/masked-cumsum along the scan axis of 2D/ND tensors (L1/89-93)",
+        "wins_when": "Default for scans along the scan axis of 2D/ND tensors; bandwidth-bound and simplest to make exactly match torch accumulation order."
       },
       "hardware": {
         "target": "armv8_sve_codex",
@@ -1072,14 +1072,14 @@
         ]
       },
       "structure": {
-        "algorithm_summary": "One pass per row, running accumulator, vectorized where the dependency allows (cumsum: vector prefix within chunks + carry).",
+        "algorithm_summary": "One pass per row along the scan axis, with a running accumulator and vectorized prefixes within chunks where the dependency allows. For cumprod (L1/90), use a multiplicative carry and guard fp32 overflow/underflow; do not apply cumsum's additive carry. For masked_cumsum (L1/93), honor mask gating for every element.",
         "reuse": "follow route summary and workload guidance; validate with paired timing",
         "loop_order": "route-specific; planner must state the chosen order",
         "workspace": "route-specific; include allocation and footprint in the plan",
         "vectorization": "handwritten NEON/SVE or scalar fallback under the candidate policy"
       },
       "applicability": {
-        "when": "Default; bandwidth-bound at 32768-wide rows and simplest to make exactly match torch accumulation order.",
+        "when": "Default for scans along the scan axis of 2D/ND tensors; bandwidth-bound and simplest to make exactly match torch accumulation order.",
         "avoid_when": "low."
       },
       "entry_cost": {
@@ -1121,7 +1121,7 @@
         ]
       },
       "structure": {
-        "algorithm_summary": "CrossEntropy without materializing log_probs: per row compute max, exp-sum, then gather target logit; combine into -logit_target + logsumexp - log(B).",
+        "algorithm_summary": "CrossEntropy without materializing log_probs: per row compute max, exp-sum, then gather target logit; accumulate -logit_target + logsumexp for each row, then divide the sum by B (mean reduction over B rows; never subtract log(B)).",
         "reuse": "follow route summary and workload guidance; validate with paired timing",
         "loop_order": "route-specific; planner must state the chosen order",
         "workspace": "route-specific; include allocation and footprint in the plan",
@@ -1159,7 +1159,7 @@
       "workload": {
         "operator_family": "loss",
         "when": "MSE/CrossEntropy/SmoothL1/KLDiv/TripletMargin/Hinge reductions to scalar, fp32 (L1/94-100)",
-        "wins_when": "MSE/Huber/KL/TripletMargin/Hinge - all of them; this family is effectively 免搜."
+        "wins_when": "MSE/Huber/KL/TripletMargin/Hinge - all of them; single-pass fused reduction is typically optimal from the first round."
       },
       "hardware": {
         "target": "armv8_sve_codex",
@@ -1177,7 +1177,7 @@
         "vectorization": "handwritten NEON/SVE or scalar fallback under the candidate policy"
       },
       "applicability": {
-        "when": "MSE/Huber/KL/TripletMargin/Hinge - all of them; this family is effectively 免搜.",
+        "when": "MSE/Huber/KL/TripletMargin/Hinge - all of them; single-pass fused reduction is typically optimal from the first round.",
         "avoid_when": "low."
       },
       "entry_cost": {
@@ -1208,7 +1208,7 @@
       "workload": {
         "operator_family": "conv2d",
         "when": "PyTorch Conv1D/2D/3D forward and ConvTranspose, NCHW fp32, single thread",
-        "wins_when": "Depthwise (groups=C), grouped or dilated convs, small spatial extents, or 1x1 kernels; anywhere im2col memory blowup is not amortized."
+        "wins_when": "Depthwise (groups=C), the depthwise stage of depthwise-separable convolution, small-channel grouped convolutions, or very small spatial extents; use direct accumulation where im2col would not amortize."
       },
       "hardware": {
         "target": "armv8_sve_codex",
@@ -1226,8 +1226,8 @@
         "vectorization": "handwritten NEON/SVE or scalar fallback under the candidate policy"
       },
       "applicability": {
-        "when": "Depthwise (groups=C), grouped or dilated convs, small spatial extents, or 1x1 kernels; anywhere im2col memory blowup is not amortized.",
-        "avoid_when": "low."
+        "when": "Depthwise (groups=C), the depthwise stage of depthwise-separable convolution, small-channel grouped convolutions, or very small spatial extents; use direct accumulation where im2col would not amortize.",
+        "avoid_when": "Dense multi-channel workloads, including pointwise 1x1; route those to packed GEMM."
       },
       "entry_cost": {
         "level": "low",
@@ -1257,7 +1257,7 @@
       "workload": {
         "operator_family": "conv2d",
         "when": "PyTorch Conv1D/2D/3D forward and ConvTranspose, NCHW fp32, single thread",
-        "wins_when": "Dense 3x3 with Cin>=128 and output spatial >= ~14x14; batch>1; channel-mixing dominated with a cache-blocked inner GEMM."
+        "wins_when": "Large-workload dense multi-channel Conv1D/2D/3D, including large kernels, strided or dilated cases, and pointwise 1x1; use packed GEMM directly for pointwise 1x1 without im2col."
       },
       "hardware": {
         "target": "armv8_sve_codex",
@@ -1268,15 +1268,15 @@
         ]
       },
       "structure": {
-        "algorithm_summary": "Unfold input to columns (or implicit-GEMM without materializing) then a blocked/packed GEMM over channels.",
+        "algorithm_summary": "Use streaming spatially tiled, panel-tiled im2col with an L2-resident packed SVE/NEON GEMM; pointwise 1x1 reuses the packed-panel GEMM directly without im2col.",
         "reuse": "follow route summary and workload guidance; validate with paired timing",
         "loop_order": "route-specific; planner must state the chosen order",
-        "workspace": "route-specific; include allocation and footprint in the plan",
+        "workspace": "Keep only a streaming tile buffer of a few tens to a few hundreds of KB live at once; never materialize a multi-GB full-im2col matrix. Pointwise 1x1 uses the packed-panel GEMM buffer directly.",
         "vectorization": "handwritten NEON/SVE or scalar fallback under the candidate policy"
       },
       "applicability": {
-        "when": "Dense 3x3 with Cin>=128 and output spatial >= ~14x14; batch>1; channel-mixing dominated with a cache-blocked inner GEMM.",
-        "avoid_when": "medium: memory blowup is easy to underestimate; inner GEMM must be cache-blocked or the route loses to direct."
+        "when": "Large-workload dense multi-channel Conv1D/2D/3D, including large kernels, strided or dilated cases, and pointwise 1x1; pointwise 1x1 uses packed GEMM directly without im2col.",
+        "avoid_when": "medium: never materialize a multi-GB full-im2col matrix; stream spatial panels into a few-tens-to-few-hundreds-of-KB tile and keep the packed SVE/NEON GEMM L2-resident."
       },
       "entry_cost": {
         "level": "medium",
@@ -1317,7 +1317,7 @@
         ]
       },
       "structure": {
-        "algorithm_summary": "ConvTranspose as gather: flip weights, iterate output pixels reading scattered input footprint - race-free and vectorizable.",
+        "algorithm_summary": "Use stride-phase polyphase decomposition with contiguous-load SVE/NEON microkernels: keep inner loops on contiguous vector loads and FMA, avoiding per-pixel gather. For stride=1 or large multi-channel workloads, use spatially tiled GEMM with col2im-panel accumulation.",
         "reuse": "follow route summary and workload guidance; validate with paired timing",
         "loop_order": "route-specific; planner must state the chosen order",
         "workspace": "route-specific; include allocation and footprint in the plan",
@@ -1325,7 +1325,7 @@
       },
       "applicability": {
         "when": "All ConvTranspose tasks (L1/57-81 class); equivalent to a normal conv with flipped kernels on a fractional-stride grid.",
-        "avoid_when": "medium: stride/padding/output_padding index arithmetic is the main error source; test the index map first."
+        "avoid_when": "medium: keep explicit stride/padding/output_padding index-boundary checks and test the index map first."
       },
       "entry_cost": {
         "level": "medium",
